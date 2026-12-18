@@ -9,16 +9,21 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GpsPlugin.class);
         super.onCreate(savedInstanceState);
-        // Android Back = previous page in the app; leave the app only from the first page
+        // Android Back asks the app (window.__onBack): close a sheet, go to the previous page, or leave from the map.
+        // WebView history alone was unreliable after the app came back from the background.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (bridge != null && bridge.getWebView().canGoBack()) {
-                    bridge.getWebView().goBack();
-                } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                }
+                if (bridge == null) { leave(); return; }
+                bridge.getWebView().evaluateJavascript("window.__onBack ? window.__onBack() : false", (handled) -> {
+                    if (!"true".equals(handled)) leave();
+                });
+            }
+
+            private void leave() {
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
             }
         });
     }

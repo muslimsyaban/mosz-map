@@ -77,6 +77,15 @@ $('view').addEventListener('change', (e) => {
   if (el && current?.changes[el.dataset.change]) current.changes[el.dataset.change](ctx, el);
 });
 window.addEventListener('hashchange', render);
+// Android Back (MainActivity asks this first): true = handled here, false = leave the app
+window.__onBack = () => {
+  const sheet = document.getElementById('sheet');
+  if (sheet && !sheet.hidden) { sheet.hidden = true; return true; }
+  const h = location.hash;
+  if (!me || h === home() || h === '#/' || h === '') return false;
+  if (prevHash) history.back(); else location.replace(home());
+  return true;
+};
 window.addEventListener('online', () => ctx.sync());
 setInterval(() => { if (me) ctx.sync(); }, 60000);
 

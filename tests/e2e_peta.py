@@ -69,6 +69,19 @@ async def run():
         await pg.wait_for_selector('#sheet >> text=P-01')
         assert await pg.is_visible('#sheet >> text=Pengamatan')
 
+        # Android Back asks the app first (window.__onBack): close a sheet, then step back, leave only from the map
+        await pg.click('[data-act=close]')  # the point's info sheet from above
+        await pg.click('[data-act=plus]'); await pg.wait_for_selector('#sheet:not([hidden])')
+        assert await pg.evaluate('window.__onBack()') is True
+        assert await pg.is_hidden('#sheet') and await pg.evaluate('location.hash') == '#/peta'
+        await pg.click('a[href="#/titik"]'); await pg.wait_for_selector('h1:has-text("Titik saya")')
+        assert await pg.evaluate('window.__onBack()') is True
+        await pg.wait_for_function("location.hash === '#/peta'")
+        assert await pg.evaluate('window.__onBack()') is False
+        await pg.goto(URL + '#/titik'); await pg.reload(); await pg.wait_for_selector('h1:has-text("Titik saya")')  # opened straight on a page, no history
+        assert await pg.evaluate('window.__onBack()') is True
+        await pg.wait_for_function("location.hash === '#/peta'")
+
         # tamu: view only
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation'])
         pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))
