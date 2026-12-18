@@ -1,5 +1,6 @@
 import { $, esc, setBar, toast, PITS, fmtTime } from '../ui.js';
 import { toUtm50 } from '../utm.js';
+import { watchPosition } from '../gps.js';
 
 const READONLY = ['tamu', 'kantor'];
 
@@ -42,13 +43,15 @@ export async function catatMounted(ctx) {
 export const catatActions = {
   gps() {
     const msg = $('gps-msg'); msg.textContent = 'Mencari GPS...';
-    const fail = () => { msg.textContent = 'GPS tidak tersedia, isi E dan N manual'; };
-    if (!navigator.geolocation) return fail();
-    navigator.geolocation.getCurrentPosition((p) => {
-      const u = toUtm50(p.coords.latitude, p.coords.longitude);
+    let done = false, stop = () => {}, timer = null; // declared first: the error callback can fire before watchPosition returns
+    const finish = (text) => { if (done) return; done = true; stop(); clearTimeout(timer); msg.textContent = text; };
+    stop = watchPosition((f) => {
+      const u = toUtm50(f.lat, f.lon);
       $('e').value = u.e.toFixed(1); $('n').value = u.n.toFixed(1);
-      msg.textContent = `Akurasi GPS ±${Math.round(p.coords.accuracy)} m`;
-    }, fail, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+      finish(`Akurasi GPS ±${Math.round(f.acc)} m`);
+    }, (err) => { if (err?.code !== 3) finish('GPS tidak tersedia, isi E dan N manual'); });
+    if (done) stop(); // failed synchronously: stop() was not assigned yet inside finish
+    else timer = setTimeout(() => finish('GPS tidak tersedia, isi E dan N manual'), 30000);
   },
   async save(ctx) {
     const e = Number($('e').value.replace(',', '.')), n = Number($('n').value.replace(',', '.'));

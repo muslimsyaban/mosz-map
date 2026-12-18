@@ -3,7 +3,11 @@ package id.mosz.map;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Looper;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -31,6 +35,86 @@ import org.json.JSONObject;
     }
 )
 public class GpsPlugin extends Plugin {
+    private LocationManager live;      // non-null while the map shows the live position
+    private boolean liveWanted = false; // paused with the app, resumed after
+
+    private final LocationListener liveListener = new LocationListener() {
+        @Override public void onLocationChanged(Location l) { notifyListeners("fix", fix(l)); }
+        @Override public void onStatusChanged(String p, int s, Bundle b) {}
+        @Override public void onProviderEnabled(String p) {}
+        @Override public void onProviderDisabled(String p) {}
+    };
+
+    static JSObject fix(Location l) {
+        JSObject o = new JSObject();
+        o.put("t", l.getTime());
+        o.put("lat", l.getLatitude());
+        o.put("lon", l.getLongitude());
+        o.put("acc", l.hasAccuracy() ? l.getAccuracy() : 999);
+        o.put("alt", l.hasAltitude() ? l.getAltitude() : JSONObject.NULL);
+        return o;
+    }
+
+    @PluginMethod
+    public void watch(PluginCall call) {
+        if (getPermissionState("location") != PermissionState.GRANTED) {
+            requestPermissionForAlias("location", call, "afterWatchPermission");
+            return;
+        }
+        afterWatchPermission(call);
+    }
+
+    @PermissionCallback
+    private void afterWatchPermission(PluginCall call) {
+        if (getPermissionState("location") != PermissionState.GRANTED) { call.reject("Izin lokasi ditolak", "DENIED"); return; }
+        LocationManager lm = (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null || !(lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER))) {
+            call.reject("Lokasi HP mati. Nyalakan Lokasi di pengaturan HP.", "GPS_OFF");
+            return;
+        }
+        liveWanted = true;
+        startLive(lm);
+        call.resolve();
+    }
+
+    private void startLive(LocationManager lm) {
+        if (live != null) return;
+        live = lm;
+        try {
+            Location best = null;
+            for (String p : new String[] { LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER }) {
+                if (!lm.isProviderEnabled(p)) continue;
+                lm.requestLocationUpdates(p, 1000, 0, liveListener, Looper.getMainLooper());
+                Location last = lm.getLastKnownLocation(p);
+                if (last != null && (best == null || last.getTime() > best.getTime())) best = last;
+            }
+            if (best != null) notifyListeners("fix", fix(best)); // show something at once; fresh fixes follow
+        } catch (SecurityException e) {
+            live = null;
+        }
+    }
+
+    private void stopLive() {
+        if (live != null) live.removeUpdates(liveListener);
+        live = null;
+    }
+
+    @PluginMethod
+    public void unwatch(PluginCall call) {
+        liveWanted = false;
+        stopLive();
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnPause() { stopLive(); } // the track service keeps recording; only the map dot pauses
+
+    @Override
+    protected void handleOnResume() {
+        if (liveWanted && getPermissionState("location") == PermissionState.GRANTED) {
+            startLive((LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE));
+        }
+    }
 
     @PluginMethod
     public void start(PluginCall call) {

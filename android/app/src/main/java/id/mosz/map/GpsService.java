@@ -90,12 +90,7 @@ public class GpsService extends Service implements LocationListener {
     @Override
     public void onLocationChanged(Location l) {
         try (FileWriter w = new FileWriter(file(this, id), true)) {
-            JSONObject o = new JSONObject();
-            o.put("t", l.getTime());
-            o.put("lat", l.getLatitude());
-            o.put("lon", l.getLongitude());
-            o.put("acc", l.hasAccuracy() ? l.getAccuracy() : 999);
-            o.put("alt", l.hasAltitude() ? l.getAltitude() : JSONObject.NULL);
+            JSONObject o = GpsPlugin.fix(l);
             w.write(o.toString());
             w.write("\n");
         } catch (Exception ignored) {

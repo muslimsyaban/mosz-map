@@ -3,7 +3,21 @@
 const toFix = (p) => ({ t: p.timestamp, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude ?? null });
 const GEO_OPTS = { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 };
 
-export function watchPosition(onFix, onError = () => {}, geo = globalThis.navigator?.geolocation) {
+const nativeGps = () => (globalThis.window?.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Gps : null);
+
+// Error codes follow the browser: 1 refused, 2 unavailable, 3 timeout (keep waiting)
+export function watchPosition(onFix, onError = () => {}, geo = globalThis.navigator?.geolocation, plugin = nativeGps()) {
+  if (plugin) { // APK: Android GPS + network directly; the WebView's own geolocation can hang on phones without Google services
+    let handle = null, stopped = false;
+    (async () => {
+      try {
+        handle = await plugin.addListener('fix', onFix);
+        if (stopped) return handle.remove();
+        await plugin.watch();
+      } catch (e) { onError({ code: e?.code === 'DENIED' ? 1 : 2, message: e?.message }); }
+    })();
+    return () => { stopped = true; plugin.unwatch().catch(() => {}).finally(() => handle?.remove()); };
+  }
   if (!geo) { onError({ code: 2 }); return () => {}; }
   const id = geo.watchPosition((p) => onFix(toFix(p)), onError, GEO_OPTS);
   return () => geo.clearWatch(id);

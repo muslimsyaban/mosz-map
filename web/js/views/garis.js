@@ -2,7 +2,7 @@ import { $, esc, setBar, toast, PITS } from '../ui.js';
 import { fromUtm50 } from '../utm.js';
 import { lineStats } from '../export.js';
 import { createTrack, addFix, trackLine } from '../track.js';
-import { mountMap, mapCentreEN, liveMap, lastFix } from './peta.js';
+import { mountMap, mapCentreEN, liveMap, freshFix } from './peta.js';
 
 let draft = null; // { pts: [[e, n]], walk: track state or null }
 
@@ -57,7 +57,7 @@ export const garisActions = {
     if (draft.walk) { draft.pts = trackLine(draft.walk); draft.walk = null; el.classList.remove('on'); return redraw(); }
     draft.walk = createTrack(Date.now());
     for (const [e, n] of draft.pts) draft.walk.pts.push({ e, n, t: Date.now(), alt: null }); // keep what was tapped
-    if (lastFix.value) addFix(draft.walk, lastFix.value);
+    if (freshFix()) addFix(draft.walk, freshFix());
     el.classList.add('on'); redraw();
   },
   async finish(ctx) {

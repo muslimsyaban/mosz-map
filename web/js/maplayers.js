@@ -38,3 +38,14 @@ export function utmGrid([e0, n0, e1, n1], step) {
   for (let n = first(n0); n <= n1; n += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll([e0, n]), ll([e1, n])] }, properties: { axis: 'n', label: String(n) } });
   return { type: 'FeatureCollection', features };
 }
+
+// [[west, south], [east, north]] of all features, or null when there are none
+export function featuresBounds(fc) {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const f of fc.features) {
+    for (const [x, y] of f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates) {
+      w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
+    }
+  }
+  return Number.isFinite(w) ? [[w, s], [e, n]] : null;
+}

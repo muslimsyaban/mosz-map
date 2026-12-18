@@ -44,3 +44,14 @@ test('grid lines every 100 m inside bbox', () => {
   assert.equal(h.length, 6);
   assert.equal(v[0].properties.label, '575000');
 });
+
+test('bounds cover every point and line vertex', async () => {
+  const { featuresBounds } = await import('../web/js/maplayers.js');
+  const fc = featuresGeojson([
+    { id: 'a', type_code: 'failure', geom: { type: 'Point', coordinates: [575000, 130000] } },
+    { id: 'l', type_code: 'line_crack', geom: { type: 'LineString', coordinates: [[575500, 129000], [576000, 131000]] } },
+  ], types);
+  const [[w, s], [e, n]] = featuresBounds(fc);
+  for (const f of fc.features) for (const [x, y] of f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates) assert.ok(x >= w && x <= e && y >= s && y <= n);
+  assert.equal(featuresBounds({ features: [] }), null);
+});

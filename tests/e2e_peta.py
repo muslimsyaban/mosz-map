@@ -60,7 +60,7 @@ async def run():
         ctx3 = await b.new_context(viewport={'width': 412, 'height': 915})
         pg3 = await ctx3.new_page(); pg3.on('pageerror', lambda e: errors.append(str(e)))
         await login(pg3, 'GAM-7K3P-Q9XD')
-        await pg3.wait_for_selector('#gps-chip >> text=GPS tidak tersedia', timeout=15000)
+        await pg3.wait_for_selector('#gps-chip >> text=Izin lokasi ditolak', timeout=15000)
         await b.close()
     assert not errors, errors
     print('E2E PETA PASS')

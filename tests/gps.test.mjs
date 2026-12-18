@@ -70,3 +70,30 @@ test('discard removes a finished browser track', async () => {
   await r.discard('a');
   assert.equal(storage.get('track_a'), null);
 });
+
+test('live position uses the native plugin when present', async () => {
+  const { watchPosition } = await import('../web/js/gps.js');
+  const calls = []; let cb = null;
+  const plugin = {
+    addListener: async (ev, fn) => { calls.push(['listen', ev]); cb = fn; return { remove: async () => calls.push(['remove']) }; },
+    watch: async () => calls.push(['watch']),
+    unwatch: async () => calls.push(['unwatch']),
+  };
+  const got = [];
+  const stop = watchPosition((f) => got.push(f), () => {}, null, plugin);
+  await new Promise((r) => setTimeout(r, 0));
+  cb({ t: 1, lat: 1.2, lon: 117.7, acc: 12, alt: null });
+  assert.deepEqual(got, [{ t: 1, lat: 1.2, lon: 117.7, acc: 12, alt: null }]);
+  stop();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls.map((c) => c[0]), ['listen', 'watch', 'unwatch', 'remove']);
+});
+
+test('native live position failure reaches the error handler', async () => {
+  const { watchPosition } = await import('../web/js/gps.js');
+  const plugin = { addListener: async () => ({ remove: async () => {} }), watch: async () => { throw Object.assign(new Error('Izin lokasi ditolak'), { code: 'DENIED' }); }, unwatch: async () => {} };
+  const errs = [];
+  watchPosition(() => {}, (e) => errs.push(e), null, plugin);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(errs[0].code, 1);
+});

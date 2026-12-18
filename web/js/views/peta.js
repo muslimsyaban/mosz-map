@@ -1,6 +1,6 @@
 import { $, esc, setBar, fmtTime } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
-import { featuresGeojson, utmGrid } from '../maplayers.js';
+import { featuresGeojson, utmGrid, featuresBounds } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
@@ -14,6 +14,8 @@ const ICON = {
 
 let live = null; // { map, stopGps } of the map on screen
 export const lastFix = { value: null };
+// a fix good enough to record at: accurate and recent (the first dot may be the phone's last known position, hours old)
+export const freshFix = () => { const f = lastFix.value; return f && f.acc <= 30 && Date.now() - f.t < 60_000 ? f : null; };
 
 const ll = (e, n) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const fmt = (v) => Math.round(v).toString();
@@ -86,7 +88,10 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     if (chip) chip.innerHTML = `E ${fmt(e)}&nbsp; N ${fmt(n)}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
     if (live?.following) map.easeTo({ center: [f.lon, f.lat], duration: 400 });
     onFix?.(lastFix.value);
-  }, () => { const chip = $('gps-chip'); if (chip) chip.textContent = 'GPS tidak tersedia'; });
+  }, (err) => {
+    const chip = $('gps-chip'); if (!chip || lastFix.value) return;
+    chip.textContent = err?.code === 1 ? 'Izin lokasi ditolak' : err?.code === 3 ? 'Menunggu sinyal GPS...' : `GPS tidak tersedia${err?.message ? `: ${err.message}` : ''}`;
+  });
 
   await loadFeatures(ctx);
   return map;
@@ -99,7 +104,13 @@ export async function loadFeatures(ctx) {
   try { sent = await ctx.featureCache.all(); } catch { /* offline with no saved copy: draw the queue only */ }
   const ids = new Set(pending.map((f) => f.id));
   const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending];
-  live.map.getSource('features')?.setData(featuresGeojson(rows, await ctx.types(), ids));
+  const fc = featuresGeojson(rows, await ctx.types(), ids);
+  live.map.getSource('features')?.setData(fc);
+  // no GPS yet and nothing of ours on screen: show where the team's points are
+  const b = featuresBounds(fc), view = live.map.getBounds();
+  if (b && !lastFix.value && !fc.features.some((f) => view.contains(f.geometry.type === 'Point' ? f.geometry.coordinates : f.geometry.coordinates[0]))) {
+    live.map.fitBounds(b, { padding: 60, maxZoom: 17, duration: 0 });
+  }
 }
 
 export const mapCentreEN = () => { const c = live.map.getCenter(); return toUtm50(c.lat, c.lng); };
@@ -154,8 +165,7 @@ export const petaActions = {
   },
   close() { sheet(''); },
   'add-titik'(ctx) {
-    const f = lastFix.value;
-    const { e, n } = f && f.acc <= 30 ? f : mapCentreEN();
+    const { e, n } = freshFix() || mapCentreEN();
     ctx.go(`#/catat?e=${e.toFixed(1)}&n=${n.toFixed(1)}`);
   },
   'add-garis'(ctx) { ctx.go('#/garis'); },

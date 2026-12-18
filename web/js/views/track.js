@@ -2,7 +2,7 @@ import { $, esc, setBar, toast, PITS, fmtTime } from '../ui.js';
 import { fromUtm50 } from '../utm.js';
 import { recorder } from '../gps.js';
 import { createTrack, addFix, trackStats, trackLine } from '../track.js';
-import { mountMap, liveMap, lastFix } from './peta.js';
+import { mountMap, liveMap, freshFix } from './peta.js';
 
 const META = 'gp_track_meta', LOCAL = 'gp_tracks_local', BATTERY_OK = 'gp_battery_ok';
 const HOLD_MS = 1500;
@@ -130,8 +130,8 @@ export const trackActions = {
     ctx.render();
   },
   mark(ctx) {
-    const f = lastFix.value;
-    if (!f) return toast('Belum ada posisi GPS');
+    const f = freshFix();
+    if (!f) return toast('Belum ada posisi GPS yang akurat');
     ctx.go(`#/catat?e=${f.e.toFixed(1)}&n=${f.n.toFixed(1)}`); // recording carries on in the background
   },
   async 'save-server'(ctx) {
