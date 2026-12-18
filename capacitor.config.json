@@ -1,0 +1,6 @@
+{
+  "appId": "id.mosz.map",
+  "appName": "mosz map",
+  "webDir": "web",
+  "android": { "allowMixedContent": false }
+}
