@@ -271,7 +271,8 @@ create table if not exists feature (
   name text not null,
   name_locked boolean not null default false,
   pit text,
-  geom jsonb not null,                       -- {"type":"Point"|"LineString","coordinates":...} in UTM 50N
+  geom jsonb not null check (jsonb_typeof(geom) = 'object' and geom->>'type' in ('Point','LineString')
+                             and jsonb_typeof(geom->'coordinates') = 'array'),  -- UTM 50N
   z numeric,
   attrs jsonb not null default '{}',
   note text not null default '',
@@ -337,6 +338,7 @@ begin
   if me.id is null then raise exception 'NOT_MEMBER'; end if;
   update device set last_seen = now() where user_id = auth.uid();
   for r in select * from jsonb_array_elements(p_rows) loop
+   begin -- one malformed row is refused alone, the rest of the batch still applies
     select * into cur from feature where id = (r->>'id')::uuid;
     v_at := coalesce((r->>'updated_at')::timestamptz, now());
     if cur.id is null then
@@ -370,6 +372,9 @@ begin
       where id = cur.id returning * into res;
       out := out || jsonb_build_object('id', res.id, 'status', 'applied', 'row', to_jsonb(res));
     end if;
+   exception when others then
+    out := out || jsonb_build_object('id', r->>'id', 'status', 'denied', 'row', null, 'error', sqlerrm);
+   end;
   end loop;
   return out;
 end $$;

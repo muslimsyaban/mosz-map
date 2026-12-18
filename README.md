@@ -12,6 +12,7 @@ Akun demo: admin `admin@demo` / `demo`; kode anggota `GAM-7K3P-Q9XD`, kantor `GA
 2. **SQL Editor** → New query → tempel seluruh isi `supabase/schema.sql` → **Run**. Harus selesai tanpa error. Aman dijalankan ulang.
 3. **Authentication → Sign In / Providers** → nyalakan **Allow anonymous sign-ins**. Anggota masuk dengan kode lewat jalur ini.
 4. **Authentication → Users → Add user → Create new user**: email dan password admin, centang **Auto Confirm User**.
+   Setelah itu, di **Authentication → Sign In / Providers → Email**, matikan **Allow new users to sign up** supaya orang lain tidak bisa mendaftar akun email sendiri. Login anonim untuk anggota tetap menyala.
 5. **Project Settings → API Keys**: salin kunci **anon / publishable**. Kunci ini memang boleh ada di web, karena semua akses dijaga di server. Isi ke `web/js/config.js` (`SUPABASE_ANON_KEY`) atau kirim ke Claude.
 6. Kunci **service_role / secret jangan pernah dibagikan**, termasuk ke chat. Kunci ini hanya dimasukkan sendiri di GitHub: repositori → **Settings → Secrets and variables → Actions** → buat `SUPABASE_URL` (`https://hilmtnpbgstmowkueqnh.supabase.co`) dan `SUPABASE_SERVICE_KEY`.
 7. GitHub repositori → **Settings → Pages → Source: GitHub Actions**. Setiap push ke `main` memasang web.

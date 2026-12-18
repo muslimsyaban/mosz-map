@@ -128,3 +128,10 @@ test('upload marks the device as seen', async () => {
   await ids.as('admin');
   assert.ok((await one(db, 'select max(last_seen) as t from device')).t);
 });
+
+test('one malformed row does not block the rest of the batch', async () => {
+  const { db, ids } = await setup();
+  await ids.as('A');
+  const r = await up(db, [pt({ geom: null }), pt()]);
+  assert.deepEqual(r.map((x) => x.status), ['denied', 'applied']);
+});

@@ -64,14 +64,15 @@ export async function titikView(ctx) {
   const types = await ctx.types();
   const label = (c) => types.find((t) => t.code === c)?.label || c;
   const pending = ctx.outbox.pending();
+  const denied = ctx.outbox.denied();
   let sent = [];
   try { sent = (await ctx.api.features()).filter((f) => f.created_by === ctx.me.member_id && !pending.some((p) => p.id === f.id)); } catch { /* offline: show queue only */ }
-  const item = (f, status) => `<li><div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}${f.note ? `, ${esc(f.note)}` : ''}</small></div><span class="tag ${status === 'Terkirim' ? 'ok' : 'warn'}">${status}</span>${status === 'Terkirim' ? `<button class="btn small danger" data-act="del" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`;
+  const item = (f, status) => `<li><div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}${f.note ? `, ${esc(f.note)}` : ''}</small></div><span class="tag ${status === 'Terkirim' ? 'ok' : status === 'Ditolak' ? 'bad' : 'warn'}">${status}</span>${status === 'Terkirim' ? `<button class="btn small danger" data-act="del" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`;
   ctx.lastSent = sent;
   return `<div class="narrow">
     <h1>Titik saya</h1>
     <div class="btns"><a class="btn primary" href="#/catat">Catat titik baru</a><button class="btn" data-act="flush">Kirim sekarang</button></div>
-    <ul id="list" class="list">${pending.map((f) => item(f, 'Belum terkirim')).join('')}${sent.slice().reverse().map((f) => item(f, 'Terkirim')).join('') || (pending.length ? '' : '<li class="empty">Belum ada titik</li>')}</ul>
+    ${denied.length ? `<p class="hint">${denied.length} titik ditolak server karena tidak ada izin. Isinya tetap tersimpan di sini, salin bila perlu.</p>` : ''}<ul id="list" class="list">${denied.map((f) => item(f, 'Ditolak')).join('')}${pending.map((f) => item(f, 'Belum terkirim')).join('')}${sent.slice().reverse().map((f) => item(f, 'Terkirim')).join('') || (pending.length ? '' : '<li class="empty">Belum ada titik</li>')}</ul>
   </div>`;
 }
 

@@ -11,6 +11,7 @@ export function createOutbox(storage, api) {
       return r;
     },
     pending: load,
+    denied: () => { try { return JSON.parse(storage.get('denied') || '[]'); } catch { return []; } },
     async flush() {
       const rows = load();
       const out = { applied: 0, stale: [], denied: [], rows: [] };
@@ -25,6 +26,7 @@ export function createOutbox(storage, api) {
         else out.denied.push(rows.find((x) => x.id === r.id));
       }
       // rows added while the upload was running stay queued
+      if (out.denied.length) storage.set('denied', JSON.stringify([...JSON.parse(storage.get('denied') || '[]'), ...out.denied]));
       save(load().filter((x) => !done.has(x.id) || x.updated_at !== rows.find((y) => y.id === x.id)?.updated_at));
       return out;
     },

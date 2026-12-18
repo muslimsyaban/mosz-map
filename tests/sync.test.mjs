@@ -53,3 +53,13 @@ test('denied rows stay out of the queue and are reported', async () => {
   assert.equal(r.denied.length, 1);
   assert.equal(ob.pending().length, 0);
 });
+
+test('denied rows are kept aside for the user, not lost', async () => {
+  const api = { upsertFeatures: async (rows) => rows.map((r) => ({ id: r.id, status: 'denied', row: null })) };
+  const store = memStore();
+  const ob = createOutbox(store, api);
+  ob.add({ note: 'catatan penting' });
+  await ob.flush();
+  assert.equal(ob.pending().length, 0);
+  assert.equal(createOutbox(store, api).denied()[0].note, 'catatan penting');
+});
