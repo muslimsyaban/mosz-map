@@ -56,7 +56,7 @@ export async function anggotaView(ctx) {
       <td><select data-change="pit" data-id="${m.id}" aria-label="Akses pit ${esc(m.name)}">${['Semua', ...PITS].map((p) => `<option${pitLabel(m.pits) === p ? ' selected' : ''}>${p}</option>`).join('')}</select></td>
       <td>${mc.map((c) => `<div class="code-line"><span class="mono${c.active ? '' : ' off'}">${c.code}</span> ${c.active ? `<span class="tag ok">Aktif</span> <button class="btn small" data-act="revoke" data-code="${c.code}">Nonaktifkan</button>` : '<span class="tag bad">Nonaktif</span>'}</div>`).join('') || '<span class="hint">Belum ada kode</span>'}</td>
       <td>${devs.length ? `${devs.length} perangkat<br><small>${fmtTime(last)}</small>` : '-'}</td>
-      <td><button class="btn small" data-act="issue" data-id="${m.id}">Buat kode</button></td></tr>`;
+      <td>${mc.some((c) => c.active) ? `<button class="btn small" data-act="replace" data-id="${m.id}">Ganti kode</button>` : `<button class="btn small" data-act="issue" data-id="${m.id}">Buat kode</button>`}</td></tr>`;
   }).join('');
   return shell('#/admin', `<h1>Anggota dan kode</h1>
     <p class="lead">Kode diberikan ke anggota untuk dimasukkan sekali di perangkatnya. Tamu hanya bisa melihat, Kantor bisa melihat dan mengekspor.</p>
@@ -75,6 +75,11 @@ export const anggotaActions = {
     await ctx.api.createMember(name, $('new-role').value, pitsOf($('new-pit').value)); ctx.render();
   },
   async issue(ctx, el) { const c = await ctx.api.issueCode(el.dataset.id); toast(`Kode baru ${c}`); ctx.render(); },
+  async replace(ctx, el) {
+    if (!confirm('Ganti kode? Kode lama dinonaktifkan dan perangkat yang memakainya harus masuk lagi dengan kode baru.')) return;
+    for (const c of (await ctx.api.codes()).filter((x) => x.member_id === el.dataset.id && x.active)) await ctx.api.revokeCode(c.code);
+    const c = await ctx.api.issueCode(el.dataset.id); toast(`Kode baru ${c}`); ctx.render();
+  },
   async revoke(ctx, el) { if (!confirm(`Nonaktifkan kode ${el.dataset.code}? Perangkat yang memakai kode ini berhenti sinkron.`)) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
   async backup(ctx) {
     const [members, codes, permissions, features, history] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history()]);

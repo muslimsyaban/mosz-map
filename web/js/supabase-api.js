@@ -17,7 +17,9 @@ export function makeSupabaseApi(url, key) {
   };
   return {
     async redeem(code, deviceName) {
-      if (!(await sb.auth.getSession()).data.session) check(await sb.auth.signInAnonymously());
+      const s = (await sb.auth.getSession()).data.session;
+      if (s && !s.user.is_anonymous) await sb.auth.signOut(); // an admin login in this browser must not become the device
+      if (!s || !s.user.is_anonymous) check(await sb.auth.signInAnonymously());
       return call('redeem_code', { p_code: code, p_device_name: deviceName || '' });
     },
     async signInAdmin(email, password) { check(await sb.auth.signInWithPassword({ email, password })); return call('me'); },

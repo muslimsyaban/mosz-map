@@ -19,6 +19,13 @@ export const kodeActions = {
     try {
       const me = await ctx.api.redeem($('code').value, $('devname').value.trim());
       ctx.setMe(me); toast(`Terhubung sebagai ${me.name}`); ctx.go('#/');
-    } catch (e) { msg.textContent = e.code === 'offline' ? 'Tidak ada sinyal. Coba lagi saat ada internet.' : 'Kode tidak dikenal atau sudah dinonaktifkan.'; }
+    } catch (e) {
+      // show the server's reason: the generic text hid setup problems such as anonymous sign-in being off
+      const m = e.message || '';
+      msg.textContent = e.code === 'offline' ? 'Tidak ada sinyal. Coba lagi saat ada internet.'
+        : /anonymous/i.test(m) ? 'Login anonim belum dinyalakan di Supabase (Authentication, Sign In / Providers, Allow anonymous sign-ins).'
+        : /Kode tidak dikenal|nonaktif/i.test(m) ? 'Kode tidak dikenal atau sudah dinonaktifkan.'
+        : `Gagal masuk: ${m}`;
+    }
   },
 };

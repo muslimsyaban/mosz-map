@@ -22,7 +22,13 @@ async def run():
         row = adm.locator('tr', has_text='Anggota Baru')
         await row.locator('text=Buat kode').click()
         await adm.wait_for_function("[...document.querySelectorAll('tr')].some(r => r.textContent.includes('Anggota Baru') && /GAM-[A-Z0-9]{4}-[A-Z0-9]{4}/.test(r.textContent))")
-        code = re.search(r'GAM-[A-Z0-9]{4}-[A-Z0-9]{4}', await row.inner_text()).group(0)
+        assert await row.locator('text=Buat kode').count() == 0  # one active code per member
+        first = re.search(r'GAM-[A-Z0-9]{4}-[A-Z0-9]{4}', await row.inner_text()).group(0)
+        await row.locator('text=Ganti kode').click()
+        await adm.wait_for_function("[...document.querySelectorAll('tr')].some(r => r.textContent.includes('Anggota Baru') && r.querySelectorAll('.code-line').length === 2)")
+        assert await row.locator('.code-line:has(.tag.ok)').count() == 1
+        code = await row.locator('.code-line:has(.tag.ok) .mono').inner_text()
+        assert code != first
         assert re.fullmatch(rf'GAM-[{ALPH}]{{4}}-[{ALPH}]{{4}}', code), code
         await adm.goto(URL + '#/admin/jenis')
         await adm.wait_for_selector('h1:has-text("Jenis titik dan garis")')
