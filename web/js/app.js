@@ -6,6 +6,7 @@ import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions, titikView, titikActions } from './views/catat.js';
 import { dataView, dataActions, dataChanges } from './views/data.js';
 import { petaView, petaMounted, petaActions, unmountMap } from './views/peta.js';
+import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions } from './views/admin.js';
 
 const api = makeApi(config);
@@ -35,6 +36,7 @@ const ctx = {
 addRoute(/^#\/kode$/, kodeView, kodeActions);
 addRoute(/^#\/catat(\?.*)?$/, catatView, catatActions, catatMounted);
 addRoute(/^#\/peta$/, petaView, petaActions, petaMounted);
+addRoute(/^#\/garis$/, garisView, garisActions, garisMounted);
 addRoute(/^#\/titik$/, titikView, titikActions);
 addRoute(/^#\/masuk-admin$/, masukView, masukActions);
 addRoute(/^#\/data$/, dataView, dataActions, null, dataChanges);

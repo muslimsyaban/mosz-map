@@ -66,8 +66,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .t .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* map screens */
-body.fullmap main { padding: 0; }
-.mapwrap { position: relative; height: calc(100dvh - 56px); overflow: hidden; }
+body.fullmap { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+body.fullmap main { flex: 1; min-height: 0; padding: 0; }
+.mapwrap { position: relative; height: 100%; overflow: hidden; }
 #map { position: absolute; inset: 0; }
 .chip { position: absolute; top: 12px; left: 12px; right: 76px; width: fit-content; max-width: calc(100% - 88px); padding: 8px 12px; border-radius: 10px; background: rgba(21, 24, 29, .88); color: #fff; font-size: 13px; line-height: 1.35; }
 .chip span { color: #9fc0ff; }
@@ -84,3 +85,12 @@ body.fullmap main { padding: 0; }
 .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
 .choice span { font-size: 13px; color: var(--sub); }
+.crosshair { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; }
+.crosshair::before, .crosshair::after { content: ""; position: absolute; background: #111827; box-shadow: 0 0 0 1.5px #fff; }
+.crosshair::before { left: 16px; top: 0; width: 2px; height: 34px; }
+.crosshair::after { top: 16px; left: 0; width: 34px; height: 2px; }
+.drawbar { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 14px 18px; background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -4px 18px rgba(0, 0, 0, .12); display: flex; flex-direction: column; gap: 10px; }
+.drawbar p { margin: 0; }
+.drawbar .btns { display: grid; grid-template-columns: 1fr 1fr; }
+.btn.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn:disabled { opacity: .45; cursor: default; }

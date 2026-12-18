@@ -1,0 +1,88 @@
+"""E2E: draw a line on the map (demo api). Run: python3 tests/e2e_garis.py"""
+import asyncio, os, subprocess, sys, time
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = 8815
+URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
+GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+GEO = {'latitude': 1.17, 'longitude': 117.69, 'accuracy': 4}
+
+
+async def pan(pg, dx, dy):
+    await pg.evaluate(f"new Promise(r => {{ window.__map.once('moveend', r); window.__map.panBy([{dx}, {dy}], {{ duration: 0 }}); }})")
+
+
+async def draw(pg, n):
+    await pg.goto(URL + '#/peta'); await pg.wait_for_selector('#map canvas')
+    await pg.goto(URL + '#/garis')
+    await pg.wait_for_selector('#map canvas')
+    await pg.wait_for_function("window.__map && window.__map.loaded()")
+    for i in range(n):
+        await pg.click('[data-act=vertex]')
+        await pan(pg, 80, 30)
+
+
+async def run():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=GL)
+        errors = []
+        ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation'])
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.wait_for_function("location.hash === '#/peta'")
+
+        # finish needs two points
+        await draw(pg, 1)
+        assert await pg.is_disabled('[data-act=finish]')
+
+        await draw(pg, 3)
+        assert '3 titik' in await pg.inner_text('#line-stats')
+        await pg.click('[data-act=undo]')
+        stats = await pg.inner_text('#line-stats')
+        assert '2 titik' in stats and ' m' in stats, stats
+        await pg.click('[data-act=finish]')
+        await pg.select_option('#ltype', 'line_crack')
+        await pg.fill('#lnote', 'retak di crest')
+        await pg.click('[data-act=save-line]')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').some(f => f.geometry.type === 'LineString')", timeout=15000)
+        await pg.goto(URL + '#/titik')
+        await pg.wait_for_selector('text=LC-01')
+        assert 'Line crack' in await pg.inner_text('#list')
+
+        # no signal: queued like points
+        await pg.evaluate('window.__memoryApi.offline = true')
+        await draw(pg, 2)
+        await pg.click('[data-act=finish]')
+        await pg.select_option('#ltype', 'batas')
+        await pg.click('[data-act=save-line]')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.goto(URL + '#/titik')
+        await pg.wait_for_selector('text=Belum terkirim')
+
+        # walk mode: GPS fixes add vertices
+        await pg.evaluate('window.__memoryApi.offline = false')
+        await pg.goto(URL + '#/peta'); await pg.wait_for_selector('#map canvas')
+        await pg.goto(URL + '#/garis')
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.click('[data-act=walk]')
+        for i in range(1, 5):  # zig-zag, so simplification keeps the corners
+            await ctx.set_geolocation({'latitude': 1.17 + i * 0.0002, 'longitude': 117.69 + (i % 2) * 0.0002, 'accuracy': 4})
+            await pg.wait_for_timeout(300)
+        await pg.wait_for_function("parseInt(document.querySelector('#line-stats').textContent) >= 4")
+        assert 'ikut GPS' in await pg.inner_text('#line-stats')
+        await b.close()
+    assert not errors, errors
+    print('E2E GARIS PASS')
+
+
+if __name__ == '__main__':
+    srv = None
+    if 'E2E_URL' not in os.environ:
+        srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+    try:
+        asyncio.run(run())
+    finally:
+        if srv: srv.terminate()
