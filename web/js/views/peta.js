@@ -9,6 +9,8 @@ const READONLY = ['tamu', 'kantor'];
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
 const ICON = {
   follow: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  list: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor"/><circle cx="3.5" cy="12" r="1" fill="currentColor"/><circle cx="3.5" cy="18" r="1" fill="currentColor"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>',
   layers: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/></svg>',
 };
 
@@ -48,6 +50,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   const drawGrid = () => {
     const b = map.getBounds(), sw = toUtm50(b.getSouth(), b.getWest()), ne = toUtm50(b.getNorth(), b.getEast());
     const span = Math.max(ne.e - sw.e, ne.n - sw.n);
+    sw.e -= span; sw.n -= span; ne.e += span; ne.n += span; // one screen of margin each side
     const step = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => span / s <= 12) || 10000; // about 5-12 lines across the screen
     map.getSource('grid')?.setData(utmGrid([sw.e, sw.n, ne.e, ne.n], step));
   };
@@ -70,9 +73,13 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
       'circle-stroke-color': ['case', ['get', 'pending'], ['get', 'color'], '#ffffff'], 'circle-stroke-width': 2.5 } });
   map.addLayer({ id: 'gps', type: 'circle', source: 'gps', paint: { 'circle-radius': 7, 'circle-color': '#1f5ed8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   drawGrid();
-  map.on('moveend', () => { drawGrid(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
+  let frame = 0;
+  map.on('move', () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (live?.map === map) { drawGrid(); showCentre(); } }); }); // the frame can land after the map was closed
+  map.on('moveend', () => { drawGrid(); showCentre(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
   map.on('dragstart', () => { live && (live.following = false); $('btn-follow')?.classList.remove('on'); });
 
+  const showCentre = () => { const c = $('center-chip'); if (!c) return; const { e, n } = mapCentreEN(); c.textContent = `E ${fmt(e)}  N ${fmt(n)}`; };
+  showCentre();
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
     const hit = map.queryRenderedFeatures(box, { layers: ['pts', 'lines'] })[0];
@@ -114,22 +121,28 @@ export async function loadFeatures(ctx) {
 }
 
 export const mapCentreEN = () => { const c = live.map.getCenter(); return toUtm50(c.lat, c.lng); };
+// where a new point goes: the GPS fix while the map follows it, otherwise the centre crosshair (as in Avenza)
+const pointHere = () => (live?.following && freshFix()) || mapCentreEN();
 export const liveMap = () => live?.map;
 
 function sheet(html) { const s = $('sheet'); s.innerHTML = html; s.hidden = !html; }
 
 export async function petaView(ctx) {
   const ro = READONLY.includes(ctx.me.role);
-  setBar('Peta', ro ? '#/data' : '#/titik', ro ? 'Data' : 'Titik saya');
+  setBar('Peta');
   document.body.classList.add('fullmap');
   return `<div class="mapwrap">
     <div id="map"></div>
+    <div class="crosshair" aria-hidden="true"></div>
     <div id="gps-chip" class="chip mono" role="status">Mencari GPS...</div>
     <div class="mapbtns">
       <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
       <button class="fab" disabled aria-label="Lapisan (menyusul)" title="Lapisan PDF dan EOM menyusul">${ICON.layers}</button>
+      <a class="fab" href="${ro ? '#/data' : '#/titik'}" aria-label="${ro ? 'Data lapangan' : 'Titik saya'}">${ICON.list}</a>
     </div>
-    ${ro ? '' : '<button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>'}
+    <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"></div>
+    ${ro ? '' : `<button class="fab pin" data-act="pin" aria-label="Titik di tanda +">${ICON.pin}</button>
+    <button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>`}
     <a id="update" class="update-pill" hidden rel="noopener"></a>
     <div id="sheet" class="sheet" hidden></div>
   </div>`;
@@ -158,16 +171,17 @@ export const petaActions = {
   plus() {
     sheet(`<div class="sheet-head"><b>Tambah</b><button class="btn small" data-act="close">Tutup</button></div>
       <div class="choices">
-        <button class="choice" data-act="add-titik"><b>Titik</b><span>Pengamatan, failure, rembesan, dan lainnya</span></button>
+        <button class="choice" data-act="add-titik"><b>Titik</b><span>Di tanda + (atau posisi GPS saat mengikuti GPS)</span></button>
         <button class="choice" data-act="add-garis"><b>Garis</b><span>Line crack, batas, jalan: tap di peta atau jalan kaki</span></button>
         <button class="choice" data-act="add-track"><b>Rekam track</b><span>Tetap merekam saat layar mati</span></button>
       </div>`);
   },
   close() { sheet(''); },
   'add-titik'(ctx) {
-    const { e, n } = freshFix() || mapCentreEN();
+    const { e, n } = pointHere();
     ctx.go(`#/catat?e=${e.toFixed(1)}&n=${n.toFixed(1)}`);
   },
+  pin(ctx) { petaActions['add-titik'](ctx); },
   'add-garis'(ctx) { ctx.go('#/garis'); },
   'add-track'(ctx) { ctx.go('#/track'); },
 };

@@ -64,7 +64,7 @@ function runView() {
 }
 
 export async function trackView(ctx) {
-  setBar('Rekam track', '#/peta', 'Peta');
+  setBar('Rekam track', '#/peta', '‹ Peta');
   const st = await recorder.status();
   if (!st.running) { document.body.classList.remove('fullmap'); return startView(ctx); }
   document.body.classList.add('fullmap');

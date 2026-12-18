@@ -11,7 +11,7 @@ function fieldInput(f) {
 }
 
 export async function catatView(ctx) {
-  setBar('Catat titik', '#/titik', 'Titik saya');
+  setBar('Catat titik', '#/peta', '‹ Peta');
   if (READONLY.includes(ctx.me.role)) return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p><a class="btn" href="#/data">Buka data</a></div>';
   const types = (await ctx.types()).filter((t) => t.kind === 'titik' && t.can_write);
   const pits = ctx.me.pits || PITS;
@@ -60,12 +60,12 @@ export const catatActions = {
     document.querySelectorAll('[data-attr]').forEach((el) => { if (el.value !== '') attrs[el.dataset.attr] = el.inputMode === 'decimal' ? Number(el.value.replace(',', '.')) : el.value; });
     ctx.outbox.add({ type_code: $('type').value, pit: $('pit').value, geom: { type: 'Point', coordinates: [e, n] }, attrs, note: $('note').value.trim() });
     await ctx.sync();
-    ctx.go('#/titik');
+    ctx.go(location.hash.includes('?') ? '#/peta' : '#/titik'); // opened from the map: show the new point there
   },
 };
 
 export async function titikView(ctx) {
-  setBar('Titik saya', READONLY.includes(ctx.me.role) ? '' : '#/catat', READONLY.includes(ctx.me.role) ? '' : 'Catat');
+  setBar('Titik saya', '#/peta', '‹ Peta');
   const types = await ctx.types();
   const label = (c) => types.find((t) => t.code === c)?.label || c;
   const pending = ctx.outbox.pending();

@@ -37,10 +37,26 @@ async def run():
         await pg.wait_for_function("document.querySelector('#e').value.startsWith('57')")
         await pg.select_option('#type', 'pengamatan')
         await pg.click('[data-act=save]')
-        await pg.wait_for_selector('text=P-01')
+        # saved from the map: back on the map, point drawn
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').length >= 1", timeout=15000)
 
-        # back on the map the point is drawn and can be tapped
-        await pg.goto(URL + '#/peta')
+        # Avenza style: pan the map, the pin button puts a point at the centre crosshair
+        await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([150, -90], { duration: 0 }); })")
+        await pg.click('#btn-follow')  # stop following GPS so the crosshair stays where we panned
+        await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([10, 0], { duration: 0 }); })")
+        centre = (await pg.inner_text('#center-chip')).split()
+        await pg.click('[data-act=pin]')
+        await pg.wait_for_function("location.hash.startsWith('#/catat')")
+        e_val, n_val = await pg.input_value('#e'), await pg.input_value('#n')
+        assert abs(float(e_val) - float(centre[1])) <= 1 and abs(float(n_val) - float(centre[3])) <= 1, (centre, e_val, n_val)
+
+        # the top-left link always leads back to the map
+        await pg.click('#back')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.goto(URL + '#/titik'); await pg.wait_for_selector('text=P-01')
+        await pg.click('#back')
+        await pg.wait_for_function("location.hash === '#/peta'")
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').length >= 1", timeout=15000)
         xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; })()")
         await pg.mouse.click(xy[0], xy[1])
@@ -54,7 +70,7 @@ async def run():
         await pg2.wait_for_function("location.hash === '#/data'")
         await pg2.click('a[href="#/peta"]')
         await pg2.wait_for_selector('#map canvas')
-        assert await pg2.locator('[data-act=plus]').count() == 0
+        assert await pg2.locator('[data-act=plus]').count() == 0 and await pg2.locator('[data-act=pin]').count() == 0
 
         # GPS refused
         ctx3 = await b.new_context(viewport={'width': 412, 'height': 915})
