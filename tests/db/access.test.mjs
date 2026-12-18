@@ -26,6 +26,12 @@ test('anonymous user cannot create a workspace', async () => {
   await assert.rejects(db.query("select create_workspace('X','XYZ')"));
 });
 
+test('a stranger with an email account cannot open a second workspace', async () => {
+  const { db } = await setup();
+  await actAs(db, uid(7));
+  await assert.rejects(db.query("select create_workspace('Lain','LNA')"), /sudah dibuat/);
+});
+
 test('issued code has the pinned format', async () => {
   const { code } = await setup();
   assert.match(code, CODE_RE);
@@ -69,8 +75,9 @@ test('non-admin cannot issue codes', async () => {
 
 test('members of another workspace are invisible', async () => {
   const { db, ws } = await setup();
+  await db.exec('reset role'); // a second workspace can't be made through the app, so seed it directly
+  await db.query("with w as (insert into workspace(name,prefix) values ('Lain','LNA') returning id) insert into member(workspace_id,user_id,name,role) select id,$1,'Admin','admin' from w", [uid(5)]);
   await actAs(db, uid(5));
-  await db.query("select create_workspace('Lain','LNA')");
   const list = await rows(db, 'select workspace_id from member');
   assert.ok(list.length > 0 && list.every((r) => r.workspace_id !== ws));
 });

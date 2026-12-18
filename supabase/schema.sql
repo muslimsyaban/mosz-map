@@ -71,6 +71,10 @@ begin
   if exists (select 1 from member where user_id = auth.uid()) then
     raise exception 'Akun ini sudah punya workspace';
   end if;
+  -- sign-ups must stay on for anonymous member logins, so lock this to the first (owner's) workspace
+  if exists (select 1 from workspace) then
+    raise exception 'Workspace sudah dibuat. Minta kode akses ke admin.';
+  end if;
   insert into workspace(name, prefix) values (p_name, upper(p_prefix)) returning id into v_ws;
   insert into member(workspace_id, user_id, name, role) values (v_ws, auth.uid(), 'Admin', 'admin');
   return v_ws;

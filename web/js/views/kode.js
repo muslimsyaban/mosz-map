@@ -23,6 +23,7 @@ export const kodeActions = {
       // show the server's reason: the generic text hid setup problems such as anonymous sign-in being off
       const m = e.message || '';
       msg.textContent = e.code === 'offline' ? 'Tidak ada sinyal. Coba lagi saat ada internet.'
+        : /signup/i.test(m) ? 'Pendaftaran baru dimatikan di Supabase. Nyalakan lagi Allow new users to sign up (Authentication, Sign In / Providers).'
         : /anonymous/i.test(m) ? 'Login anonim belum dinyalakan di Supabase (Authentication, Sign In / Providers, Allow anonymous sign-ins).'
         : /Kode tidak dikenal|nonaktif/i.test(m) ? 'Kode tidak dikenal atau sudah dinonaktifkan.'
         : `Gagal masuk: ${m}`;
