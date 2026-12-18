@@ -1,0 +1,57 @@
+// Api over supabase-js (vendored UMD, global `supabase`). Same method names as memory-api.js.
+const err = (code, msg = code) => Object.assign(new Error(msg), { code });
+const fmt = (n) => `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}`;
+
+export function makeSupabaseApi(url, key) {
+  const sb = window.supabase.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  const check = ({ data, error }) => {
+    if (!error) return data;
+    const msg = error.message || '';
+    if (msg.includes('NOT_MEMBER')) throw err('revoked', msg);
+    if (!navigator.onLine || /fetch|network|timeout/i.test(msg)) throw err('offline', msg);
+    throw err('denied', msg);
+  };
+  const call = async (fn, args) => { try { return check(await sb.rpc(fn, args)); } catch (e) { throw e.code ? e : err('offline', e.message); } };
+  const all = async (q) => { // reads past the 1000-row page limit
+    const out = []; for (let i = 0; ; i += 1000) { const page = check(await q().range(i, i + 999)); out.push(...page); if (page.length < 1000) return out; }
+  };
+  return {
+    async redeem(code, deviceName) {
+      if (!(await sb.auth.getSession()).data.session) check(await sb.auth.signInAnonymously());
+      return call('redeem_code', { p_code: code, p_device_name: deviceName || '' });
+    },
+    async signInAdmin(email, password) { check(await sb.auth.signInWithPassword({ email, password })); return call('me'); },
+    async createWorkspace(name, prefix) { await call('create_workspace', { p_name: name, p_prefix: prefix }); return call('me'); },
+    async signOut() { await sb.auth.signOut(); },
+    async me() { return (await sb.auth.getSession()).data.session ? call('me') : null; },
+    myTypes: () => call('my_types'),
+    upsertFeatures: (rows) => call('upsert_features', { p_rows: rows }),
+    features({ pit, type, from, to, includeDeleted } = {}) {
+      return all(() => {
+        let q = sb.from('feature').select('*').order('created_at');
+        if (!includeDeleted) q = q.eq('deleted', false);
+        if (pit) q = q.eq('pit', pit);
+        if (type) q = q.eq('type_code', type);
+        if (from) q = q.gte('created_at', from);
+        if (to) q = q.lte('created_at', `${to}T23:59:59`);
+        return q;
+      });
+    },
+    members: () => all(() => sb.from('member').select('*').order('created_at')),
+    createMember: (name, role, pits) => call('create_member', { p_name: name, p_role: role, p_pits: pits?.length ? pits : null }),
+    updateMember: (id, { name, role, pits, active }) => call('update_member', { p_member: id, p_name: name, p_role: role, p_pits: pits?.length ? pits : null, p_active: active }),
+    issueCode: (memberId) => call('issue_code', { p_member: memberId }),
+    revokeCode: (code) => call('revoke_code', { p_code: code }),
+    async codes() {
+      const [codes, devices] = await Promise.all([all(() => sb.from('access_code').select('*')), all(() => sb.from('device').select('*'))]);
+      return codes.map((c) => ({ code: fmt(c.code_norm), member_id: c.member_id, active: c.active,
+        devices: devices.filter((d) => d.code_norm === c.code_norm).map((d) => ({ name: d.name, last_seen: d.last_seen })) }));
+    },
+    permissions: () => all(() => sb.from('member_permission').select('*')),
+    setPermission: (memberId, type, view, write) => call('set_permission', { p_member: memberId, p_type: type, p_view: view, p_write: write }),
+    history(featureId) {
+      return all(() => { let q = sb.from('history').select('*').order('at', { ascending: false }); return featureId ? q.eq('feature_id', featureId) : q; });
+    },
+    restore: (id) => call('restore_feature', { p_id: id }),
+  };
+}
