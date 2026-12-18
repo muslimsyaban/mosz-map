@@ -119,6 +119,19 @@ Setiap tahap bisa dipakai sendiri sebelum tahap berikutnya dimulai.
 - **Peta dasar di site** tanpa PDF: bayangan relief dan kontur dari EOM aktif.
 - **Huawei dan HP lain yang agresif menghemat baterai**: saat pertama merekam track, aplikasi menuntun pengguna mengizinkan aplikasi berjalan di latar belakang, karena tanpa itu rekaman bisa dihentikan sistem.
 
+### Tahap 2 dipecah (disetujui pemilik, 18 Des 2026)
+
+- **2a: APK dasar.** Layar peta (grid UTM, titik dan garis server, GPS), tombol + (Titik, Garis, Rekam track), gambar garis, rekam track yang tetap jalan saat layar mati, APK dibangun GitHub Actions dan dipasang langsung (tanpa Play Store).
+- **2b: PDF peta dan lapisan lokal.** GeoPDF dipotong jadi tile saat impor; panel lapisan dan transparansi.
+- **2c: EOM dan desain.** Grid Z, desain vs aktual, jarak crest/toe, relief, batas pit.
+- **2d: Rock mass di titik.** Titik Rock mass membuka modul rock mass; stasiun dan kekar tersinkron.
+
+**Temuan dari file contoh pemilik (18 Des 2026):**
+- GPS latar belakang: plugin umum `@capacitor-community/background-geolocation` memakai `play-services-location`, jadi tidak jalan di Huawei. Dipakai plugin sendiri berbasis `LocationManager` Android + layanan latar depan.
+- PDF peta bulanan: GeoPDF dari QGIS, A1, 45 MB, georeferensi EPSG 32650 di dalam file (`/Measure /GEO`, `/GPTS`). Tidak perlu titik kontrol.
+- EOM: ekspor MineScape XYZ `xyzfree` (DAT teks `E N Z`), 108 MB, sekitar 4 juta titik (kontur 1 m + titik survei), cakupan sekitar 10 x 18,5 km. Grid disimpan per kotak (tile) dan hanya di area berdata; HP memuat kotak di sekitar posisi.
+- Desain: DXF satu layer; crest dan toe dibedakan warna. Bulan biasa hijau = crest, merah = toe; tetapi floor batubara bisa merah/hitam dan boundary hijau/ungu atau biru/merah. Jadi saat unggah, admin memetakan tiap warna (crest, toe, floor batubara, boundary, abaikan); pemetaan bulan lalu jadi bawaan.
+
 ### Tahap 3: instrumen dan penampang
 
 - **Daftar instrumen** dikelola admin: ID, jenis, pit, E/N/Z, status aktif. Impor awal (beserta riwayat bacaan) dari Excel pemilik (bagian 9).
