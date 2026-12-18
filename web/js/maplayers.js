@@ -1,0 +1,40 @@
+// Turn UTM rows into MapLibre GeoJSON (lon/lat). Pure, tested in node.
+import { fromUtm50 } from './utm.js';
+
+// Colours chosen to stay apart on a white grid and on a busy PDF map (2b); hazards warm, water blue.
+export const TYPE_COLORS = {
+  pengamatan: '#db2777', failure: '#dc2626', tension_crack: '#ea580c', rembesan: '#0891b2', culvert: '#7c3aed',
+  foto: '#475569', lain: '#6b7280', rockmass: '#a16207', material: '#15803d',
+  line_crack: '#dc2626', track: '#0f766e', batas: '#9333ea', garis_lain: '#6b7280',
+};
+const FALLBACK = '#6b7280';
+const ll = ([e, n]) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
+const okXY = (c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]);
+
+export function featuresGeojson(rows, types, pendingIds = new Set()) {
+  const byCode = new Map(types.map((t) => [t.code, t]));
+  const features = [];
+  for (const f of rows) {
+    const g = f.geom;
+    let geometry = null;
+    if (g?.type === 'Point' && okXY(g.coordinates)) geometry = { type: 'Point', coordinates: ll(g.coordinates) };
+    else if (g?.type === 'LineString' && Array.isArray(g.coordinates) && g.coordinates.length >= 2 && g.coordinates.every(okXY)) geometry = { type: 'LineString', coordinates: g.coordinates.map(ll) };
+    if (!geometry) continue;
+    const t = byCode.get(f.type_code);
+    features.push({ type: 'Feature', id: features.length, geometry, properties: {
+      id: f.id, name: f.name || '', type_code: f.type_code, label: t?.label || f.type_code,
+      kind: t?.kind || (g.type === 'Point' ? 'titik' : 'garis'), color: TYPE_COLORS[f.type_code] || FALLBACK,
+      pending: pendingIds.has(f.id), pit: f.pit || '', note: f.note || '', updated_at: f.updated_at || '',
+    } });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+// UTM grid lines (in lon/lat) for the given UTM bbox; labels are whole metres
+export function utmGrid([e0, n0, e1, n1], step) {
+  const features = [];
+  const first = (v) => Math.ceil(v / step) * step;
+  for (let e = first(e0); e <= e1; e += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll([e, n0]), ll([e, n1])] }, properties: { axis: 'e', label: String(e) } });
+  for (let n = first(n0); n <= n1; n += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll([e0, n]), ll([e1, n])] }, properties: { axis: 'n', label: String(n) } });
+  return { type: 'FeatureCollection', features };
+}

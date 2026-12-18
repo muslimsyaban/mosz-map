@@ -33,6 +33,8 @@ export async function catatView(ctx) {
 
 export async function catatMounted(ctx) {
   const sel = $('type'); if (!sel) return;
+  const q = new URLSearchParams(location.hash.split('?')[1] || ''); // from the map: GPS or map centre
+  if (q.get('e') && q.get('n')) { $('e').value = q.get('e'); $('n').value = q.get('n'); }
   const draw = async () => { const t = (await ctx.types()).find((x) => x.code === sel.value); $('fields').innerHTML = (t?.fields || []).map(fieldInput).join(''); };
   sel.addEventListener('change', draw); await draw();
 }

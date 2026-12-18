@@ -1,0 +1,156 @@
+import { $, esc, setBar, fmtTime } from '../ui.js';
+import { toUtm50, fromUtm50 } from '../utm.js';
+import { featuresGeojson, utmGrid } from '../maplayers.js';
+import { watchPosition } from '../gps.js';
+
+const READONLY = ['tamu', 'kantor'];
+const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
+const ICON = {
+  follow: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/></svg>',
+};
+
+let live = null; // { map, stopGps } of the map on screen
+export const lastFix = { value: null };
+
+const ll = (e, n) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
+const fmt = (v) => Math.round(v).toString();
+
+function accuracyRing(e, n, r) {
+  const ring = [];
+  for (let i = 0; i <= 48; i++) { const a = (i / 48) * 2 * Math.PI; ring.push(ll(e + r * Math.cos(a), n + r * Math.sin(a))); }
+  return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} };
+}
+
+export function unmountMap() {
+  if (!live) return;
+  live.stopGps?.(); live.map.remove(); live = null;
+}
+
+// Shared by the map, line and track screens.
+export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
+  unmountMap();
+  const saved = JSON.parse(localStorage.getItem('gp_view') || 'null');
+  const map = new window.maplibregl.Map({
+    container: el,
+    style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#eef0ec' } }] },
+    center: saved?.center || ll(...HOME_EN), zoom: saved?.zoom ?? 15, attributionControl: false, dragRotate: false, pitchWithRotate: false,
+  });
+  map.touchZoomRotate.disableRotation();
+  if (ctx.api.demo) window.__map = map;
+  live = { map, following: follow };
+  const empty = { type: 'FeatureCollection', features: [] };
+
+  const drawGrid = () => {
+    const b = map.getBounds(), sw = toUtm50(b.getSouth(), b.getWest()), ne = toUtm50(b.getNorth(), b.getEast());
+    const span = Math.max(ne.e - sw.e, ne.n - sw.n);
+    const step = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => span / s <= 12) || 10000; // about 5-12 lines across the screen
+    map.getSource('grid')?.setData(utmGrid([sw.e, sw.n, ne.e, ne.n], step));
+  };
+
+  await new Promise((ok) => map.on('load', ok));
+  map.addSource('grid', { type: 'geojson', data: empty });
+  map.addSource('features', { type: 'geojson', data: empty });
+  map.addSource('acc', { type: 'geojson', data: empty });
+  map.addSource('gps', { type: 'geojson', data: empty });
+  map.addSource('draft', { type: 'geojson', data: empty });
+  map.addLayer({ id: 'grid', type: 'line', source: 'grid', paint: { 'line-color': '#c9cec6', 'line-width': 1 } });
+  map.addLayer({ id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#1f5ed8', 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'lines', type: 'line', source: 'features', filter: ['==', ['geometry-type'], 'LineString'],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 3.5, 'line-opacity': ['case', ['get', 'pending'], 0.55, 1] } });
+  map.addLayer({ id: 'draft', type: 'line', source: 'draft', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111827', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
+  map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#111827', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'pts', type: 'circle', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
+    paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'pending'], '#ffffff', ['get', 'color']],
+      'circle-stroke-color': ['case', ['get', 'pending'], ['get', 'color'], '#ffffff'], 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'gps', type: 'circle', source: 'gps', paint: { 'circle-radius': 7, 'circle-color': '#1f5ed8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  drawGrid();
+  map.on('moveend', () => { drawGrid(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
+  map.on('dragstart', () => { live && (live.following = false); $('btn-follow')?.classList.remove('on'); });
+
+  if (onTap) map.on('click', (e) => {
+    const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
+    const hit = map.queryRenderedFeatures(box, { layers: ['pts', 'lines'] })[0];
+    onTap(hit?.properties || null, e);
+  });
+
+  live.stopGps = watchPosition((f) => {
+    const { e, n } = toUtm50(f.lat, f.lon);
+    lastFix.value = { ...f, e, n };
+    map.getSource('gps')?.setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lon, f.lat] }, properties: {} });
+    map.getSource('acc')?.setData(accuracyRing(e, n, f.acc));
+    const chip = $('gps-chip');
+    if (chip) chip.innerHTML = `E ${fmt(e)}&nbsp; N ${fmt(n)}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
+    if (live?.following) map.easeTo({ center: [f.lon, f.lat], duration: 400 });
+    onFix?.(lastFix.value);
+  }, () => { const chip = $('gps-chip'); if (chip) chip.textContent = 'GPS tidak tersedia'; });
+
+  await loadFeatures(ctx);
+  return map;
+}
+
+export async function loadFeatures(ctx) {
+  if (!live) return;
+  const pending = [...ctx.outbox.pending(), ...ctx.outbox.denied()];
+  let sent = [];
+  try { sent = await ctx.api.features(); } catch { /* offline: draw the queue only */ }
+  const ids = new Set(pending.map((f) => f.id));
+  const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending];
+  live.map.getSource('features')?.setData(featuresGeojson(rows, await ctx.types(), ids));
+}
+
+export const mapCentreEN = () => { const c = live.map.getCenter(); return toUtm50(c.lat, c.lng); };
+export const liveMap = () => live?.map;
+
+function sheet(html) { const s = $('sheet'); s.innerHTML = html; s.hidden = !html; }
+
+export async function petaView(ctx) {
+  const ro = READONLY.includes(ctx.me.role);
+  setBar('Peta', ro ? '#/data' : '#/titik', ro ? 'Data' : 'Titik saya');
+  document.body.classList.add('fullmap');
+  return `<div class="mapwrap">
+    <div id="map"></div>
+    <div id="gps-chip" class="chip mono" role="status">Mencari GPS...</div>
+    <div class="mapbtns">
+      <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
+      <button class="fab" disabled aria-label="Lapisan (menyusul)" title="Lapisan PDF dan EOM menyusul">${ICON.layers}</button>
+    </div>
+    ${ro ? '' : '<button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>'}
+    <div id="sheet" class="sheet" hidden></div>
+  </div>`;
+}
+
+export async function petaMounted(ctx) {
+  await mountMap($('map'), ctx, {
+    onTap: (p) => {
+      if (!p) return sheet('');
+      sheet(`<div class="sheet-head"><div><b>${esc(p.name || 'Belum bernama')}</b> <span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.label)}</div><button class="btn small" data-act="close" aria-label="Tutup">Tutup</button></div>
+        <p class="hint">${esc(p.pit)}${p.updated_at ? `, ${fmtTime(p.updated_at)}` : ''}${p.pending === true || p.pending === 'true' ? ', belum terkirim' : ''}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}`);
+    },
+  });
+}
+
+export const petaActions = {
+  follow(ctx, el) {
+    if (!live) return;
+    live.following = !live.following; el.classList.toggle('on', live.following);
+    const f = lastFix.value; if (live.following && f) live.map.easeTo({ center: [f.lon, f.lat], duration: 400 });
+  },
+  plus() {
+    sheet(`<div class="sheet-head"><b>Tambah</b><button class="btn small" data-act="close">Tutup</button></div>
+      <div class="choices">
+        <button class="choice" data-act="add-titik"><b>Titik</b><span>Pengamatan, failure, rembesan, dan lainnya</span></button>
+        <button class="choice" data-act="add-garis"><b>Garis</b><span>Line crack, batas, jalan: tap di peta atau jalan kaki</span></button>
+        <button class="choice" data-act="add-track"><b>Rekam track</b><span>Tetap merekam saat layar mati</span></button>
+      </div>`);
+  },
+  close() { sheet(''); },
+  'add-titik'(ctx) {
+    const f = lastFix.value;
+    const { e, n } = f && f.acc <= 30 ? f : mapCentreEN();
+    ctx.go(`#/catat?e=${e.toFixed(1)}&n=${n.toFixed(1)}`);
+  },
+  'add-garis'(ctx) { ctx.go('#/garis'); },
+  'add-track'(ctx) { ctx.go('#/track'); },
+};

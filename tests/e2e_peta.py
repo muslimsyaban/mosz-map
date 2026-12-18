@@ -1,0 +1,77 @@
+"""E2E: map home screen (demo api). Run: python3 tests/e2e_peta.py"""
+import asyncio, os, subprocess, sys, time
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = 8814
+URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
+GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+GEO = {'latitude': 1.17, 'longitude': 117.69, 'accuracy': 4}
+
+
+async def login(pg, code):
+    await pg.goto(URL)
+    await pg.wait_for_selector('#code')
+    await pg.fill('#code', code); await pg.click('text=Hubungkan')
+
+
+async def run():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=GL)
+        errors = []
+        ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation'])
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+        await login(pg, 'GAM-7K3P-Q9XD')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_selector('#map canvas')
+        await pg.wait_for_function("document.querySelector('#gps-chip').textContent.includes('±')")
+        chip = await pg.inner_text('#gps-chip')
+        assert 'E ' in chip and 'N ' in chip, chip
+
+        # + -> Titik opens the form with E/N from GPS
+        await pg.click('[data-act=plus]')
+        await pg.wait_for_selector('[data-act=add-titik]')
+        assert await pg.is_visible('text=Rekam track') and await pg.is_visible('text=Garis')
+        await pg.click('[data-act=add-titik]')
+        await pg.wait_for_function("location.hash.startsWith('#/catat')")
+        await pg.wait_for_function("document.querySelector('#e').value.startsWith('57')")
+        await pg.select_option('#type', 'pengamatan')
+        await pg.click('[data-act=save]')
+        await pg.wait_for_selector('text=P-01')
+
+        # back on the map the point is drawn and can be tapped
+        await pg.goto(URL + '#/peta')
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').length >= 1", timeout=15000)
+        xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; })()")
+        await pg.mouse.click(xy[0], xy[1])
+        await pg.wait_for_selector('#sheet >> text=P-01')
+        assert await pg.is_visible('#sheet >> text=Pengamatan')
+
+        # tamu: view only
+        ctx2 = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation'])
+        pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))
+        await login(pg2, 'GAM-TAMU-2345')
+        await pg2.wait_for_function("location.hash === '#/data'")
+        await pg2.click('a[href="#/peta"]')
+        await pg2.wait_for_selector('#map canvas')
+        assert await pg2.locator('[data-act=plus]').count() == 0
+
+        # GPS refused
+        ctx3 = await b.new_context(viewport={'width': 412, 'height': 915})
+        pg3 = await ctx3.new_page(); pg3.on('pageerror', lambda e: errors.append(str(e)))
+        await login(pg3, 'GAM-7K3P-Q9XD')
+        await pg3.wait_for_selector('#gps-chip >> text=GPS tidak tersedia', timeout=15000)
+        await b.close()
+    assert not errors, errors
+    print('E2E PETA PASS')
+
+
+if __name__ == '__main__':
+    srv = None
+    if 'E2E_URL' not in os.environ:
+        srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+    try:
+        asyncio.run(run())
+    finally:
+        if srv: srv.terminate()

@@ -10,7 +10,7 @@ E_EXPECT, N_EXPECT = '566758.9', '93955.8'  # proj4 for lat 0.85, lon 117.6
 
 async def run():
     async with async_playwright() as p:
-        b = await p.chromium.launch()
+        b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         errors = []
         ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation={'latitude': 0.85, 'longitude': 117.6, 'accuracy': 4}, permissions=['geolocation'])
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
@@ -20,6 +20,7 @@ async def run():
         await pg.wait_for_selector('text=Kode tidak dikenal')
         await pg.fill('#code', 'gam 7k3p q9xd'); await pg.fill('#devname', 'HP uji')
         await pg.click('text=Hubungkan')
+        await pg.wait_for_function("location.hash === '#/peta'"); await pg.goto(URL + '#/catat')
         await pg.wait_for_selector('text=Catat titik')
         types = await pg.inner_text('#type')
         assert 'Lokasi failure' in types and 'Rock mass' not in types, types
@@ -51,6 +52,7 @@ async def run():
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915})
         pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))
         await pg2.goto(URL); await pg2.fill('#code', 'GAM-7K3P-Q9XD'); await pg2.click('text=Hubungkan')
+        await pg2.wait_for_function("location.hash === '#/peta'"); await pg2.goto(URL + '#/catat')
         await pg2.wait_for_selector('text=Catat titik')
         await pg2.click('text=Ambil lokasi')
         await pg2.wait_for_selector('text=GPS tidak tersedia, isi E dan N manual', timeout=15000)

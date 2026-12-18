@@ -12,7 +12,7 @@ async function load(ctx) {
 }
 
 export async function dataView(ctx) {
-  setBar('Data lapangan', ctx.me.role === 'admin' ? '#/admin' : '', ctx.me.role === 'admin' ? 'Admin' : '');
+  setBar('Data lapangan', ctx.me.role === 'admin' ? '#/admin' : '#/peta', ctx.me.role === 'admin' ? 'Admin' : 'Peta');
   const { types, names, shown } = await load(ctx);
   const tab = (k, t) => `<button class="tab${state.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${state.tab === k}">${t}</button>`;
   const opts = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('');

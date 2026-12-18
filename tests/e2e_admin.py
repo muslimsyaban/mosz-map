@@ -10,7 +10,7 @@ ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 async def run():
     async with async_playwright() as p:
-        b = await p.chromium.launch()
+        b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         ctx = await b.new_context(viewport={'width': 1366, 'height': 768}, accept_downloads=True)
         errors = []
         adm = await ctx.new_page(); adm.on('pageerror', lambda e: errors.append(str(e))); adm.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
@@ -37,6 +37,7 @@ async def run():
         # member sees Rock mass
         mem = await ctx.new_page(); mem.on('pageerror', lambda e: errors.append(str(e)))
         await mem.goto(URL); await mem.fill('#code', code); await mem.click('text=Hubungkan')
+        await mem.wait_for_function("location.hash === '#/peta'"); await mem.goto(URL + '#/catat')
         await mem.wait_for_selector('text=Catat titik')
         assert 'Rock mass' in await mem.inner_text('#type')
         # member records then deletes a point; admin restores it

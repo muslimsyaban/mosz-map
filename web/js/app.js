@@ -5,6 +5,7 @@ import { $, toast, banner } from './ui.js';
 import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions, titikView, titikActions } from './views/catat.js';
 import { dataView, dataActions, dataChanges } from './views/data.js';
+import { petaView, petaMounted, petaActions, unmountMap } from './views/peta.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions } from './views/admin.js';
 
 const api = makeApi(config);
@@ -32,7 +33,8 @@ const ctx = {
 };
 
 addRoute(/^#\/kode$/, kodeView, kodeActions);
-addRoute(/^#\/catat$/, catatView, catatActions, catatMounted);
+addRoute(/^#\/catat(\?.*)?$/, catatView, catatActions, catatMounted);
+addRoute(/^#\/peta$/, petaView, petaActions, petaMounted);
 addRoute(/^#\/titik$/, titikView, titikActions);
 addRoute(/^#\/masuk-admin$/, masukView, masukActions);
 addRoute(/^#\/data$/, dataView, dataActions, null, dataChanges);
@@ -40,7 +42,7 @@ addRoute(/^#\/admin$/, anggotaView, anggotaActions, null, anggotaChanges);
 addRoute(/^#\/admin\/jenis$/, jenisView, anggotaActions, null, jenisChanges);
 addRoute(/^#\/admin\/riwayat$/, riwayatView, { ...anggotaActions, ...riwayatActions });
 
-const home = () => (!me ? '#/kode' : me.role === 'admin' ? '#/admin' : ['kantor', 'tamu'].includes(me.role) ? '#/data' : '#/catat');
+const home = () => (!me ? '#/kode' : me.role === 'admin' ? '#/admin' : ['kantor', 'tamu'].includes(me.role) ? '#/data' : '#/peta');
 const OPEN = ['#/kode', '#/masuk-admin'];
 
 async function render() {
@@ -49,6 +51,7 @@ async function render() {
   if (!me && !OPEN.includes(hash)) return location.replace('#/kode');
   const r = routes.find((x) => x.re.test(hash)) || routes[0];
   current = r;
+  unmountMap(); document.body.classList.remove('fullmap');
   $('view').innerHTML = await r.view(ctx, hash.match(r.re));
   await r.mounted?.(ctx);
 }

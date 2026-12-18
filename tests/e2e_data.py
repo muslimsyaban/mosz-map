@@ -10,10 +10,10 @@ URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
 
 async def run():
     async with async_playwright() as p:
-        b = await p.chromium.launch(); errors = []
+        b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']); errors = []
         ctx = await b.new_context(viewport={'width': 1366, 'height': 768}, accept_downloads=True)
         a = await ctx.new_page(); a.on('pageerror', lambda e: errors.append(str(e)))
-        await a.goto(URL); await a.fill('#code', 'GAM-7K3P-Q9XD'); await a.click('text=Hubungkan'); await a.wait_for_selector('#type')
+        await a.goto(URL); await a.fill('#code', 'GAM-7K3P-Q9XD'); await a.click('text=Hubungkan'); await a.wait_for_function("location.hash === '#/peta'")
         for pit in ('Utara', 'Selatan'):
             await a.goto(URL + '#/catat'); await a.wait_for_selector('#type')
             await a.select_option('#type', 'failure'); await a.select_option('#pit', pit)
