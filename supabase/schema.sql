@@ -168,3 +168,97 @@ create policy device_read on device for select to authenticated
 -- Reads only; every write goes through the functions above.
 revoke all on workspace, member, access_code, device from anon, authenticated;
 grant select on workspace, member, access_code, device to authenticated;
+
+-- ---------- point and line types, permissions ----------
+create table if not exists feature_type (
+  code text primary key,
+  label text not null,
+  kind text not null check (kind in ('titik','garis')),
+  category text not null check (category in ('dasar','khusus')),
+  prefix text not null,
+  fields jsonb not null default '[]',
+  sort int not null default 0
+);
+
+-- Form fields follow spec section 8 (draft, to be corrected by the owner).
+insert into feature_type(code, label, kind, category, prefix, sort, fields) values
+ ('pengamatan','Pengamatan','titik','dasar','P',1,
+  '[{"key":"kondisi","label":"Kondisi","type":"text"},{"key":"lereng","label":"Kategori lereng","type":"choice","options":["Highwall","Lowwall","Sidewall","Disposal","Jalan"]}]'),
+ ('failure','Lokasi failure','titik','dasar','F',2,
+  '[{"key":"jenis","label":"Jenis","type":"choice","options":["Bidang","Baji","Toppling","Busur","Rockfall"]},{"key":"status","label":"Status","type":"choice","options":["Aktif","Bergerak lambat","Berhenti"]},{"key":"lebar","label":"Lebar","type":"number","unit":"m"},{"key":"tinggi","label":"Tinggi","type":"number","unit":"m"},{"key":"volume","label":"Perkiraan volume","type":"number","unit":"m³"}]'),
+ ('tension_crack','Tension crack','titik','dasar','T',3,
+  '[{"key":"bukaan","label":"Bukaan","type":"number","unit":"cm"},{"key":"arah","label":"Arah umum","type":"text"},{"key":"beda_tinggi","label":"Beda tinggi","type":"number","unit":"cm"}]'),
+ ('rembesan','Rembesan air','titik','dasar','R',4,
+  '[{"key":"debit","label":"Debit perkiraan","type":"choice","options":["Kecil","Sedang","Besar"]},{"key":"warna","label":"Air","type":"choice","options":["Jernih","Keruh"]},{"key":"posisi","label":"Posisi di lereng","type":"choice","options":["Crest","Face","Toe"]}]'),
+ ('culvert','Sumbatan culvert','titik','dasar','C',5,
+  '[{"key":"id_culvert","label":"ID culvert","type":"text"},{"key":"tersumbat","label":"Tersumbat","type":"number","unit":"%"},{"key":"material","label":"Material penyumbat","type":"text"},{"key":"bersihkan","label":"Perlu dibersihkan","type":"choice","options":["Ya","Tidak"]}]'),
+ ('foto','Foto saja','titik','dasar','FT',6,'[]'),
+ ('lain','Jenis lain','titik','dasar','L',7,'[{"key":"keterangan","label":"Keterangan","type":"text"}]'),
+ ('rockmass','Rock mass','titik','khusus','ST',8,'[]'),
+ ('material','Material good/bad','titik','khusus','M',9,
+  '[{"key":"kelas","label":"Kelas","type":"choice","options":["Good","Bad"]},{"key":"jenis","label":"Jenis material","type":"text"},{"key":"keterangan","label":"Keterangan","type":"text"}]'),
+ ('line_crack','Line crack','garis','dasar','LC',10,
+  '[{"key":"bukaan","label":"Bukaan","type":"number","unit":"cm"},{"key":"beda_tinggi","label":"Beda tinggi","type":"number","unit":"cm"}]'),
+ ('track','Track jalan','garis','dasar','TR',11,'[{"key":"keterangan","label":"Keterangan","type":"text"}]'),
+ ('batas','Batas area','garis','dasar','BA',12,'[{"key":"keterangan","label":"Keterangan","type":"text"}]'),
+ ('garis_lain','Garis lain','garis','dasar','GL',13,'[{"key":"keterangan","label":"Keterangan","type":"text"}]')
+on conflict (code) do nothing;
+
+create table if not exists member_permission (
+  member_id uuid not null references member(id) on delete cascade,
+  type_code text not null references feature_type(code),
+  can_view boolean not null,
+  can_write boolean not null,
+  primary key (member_id, type_code)
+);
+
+-- Role defaults: admin and supervisor everything; anggota dasar; tamu and kantor view dasar only.
+create or replace function default_perm(p_role text, p_category text, p_write boolean) returns boolean
+language sql immutable as $$
+  select case
+    when p_role in ('admin','supervisor') then true
+    when p_role = 'anggota' then p_category = 'dasar'
+    when p_role in ('tamu','kantor') then p_category = 'dasar' and not p_write
+    else false end
+$$;
+
+create or replace function perm(p_type text, p_write boolean) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(
+    (select case when p_write then mp.can_write else mp.can_view end
+       from member_permission mp where mp.member_id = (current_member()).id and mp.type_code = p_type),
+    (select default_perm((current_member()).role, t.category, p_write) from feature_type t where t.code = p_type),
+    false)
+  and (not p_write or (current_member()).role not in ('tamu','kantor'))
+$$;
+
+create or replace function can_view(p_type text) returns boolean language sql stable as $$ select perm(p_type, false) $$;
+create or replace function can_write(p_type text) returns boolean language sql stable as $$ select perm(p_type, true) $$;
+
+create or replace function set_permission(p_member uuid, p_type text, p_view boolean, p_write boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  if not exists (select 1 from member where id = p_member and workspace_id = (current_member()).workspace_id) then
+    raise exception 'Anggota tidak ditemukan';
+  end if;
+  insert into member_permission(member_id, type_code, can_view, can_write)
+  values (p_member, p_type, p_view or p_write, p_write)
+  on conflict (member_id, type_code) do update set can_view = excluded.can_view, can_write = excluded.can_write;
+end $$;
+
+create or replace function my_types() returns table(code text, label text, kind text, category text, prefix text, fields jsonb, can_write boolean)
+language sql stable as $$
+  select t.code, t.label, t.kind, t.category, t.prefix, t.fields, can_write(t.code)
+    from feature_type t where can_view(t.code) order by t.sort
+$$;
+
+alter table feature_type enable row level security;
+alter table member_permission enable row level security;
+drop policy if exists type_read on feature_type;
+create policy type_read on feature_type for select to authenticated using (true);
+drop policy if exists perm_read on member_permission;
+create policy perm_read on member_permission for select to authenticated
+  using (is_admin() and member_id in (select id from member where workspace_id = (current_member()).workspace_id));
+revoke all on feature_type, member_permission from anon, authenticated;
+grant select on feature_type, member_permission to authenticated;
