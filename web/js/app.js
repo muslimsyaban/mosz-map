@@ -1,6 +1,7 @@
 import * as config from './config.js';
 import { makeApi } from './api.js';
 import { createOutbox } from './sync.js';
+import { createFeatureCache } from './featcache.js';
 import { $, toast, banner } from './ui.js';
 import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions, titikView, titikActions } from './views/catat.js';
@@ -12,14 +13,16 @@ import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, j
 
 const api = makeApi(config);
 const outbox = createOutbox({ get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v) }, api);
+const store = { get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v), remove: (k) => localStorage.removeItem(`gp_${k}`) };
+const featureCache = createFeatureCache({ api, storage: store });
 let me = null, typesCache = null;
 const routes = [];
 export const addRoute = (re, view, actions = {}, mounted, changes = {}) => routes.push({ re, view, actions, mounted, changes });
 
 const ctx = {
-  api, outbox,
+  api, outbox, featureCache,
   get me() { return me; },
-  setMe(m) { me = m; typesCache = null; },
+  setMe(m) { if (m?.member_id !== me?.member_id) featureCache.clear(); me = m; typesCache = null; },
   go(hash) { if (location.hash === hash) render(); else location.hash = hash; },
   render: () => render(),
   async types() { return (typesCache ||= await api.myTypes()); },

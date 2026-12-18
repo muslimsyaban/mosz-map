@@ -287,6 +287,9 @@ create table if not exists feature (
   deleted boolean not null default false
 );
 create index if not exists feature_ws_idx on feature(workspace_id, type_code, pit);
+-- server clock of the last write: phones download only rows changed since their last sync (device clocks can be wrong)
+alter table feature add column if not exists synced_at timestamptz not null default now();
+create index if not exists feature_synced_idx on feature(workspace_id, synced_at);
 
 create table if not exists name_seq (
   workspace_id uuid not null, type_code text not null, pit text not null,
@@ -372,7 +375,7 @@ begin
         name_locked = name_locked or (coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> ''),
         pit = coalesce(r->>'pit', pit), geom = coalesce(r->'geom', geom), z = (r->>'z')::numeric,
         attrs = coalesce(r->'attrs', attrs), note = coalesce(r->>'note', note),
-        deleted = coalesce((r->>'deleted')::boolean, deleted), updated_by = me.id, updated_at = v_at
+        deleted = coalesce((r->>'deleted')::boolean, deleted), updated_by = me.id, updated_at = v_at, synced_at = now()
       where id = cur.id returning * into res;
       out := out || jsonb_build_object('id', res.id, 'status', 'applied', 'row', to_jsonb(res));
     end if;
@@ -387,8 +390,17 @@ create or replace function restore_feature(p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not is_admin() then raise exception 'Hanya admin'; end if;
-  update feature set deleted = false, updated_at = now(), updated_by = (current_member()).id
+  update feature set deleted = false, updated_at = now(), synced_at = now(), updated_by = (current_member()).id
    where id = p_id and workspace_id = (current_member()).workspace_id;
+end $$;
+
+-- phones keep a local copy; members cannot read deleted rows, so they learn about deletions through ids only
+create or replace function deleted_since(p_since timestamptz) returns setof uuid
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if current_member() is null then raise exception 'NOT_MEMBER'; end if;
+  return query select id from feature
+   where workspace_id = (current_member()).workspace_id and deleted and synced_at > p_since;
 end $$;
 
 alter table feature enable row level security;
@@ -414,4 +426,4 @@ grant execute on function current_member(), is_admin(), me(), norm_code(text), f
   create_workspace(text, text), create_member(text, text, text[]), update_member(uuid, text, text, text[], boolean),
   issue_code(uuid), revoke_code(text), redeem_code(text, text), default_perm(text, text, boolean), perm(text, boolean),
   can_view(text), can_write(text), set_permission(uuid, text, boolean, boolean), my_types(),
-  next_name(uuid, text, text), upsert_features(jsonb), restore_feature(uuid) to authenticated;
+  next_name(uuid, text, text), upsert_features(jsonb), restore_feature(uuid), deleted_since(timestamptz) to authenticated;

@@ -75,7 +75,7 @@ export const garisActions = {
   },
   close() { $('sheet').hidden = true; },
   async 'save-line'(ctx) {
-    const coordinates = pts().map(([e, n]) => [Math.round(e * 100) / 100, Math.round(n * 100) / 100]);
+    const coordinates = pts().map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]); // 0.1 m: phone GPS is ±3 m, more digits only cost storage
     ctx.outbox.add({ type_code: $('ltype').value, pit: $('lpit').value, geom: { type: 'LineString', coordinates }, attrs: {}, note: $('lnote').value.trim() });
     draft = null;
     await ctx.sync();

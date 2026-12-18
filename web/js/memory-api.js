@@ -78,7 +78,7 @@ export function makeMemoryApi({ store, session }) {
           let name = r.name;
           if (!locked) { const k = `${r.type_code}|${r.pit || ''}`; d.seq[k] = (d.seq[k] || 0) + 1; name = `${TYPES.find((t) => t.code === r.type_code).prefix}-${String(d.seq[k]).padStart(2, '0')}`; }
           const f = { id: r.id, workspace_id: me.workspace_id, type_code: r.type_code, name, name_locked: locked, pit: r.pit ?? null, geom: r.geom, z: r.z ?? null,
-            attrs: r.attrs || {}, note: r.note || '', created_by: me.id, created_at: new Date().toISOString(), updated_by: me.id, updated_at: r.updated_at, deleted: !!r.deleted };
+            attrs: r.attrs || {}, note: r.note || '', created_by: me.id, created_at: new Date().toISOString(), updated_by: me.id, updated_at: r.updated_at, deleted: !!r.deleted, synced_at: new Date().toISOString() };
           d.features.push(f); log('insert', null, f); out.push({ id: f.id, status: 'applied', row: f });
         } else if (!((cur.created_by === me.id && perm(d, me, cur.type_code, true)) || ['admin', 'supervisor'].includes(me.role)) || !pitOk(cur.pit)) {
           out.push({ id: cur.id, status: 'denied', row: null });
@@ -87,7 +87,7 @@ export function makeMemoryApi({ store, session }) {
         } else {
           const before = { ...cur };
           Object.assign(cur, { pit: r.pit ?? cur.pit, geom: r.geom ?? cur.geom, z: r.z ?? null, attrs: r.attrs ?? cur.attrs, note: r.note ?? cur.note,
-            deleted: r.deleted ?? cur.deleted, updated_by: me.id, updated_at: r.updated_at });
+            deleted: r.deleted ?? cur.deleted, updated_by: me.id, updated_at: r.updated_at, synced_at: new Date().toISOString() });
           if (locked) Object.assign(cur, { name: r.name, name_locked: true });
           log(!before.deleted && cur.deleted ? 'delete' : before.deleted && !cur.deleted ? 'restore' : 'update', before, cur);
           out.push({ id: cur.id, status: 'applied', row: cur });
@@ -95,8 +95,14 @@ export function makeMemoryApi({ store, session }) {
       }
       save(d); return out;
     },
-    async features({ pit, type, from, to, includeDeleted } = {}) {
+    async deletedSince(since) {
+      if (api.offline) throw err('offline');
       const d = db(); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
+      return d.features.filter((f) => f.workspace_id === me.workspace_id && f.deleted && f.synced_at > since).map((f) => f.id);
+    },
+    async features({ pit, type, from, to, includeDeleted, since } = {}) {
+      const d = db(); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
+      if (since) return (await api.features({ pit, type, from, to, includeDeleted })).filter((f) => f.synced_at > since);
       return d.features.filter((f) => f.workspace_id === me.workspace_id && perm(d, me, f.type_code, false)
         && (!me.pits || me.pits.includes(f.pit)) && (!f.deleted || (includeDeleted && me.role === 'admin'))
         && (!pit || f.pit === pit) && (!type || f.type_code === type)
@@ -132,7 +138,7 @@ export function makeMemoryApi({ store, session }) {
     async history(featureId) { const d = db(); admin(d); return d.history.filter((h) => !featureId || h.feature_id === featureId).reverse(); },
     async restore(id) {
       const d = db(); const me = admin(d); const f = d.features.find((x) => x.id === id);
-      if (f && f.deleted) { const before = { ...f }; Object.assign(f, { deleted: false, updated_at: new Date().toISOString(), updated_by: me.id });
+      if (f && f.deleted) { const before = { ...f }; Object.assign(f, { deleted: false, updated_at: new Date().toISOString(), synced_at: new Date().toISOString(), updated_by: me.id });
         d.history.push({ id: d.history.length + 1, feature_id: f.id, workspace_id: f.workspace_id, action: 'restore', before, by_member: me.id, at: new Date().toISOString() }); }
       save(d);
     },

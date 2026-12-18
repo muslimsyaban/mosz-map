@@ -28,9 +28,11 @@ export function makeSupabaseApi(url, key) {
     async me() { return (await sb.auth.getSession()).data.session ? call('me') : null; },
     myTypes: () => call('my_types'),
     upsertFeatures: (rows) => call('upsert_features', { p_rows: rows }),
-    features({ pit, type, from, to, includeDeleted } = {}) {
+    deletedSince: async (since) => ((await call('deleted_since', { p_since: since })) || []).map((r) => (typeof r === 'string' ? r : r.deleted_since)),
+    features({ pit, type, from, to, includeDeleted, since } = {}) {
       return all(() => {
         let q = sb.from('feature').select('*').order('created_at');
+        if (since) q = q.gt('synced_at', since);
         if (!includeDeleted) q = q.eq('deleted', false);
         if (pit) q = q.eq('pit', pit);
         if (type) q = q.eq('type_code', type);

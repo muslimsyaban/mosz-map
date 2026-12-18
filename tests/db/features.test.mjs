@@ -135,3 +135,44 @@ test('one malformed row does not block the rest of the batch', async () => {
   const r = await up(db, [pt({ geom: null }), pt()]);
   assert.deepEqual(r.map((x) => x.status), ['denied', 'applied']);
 });
+
+test('synced_at is server time on every write, whatever the device clock says', async () => {
+  const { db, ids } = await setup();
+  await ids.as('A');
+  const p = pt({ updated_at: '2020-01-01T00:00:00Z' }); // phone clock years behind
+  await up(db, [p]);
+  await db.exec('reset role'); // read as the database owner: members do not see deleted rows
+  const t1 = (await one(db, 'select synced_at from feature where id = $1', [p.id])).synced_at;
+  assert.ok(new Date(t1).getFullYear() >= 2026, String(t1));
+  await db.query("update feature set synced_at = '2021-01-01' where id = $1", [p.id]);
+  await ids.as('A');
+  await up(db, [{ ...p, note: 'ubah', deleted: true, updated_at: '2020-01-02T00:00:00Z' }]);
+  await db.exec('reset role');
+  const t2 = (await one(db, 'select synced_at from feature where id = $1', [p.id])).synced_at;
+  assert.ok(new Date(t2).getFullYear() >= 2026, String(t2));
+  await db.query("update feature set synced_at = '2021-01-01' where id = $1", [p.id]);
+  await ids.as('admin');
+  await db.query('select restore_feature($1)', [p.id]);
+  await db.exec('reset role');
+  const t3 = (await one(db, 'select synced_at from feature where id = $1', [p.id])).synced_at;
+  assert.ok(new Date(t3).getFullYear() >= 2026, String(t3));
+});
+
+test('deleted_since lists ids deleted after a time, own workspace only', async () => {
+  const { db, ids } = await setup();
+  await ids.as('A');
+  const keep = pt(), gone = pt(), old = pt();
+  await up(db, [keep, gone, old]);
+  await up(db, [{ ...old, deleted: true, updated_at: '2026-12-18T11:00:00Z' }]);
+  await db.exec('reset role');
+  await db.query("update feature set synced_at = '2021-01-01' where id = $1", [old.id]);
+  await ids.as('B');
+  const since = (await one(db, "select now() - interval '1 minute' as t")).t;
+  await ids.as('A');
+  await up(db, [{ ...gone, deleted: true, updated_at: '2026-12-18T11:00:00Z' }]);
+  await ids.as('B');
+  const got = (await rows(db, 'select deleted_since($1) as id', [since])).map((r) => r.id);
+  assert.deepEqual(got, [gone.id]);
+  await actAs(db, uid(99)); // not a member
+  await assert.rejects(db.query('select deleted_since($1)', [since]));
+});

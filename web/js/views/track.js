@@ -137,7 +137,7 @@ export const trackActions = {
   async 'save-server'(ctx) {
     const s = trackStats(rec.state), line = trackLine(rec.state);
     if (line.length < 2) { toast('Track terlalu pendek untuk disimpan sebagai garis'); return; }
-    ctx.outbox.add({ type_code: 'track', pit: $('tpit').value, geom: { type: 'LineString', coordinates: line.map(([e, n]) => [Math.round(e * 100) / 100, Math.round(n * 100) / 100]) },
+    ctx.outbox.add({ type_code: 'track', pit: $('tpit').value, geom: { type: 'LineString', coordinates: line.map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]) },
       attrs: { jarak_m: Math.round(s.distance), durasi_min: Math.round(s.movingMs / 60000), naik_m: Math.round(s.ascent), turun_m: Math.round(s.descent) }, note: '' });
     await ctx.sync();
     done(ctx);

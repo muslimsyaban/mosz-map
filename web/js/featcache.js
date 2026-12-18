@@ -1,0 +1,35 @@
+// Local copy of the team's features: after the first download only changes are fetched (Supabase free egress is 5 GB/month).
+const KEY = 'feat_cache';
+const DAY = 86_400_000;
+const OVERLAP = 120_000; // rows committed slowly can carry a slightly older synced_at; re-asking 2 min back is cheap and idempotent
+
+export function createFeatureCache({ api, storage, now = Date.now }) {
+  const load = () => { try { return JSON.parse(storage.get(KEY)); } catch { return null; } };
+  // shortcut: localStorage holds about 5 MB (roughly 8 000 features); move the copy to IndexedDB if the team gets there
+  const save = (v) => { try { storage.set(KEY, JSON.stringify(v)); } catch { /* storage full: work without a copy */ } };
+  const maxSynced = (rows, prev) => rows.reduce((m, r) => (r.synced_at && r.synced_at > m ? r.synced_at : m), prev || '');
+  return {
+    async all() {
+      const c = load();
+      try {
+        if (!c?.since || now() - c.fullAt >= DAY) {
+          const rows = await api.features();
+          save({ since: maxSynced(rows), fullAt: now(), rows });
+          return rows;
+        }
+        const since = new Date(Date.parse(c.since) - OVERLAP).toISOString();
+        const [changed, gone] = await Promise.all([api.features({ since }), api.deletedSince(since)]);
+        const byId = new Map(c.rows.map((r) => [r.id, r]));
+        for (const r of changed) byId.set(r.id, r);
+        for (const id of gone) byId.delete(id);
+        const rows = [...byId.values()];
+        save({ since: maxSynced(changed, c.since), fullAt: c.fullAt, rows });
+        return rows;
+      } catch (e) {
+        if (c?.rows) return c.rows; // offline: show the last copy
+        throw e;
+      }
+    },
+    clear() { storage.remove(KEY); },
+  };
+}

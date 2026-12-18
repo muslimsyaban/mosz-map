@@ -96,7 +96,7 @@ export async function loadFeatures(ctx) {
   if (!live) return;
   const pending = [...ctx.outbox.pending(), ...ctx.outbox.denied()];
   let sent = [];
-  try { sent = await ctx.api.features(); } catch { /* offline: draw the queue only */ }
+  try { sent = await ctx.featureCache.all(); } catch { /* offline with no saved copy: draw the queue only */ }
   const ids = new Set(pending.map((f) => f.id));
   const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending];
   live.map.getSource('features')?.setData(featuresGeojson(rows, await ctx.types(), ids));
