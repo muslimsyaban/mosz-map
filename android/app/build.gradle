@@ -8,8 +8,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI passes the run number so each APK installs over the previous one
-        versionCode (System.getenv("VERSION_CODE") ?: "1").toInteger()
-        versionName System.getenv("VERSION_CODE") ?: "dev"
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInteger()
+        versionName = System.getenv("VERSION_CODE") ?: "dev"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,15 +19,15 @@ android {
     }
     signingConfigs {
         release {
-            storeFile System.getenv("KEYSTORE_FILE") ? file(System.getenv("KEYSTORE_FILE")) : null
-            storePassword System.getenv("KEYSTORE_PASSWORD")
-            keyAlias "mosz"
-            keyPassword System.getenv("KEYSTORE_PASSWORD")
+            storeFile = System.getenv("KEYSTORE_FILE") ? file(System.getenv("KEYSTORE_FILE")) : null
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "mosz"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
         }
     }
     buildTypes {
         release {
-            signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
+            signingConfig = System.getenv("KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
