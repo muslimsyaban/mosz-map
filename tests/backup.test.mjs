@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+globalThis.XLSX = require('../web/vendor/xlsx.full.min.js');
+globalThis.JSZip = require('../web/vendor/jszip.min.js');
+const { buildBackup } = await import('../web/js/backup.js');
+
+const data = {
+  workspace: { id: 'w', name: 'GAM Geotek', prefix: 'GAM' },
+  members: [{ id: 'm1', name: 'Anggota A', role: 'anggota', pits: null, active: true }],
+  codes: [{ code: 'GAM-7K3P-Q9XD', member_id: 'm1', active: true, devices: [] }, { code_norm: 'GAMKNTR2222', member_id: 'm1', active: false }],
+  permissions: [],
+  features: [{ id: 'f1', type_code: 'failure', name: 'F-01', pit: 'Utara', geom: { type: 'Point', coordinates: [1, 2] }, attrs: {}, note: '', created_by: 'm1', created_at: '2026-12-18T02:00:00Z', deleted: false }],
+  history: [{ id: 1, feature_id: 'f1', action: 'insert', before: null, by_member: 'm1', at: '2026-12-18T02:00:00Z' }],
+};
+
+test('backup zip has data.json and data.xlsx with the pinned sheets, and no full code', async () => {
+  const zip = await JSZip.loadAsync(await buildBackup(data));
+  const json = await zip.file('data.json').async('string');
+  const back = JSON.parse(json);
+  assert.deepEqual(back.features, data.features);
+  assert.deepEqual(back.members, data.members);
+  const wb = XLSX.read(await zip.file('data.xlsx').async('uint8array'), { type: 'array' });
+  for (const s of ['Lokasi failure', 'Anggota', 'Riwayat']) assert.ok(wb.SheetNames.includes(s), s);
+  const all = json + JSON.stringify(wb.SheetNames.map((s) => XLSX.utils.sheet_to_json(wb.Sheets[s])));
+  for (const secret of ['7K3P', 'Q9XD'.slice(0, 0) + '7K3PQ9XD', 'KNTR']) assert.ok(!all.includes(secret), secret);
+  assert.ok(json.includes('GAM-****-Q9XD'));
+});

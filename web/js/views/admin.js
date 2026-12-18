@@ -1,4 +1,6 @@
 import { $, esc, setBar, toast, fmtTime, PITS } from '../ui.js';
+import { buildBackup } from '../backup.js';
+import { download } from '../export.js';
 
 const ROLES = [['supervisor', 'Supervisor'], ['anggota', 'Anggota'], ['tamu', 'Tamu (hanya lihat)'], ['kantor', 'Kantor (lihat dan ekspor)']];
 const roleLabel = (r) => (r === 'admin' ? 'Admin' : ROLES.find((x) => x[0] === r)?.[1] || r);
@@ -58,6 +60,7 @@ export async function anggotaView(ctx) {
   }).join('');
   return shell('#/admin', `<h1>Anggota dan kode</h1>
     <p class="lead">Kode diberikan ke anggota untuk dimasukkan sekali di perangkatnya. Tamu hanya bisa melihat, Kantor bisa melihat dan mengekspor.</p>
+    <div class="btns"><button class="btn" data-act="backup">Unduh cadangan</button></div>
     <div class="addrow"><input id="new-name" placeholder="Nama anggota" aria-label="Nama anggota baru">
       <select id="new-role" aria-label="Peran">${ROLES.map(([v, t]) => `<option value="${v}"${v === 'anggota' ? ' selected' : ''}>${t}</option>`).join('')}</select>
       <select id="new-pit" aria-label="Akses pit">${['Semua', ...PITS].map((p) => `<option>${p}</option>`).join('')}</select>
@@ -73,6 +76,11 @@ export const anggotaActions = {
   },
   async issue(ctx, el) { const c = await ctx.api.issueCode(el.dataset.id); toast(`Kode baru ${c}`); ctx.render(); },
   async revoke(ctx, el) { if (!confirm(`Nonaktifkan kode ${el.dataset.code}? Perangkat yang memakai kode ini berhenti sinkron.`)) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
+  async backup(ctx) {
+    const [members, codes, permissions, features, history] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history()]);
+    const zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history });
+    download(`cadangan-${new Date().toISOString().slice(0, 10)}.zip`, new Blob([zip], { type: 'application/zip' }));
+  },
   async logout(ctx) { await ctx.api.signOut(); ctx.setMe(null); ctx.go('#/kode'); },
 };
 export const anggotaChanges = {

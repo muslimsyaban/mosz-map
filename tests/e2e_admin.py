@@ -11,7 +11,7 @@ ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 async def run():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        ctx = await b.new_context(viewport={'width': 1366, 'height': 768})
+        ctx = await b.new_context(viewport={'width': 1366, 'height': 768}, accept_downloads=True)
         errors = []
         adm = await ctx.new_page(); adm.on('pageerror', lambda e: errors.append(str(e))); adm.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
         await adm.goto(URL + '#/masuk-admin')
@@ -49,6 +49,9 @@ async def run():
         await mem.fill('#e', '576861.4'); await mem.fill('#n', '129615.0'); await mem.click('text=Simpan titik')
         await mem.wait_for_selector('text=Kode dinonaktifkan admin')
         assert 'Belum terkirim' in await mem.inner_text('#list')
+        async with adm.expect_download() as dl:
+            await adm.click('[data-act=backup]')
+        assert (await dl.value).suggested_filename.startswith('cadangan-')
         # guest: view only
         gst = await ctx.new_page(); gst.on('pageerror', lambda e: errors.append(str(e)))
         await gst.goto(URL + '#/kode'); await gst.fill('#code', 'GAM-TAMU-2345'); await gst.click('text=Hubungkan')
