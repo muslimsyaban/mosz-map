@@ -42,6 +42,20 @@ async def run():
         await pg.wait_for_timeout(800)
         r, g, bl = await pixel(pg, *CENTRE)
         assert r > 180 and g < 90 and bl < 90, ('red square expected', (r, g, bl))
+        # only the overview (z12-15) is cut at import; closer zooms are drawn when looked at
+        keys = await pg.evaluate("window.__tileKeys()")
+        assert keys and not any(k.split('/')[1] in ('18', '19') for k in keys), 'nothing that close was drawn yet'
+        assert (await pg.evaluate("window.__listMaps()"))[0]['preMax'] == 16
+        await pg.evaluate(f"new Promise(r => {{ const p = window.__fromUtm({CENTRE[0]}, {CENTRE[1]}); window.__map.once('moveend', r); window.__map.jumpTo({{ center: [p.lon, p.lat], zoom: 18.5 }}); }})")
+        await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000)
+        await pg.wait_for_timeout(800)
+        r, g, bl = await pixel(pg, CENTRE[0] - 4, CENTRE[1] - 4)
+        assert r > 180 and g < 90 and bl < 90, ('red square at z18.5', (r, g, bl))
+        keys = await pg.evaluate("window.__tileKeys()")
+        assert any(k.split('/')[1] in ('18', '19') for k in keys), 'close tiles stored after viewing'  # raster zoom 18.5 rounds to z19
+        await pg.evaluate("window.__map.fitBounds(window.__map.getStyle().sources[Object.keys(window.__map.getStyle().sources).find(k => k.startsWith('pdf-'))].bounds, { duration: 0 })")
+        await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000)
+        await pg.wait_for_timeout(800)
         r, g, bl = await pixel(pg, 576600, 129550)
         assert abs(r - 0xd9) < 20 and abs(g - 0xeb) < 20, ('pale frame fill expected', (r, g, bl))
         outside = await pixel(pg, 576300, 129333)  # left of the frame: page white must be clipped away

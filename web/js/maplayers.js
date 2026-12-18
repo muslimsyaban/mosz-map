@@ -49,3 +49,19 @@ export function featuresBounds(fc) {
   }
   return Number.isFinite(w) ? [[w, s], [e, n]] : null;
 }
+
+const COMPASS = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL']; // Utara, Timur Laut, ... Barat Laut
+// straight-line distance (m) and grid bearing (°) from one UTM point to another
+export function navInfo(from, to) {
+  const de = to.e - from.e, dn = to.n - from.n;
+  const bearing = Math.round(((Math.atan2(de, dn) * 180) / Math.PI + 360) % 360) % 360;
+  return { dist: Math.round(Math.hypot(de, dn)), bearing, compass: COMPASS[Math.round(bearing / 45) % 8] };
+}
+
+// shoelace area (m²) of a closed outline in UTM metres
+export function polygonArea(pts) {
+  if (pts.length < 3) return 0;
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; }
+  return Math.abs(a) / 2;
+}

@@ -18,3 +18,7 @@
 2. `web/js/tilestore.js` (IndexedDB) + `web/js/pdfimport.js` (render blocks, slice, store, progress, cancel).
 3. Map: `mosz://` protocol, raster layers per map, layers panel; E2E with the fixture (import, visible, opacity, hide, delete).
 4. Check with the real 45 MB sample in Chromium (time, look), APK build.
+
+## Change after owner feedback (18 Dec, 22:15): draw like Avenza
+- Owner found the import slow (25 full-page renders for z12-17). Now: the PDF is kept on the device, only z12-16 is cut at import (28 s vs 61 s on desktop for the 45 MB plan), z17-19 are drawn when viewed in 8x8-tile blocks (about 2 s each on desktop, stored after), so close zoom is sharp to about 0.3 m/px. A "Menggambar peta..." chip shows while drawing.
+- Avenza tools added: go to an E/N coordinate (and navigate there), navigate to a tapped point or line (distance, bearing, compass point, dashed line), measure length and area (#/garis?ukur, nothing saved).

@@ -55,3 +55,16 @@ test('bounds cover every point and line vertex', async () => {
   for (const f of fc.features) for (const [x, y] of f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates) assert.ok(x >= w && x <= e && y >= s && y <= n);
   assert.equal(featuresBounds({ features: [] }), null);
 });
+
+test('distance and bearing to a target, with compass point', async () => {
+  const { navInfo } = await import('../web/js/maplayers.js');
+  assert.deepEqual(navInfo({ e: 0, n: 0 }, { e: 100, n: 100 }), { dist: 141, bearing: 45, compass: 'TL' });
+  assert.equal(navInfo({ e: 0, n: 0 }, { e: 0, n: -50 }).compass, 'S');
+  assert.equal(navInfo({ e: 0, n: 0 }, { e: -10, n: 0 }).bearing, 270);
+});
+
+test('area of a closed outline in square metres', async () => {
+  const { polygonArea } = await import('../web/js/maplayers.js');
+  assert.equal(polygonArea([[0, 0], [100, 0], [100, 50], [0, 50]]), 5000);
+  assert.equal(polygonArea([[0, 0], [10, 0]]), 0);
+});

@@ -1,10 +1,12 @@
 import { $, esc, setBar, toast, PITS } from '../ui.js';
 import { fromUtm50 } from '../utm.js';
 import { lineStats } from '../export.js';
+import { polygonArea } from '../maplayers.js';
 import { createTrack, addFix, trackLine } from '../track.js';
 import { mountMap, mapCentreEN, liveMap, freshFix } from './peta.js';
 
 let draft = null; // { pts: [[e, n]], walk: track state or null }
+const measuring = () => location.hash.includes('ukur'); // same screen, used as a ruler: nothing is saved
 
 const ll = ([e, n]) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const pts = () => (draft.walk ? trackLine(draft.walk) : draft.pts);
@@ -12,16 +14,17 @@ const pts = () => (draft.walk ? trackLine(draft.walk) : draft.pts);
 function redraw() {
   const p = pts();
   const features = p.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(c) }, properties: {} }));
-  if (p.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: p.map(ll) }, properties: {} });
+  if (p.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: (measuring() && p.length >= 3 ? [...p, p[0]] : p).map(ll) }, properties: {} });
   liveMap()?.getSource('draft')?.setData({ type: 'FeatureCollection', features });
   const s = p.length >= 2 ? lineStats(p) : null;
-  $('line-stats').textContent = `${p.length} titik${s ? ` · ${Math.round(s.length)} m · arah ${s.bearing}°` : ''}${draft.walk ? ' · ikut GPS' : ''}`;
-  $('btn-finish').disabled = p.length < 2;
+  const area = measuring() && p.length >= 3 ? polygonArea(p) : 0;
+  $('line-stats').textContent = `${p.length} titik${s ? ` · ${Math.round(s.length)} m · arah ${s.bearing}°` : ''}${area ? ` · luas ${Math.round(area).toLocaleString('id-ID')} m² (${(area / 10000).toFixed(2).replace('.', ',')} ha)` : ''}${draft.walk ? ' · ikut GPS' : ''}`;
+  if ($('btn-finish')) $('btn-finish').disabled = p.length < 2;
   $('btn-undo').disabled = !p.length || !!draft.walk;
 }
 
 export async function garisView(ctx) {
-  setBar('Gambar garis', '#/peta', 'Batal');
+  setBar(measuring() ? 'Ukur' : 'Gambar garis', '#/peta', measuring() ? '‹ Peta' : 'Batal');
   document.body.classList.add('fullmap');
   return `<div class="mapwrap">
     <div id="map"></div>
@@ -33,9 +36,9 @@ export async function garisView(ctx) {
         <button class="btn primary" data-act="vertex">Tambah titik</button>
         <button id="btn-undo" class="btn" data-act="undo">Urungkan</button>
         <button id="btn-walk" class="btn" data-act="walk">Ikut GPS</button>
-        <button id="btn-finish" class="btn" data-act="finish">Selesai</button>
+        ${measuring() ? '' : '<button id="btn-finish" class="btn" data-act="finish">Selesai</button>'}
       </div>
-      <p class="hint">Geser peta sampai tanda + tepat di titik, lalu Tambah titik. Atau Ikut GPS sambil berjalan.</p>
+      <p class="hint">Geser peta sampai tanda + tepat di titik, lalu Tambah titik. Atau Ikut GPS sambil berjalan.${measuring() ? ' Luas dihitung dari garis yang ditutup.' : ''}</p>
     </div>
     <div id="sheet" class="sheet" hidden></div>
   </div>`;

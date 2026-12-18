@@ -82,6 +82,24 @@ async def run():
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/peta'")
 
+        # Avenza-style tools: go to a coordinate (and navigate to it), navigate to a point
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
+        await pg.fill('#goto-e', '577200'); await pg.fill('#goto-n', '129500'); await pg.click('[data-act=goto-go]')
+        await pg.wait_for_function("document.querySelector('#center-chip').textContent.includes('E 577200') && document.querySelector('#center-chip').textContent.includes('N 129500')")
+        await pg.wait_for_function("!document.querySelector('#nav-chip').hidden && document.querySelector('#nav-chip').textContent.includes(' m')")
+        await pg.click('[data-act=nav-stop]')
+        assert await pg.is_hidden('#nav-chip')
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
+        await pg.fill('#goto-e', 'abc'); await pg.click('[data-act=goto-go]')
+        await pg.wait_for_selector('text=Isi Easting dan Northing yang benar')
+        await pg.click('[data-act=close]')
+        await pg.wait_for_function("window.__map.querySourceFeatures('features').length >= 1")
+        xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; window.__map.jumpTo({ center: f.geometry.coordinates }); const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x + 3, r.top + p.y + 3]; })()")
+        await pg.wait_for_timeout(300)
+        await pg.mouse.click(xy[0], xy[1])
+        await pg.click('#sheet [data-act=nav]')
+        await pg.wait_for_function("document.querySelector('#nav-chip').textContent.includes('P-01')")
+
         # tamu: view only
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation'])
         pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))

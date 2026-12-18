@@ -1,10 +1,10 @@
 import { $, esc, setBar, fmtTime } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
-import { featuresGeojson, utmGrid, featuresBounds } from '../maplayers.js';
+import { featuresGeojson, utmGrid, featuresBounds, navInfo } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
-import { getTile, listMaps, deleteMap } from '../tilestore.js';
+import { getTile, listMaps, deleteMap, tileKeys } from '../tilestore.js';
 
 const READONLY = ['tamu', 'kantor'];
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
@@ -23,15 +23,23 @@ const layerState = () => { try { return { maps: {}, team: true, grid: true, ...J
 const saveLayers = (st) => localStorage.setItem(LAYERS, JSON.stringify(st));
 const EMPTY_TILE = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer;
 let protocolReady = false;
+const mapsById = new Map();
 function tileProtocol() {
   if (protocolReady) return;
   protocolReady = true;
-  window.maplibregl.addProtocol('mosz', async (params) => {
-    const blob = await getTile(params.url.slice('mosz://'.length));
+  window.maplibregl.addProtocol('mosz', async (params, abort) => {
+    const key = params.url.slice('mosz://'.length);
+    let blob = await getTile(key);
+    const [id, z, x, y] = key.split('/'), m = mapsById.get(id);
+    if (!blob && m?.preMax && Number(z) > m.preMax) { // closer than the imported overview: draw it now, like Avenza
+      const { renderTile } = await import('../pdfrender.js');
+      blob = await renderTile(m, Number(z), Number(x), Number(y), abort?.signal);
+    }
     return { data: blob ? await blob.arrayBuffer() : EMPTY_TILE };
   });
 }
 function addPdfLayer(map, m, st) {
+  mapsById.set(m.id, m);
   const s = st.maps[m.id] || { on: true, opacity: 1 };
   if (map.getLayer(`pdf-${m.id}`)) return;
   map.addSource(`pdf-${m.id}`, { type: 'raster', tiles: [`mosz://${m.id}/{z}/{x}/{y}`], tileSize: 256, bounds: m.bounds, minzoom: m.minzoom, maxzoom: m.maxzoom });
@@ -56,6 +64,7 @@ function accuracyRing(e, n, r) {
 
 export function unmountMap() {
   if (!live) return;
+  if (live.onRender) window.removeEventListener('mosz-render', live.onRender);
   live.stopGps?.(); live.map.remove(); live = null;
 }
 
@@ -69,7 +78,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     center: saved?.center || ll(...HOME_EN), zoom: saved?.zoom ?? 15, attributionControl: false, dragRotate: false, pitchWithRotate: false,
   });
   map.touchZoomRotate.disableRotation();
-  if (ctx.api.demo) Object.assign(window, { __map: map, __fromUtm: fromUtm50, __listMaps: listMaps });
+  if (ctx.api.demo) Object.assign(window, { __map: map, __fromUtm: fromUtm50, __listMaps: listMaps, __tileKeys: tileKeys });
   live = { map, following: follow };
   const empty = { type: 'FeatureCollection', features: [] };
 
@@ -98,6 +107,9 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   map.addLayer({ id: 'pts', type: 'circle', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
     paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'pending'], '#ffffff', ['get', 'color']],
       'circle-stroke-color': ['case', ['get', 'pending'], ['get', 'color'], '#ffffff'], 'circle-stroke-width': 2.5 } });
+  map.addSource('nav', { type: 'geojson', data: empty });
+  map.addLayer({ id: 'nav-line', type: 'line', source: 'nav', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#1f5ed8', 'line-width': 2.5, 'line-dasharray': [2, 2] } });
+  map.addLayer({ id: 'nav-target', type: 'circle', source: 'nav', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 11, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#1f5ed8', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'gps', type: 'circle', source: 'gps', paint: { 'circle-radius': 7, 'circle-color': '#1f5ed8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   drawGrid();
   let frame = 0;
@@ -110,7 +122,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
     const hit = map.queryRenderedFeatures(box, { layers: ['pts', 'lines'] })[0];
-    onTap(hit?.properties || null, e);
+    onTap(hit?.properties || null, e, hit);
   });
 
   live.stopGps = watchPosition((f) => {
@@ -121,6 +133,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     const chip = $('gps-chip');
     if (chip) chip.innerHTML = `E ${fmt(e)}&nbsp; N ${fmt(n)}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
     if (live?.following) map.easeTo({ center: [f.lon, f.lat], duration: 400 });
+    updateNav();
     onFix?.(lastFix.value);
   }, (err) => {
     const chip = $('gps-chip'); if (!chip || lastFix.value) return;
@@ -130,6 +143,8 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   tileProtocol();
   const st = layerState(), maps = await listMaps();
   if (live?.map !== map) return map; // the user left this screen while the list was read
+  live.onRender = (e) => { const c = $('render-chip'); if (c) c.hidden = !e.detail; };
+  window.addEventListener('mosz-render', live.onRender);
   for (const m of maps.reverse()) addPdfLayer(map, m, st); // oldest first, so the newest map lies on top
   applyToggles(map, st);
   await loadFeatures(ctx);
@@ -152,6 +167,23 @@ export async function loadFeatures(ctx) {
   }
 }
 
+// navigation to a target (point, line or typed coordinate): distance and bearing from the GPS, dashed line on the map
+function updateNav() {
+  const chip = $('nav-chip'), t = live?.target, src = live?.map.getSource('nav');
+  if (!chip || !t) { if (chip) chip.hidden = true; src?.setData({ type: 'FeatureCollection', features: [] }); return; }
+  const f = lastFix.value, tp = ll(t.e, t.n);
+  const features = [{ type: 'Feature', geometry: { type: 'Point', coordinates: tp }, properties: {} }];
+  let text = `→ ${t.name}: menunggu GPS`;
+  if (f) {
+    const n = navInfo(f, t);
+    text = `→ ${t.name}  ${n.dist < 1000 ? `${n.dist} m` : `${(n.dist / 1000).toFixed(2).replace('.', ',')} km`}  ${String(n.bearing).padStart(3, '0')}° ${n.compass}`;
+    features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[f.lon, f.lat], tp] }, properties: {} });
+  }
+  $('nav-text').textContent = text; chip.hidden = false;
+  src?.setData({ type: 'FeatureCollection', features });
+}
+function navigateTo(target) { if (!live) return; live.target = target; updateNav(); }
+
 export const mapCentreEN = () => { const c = live.map.getCenter(); return toUtm50(c.lat, c.lng); };
 // where a new point goes: the GPS fix while the map follows it, otherwise the centre crosshair (as in Avenza)
 const pointHere = () => (live?.following && freshFix()) || mapCentreEN();
@@ -167,12 +199,14 @@ export async function petaView(ctx) {
     <div id="map"></div>
     <div class="crosshair" aria-hidden="true"></div>
     <div id="gps-chip" class="chip mono" role="status">Mencari GPS...</div>
+    <div id="nav-chip" class="navchip" hidden><span id="nav-text" class="mono" role="status"></span><button class="btn small" data-act="nav-stop">Selesai</button></div>
     <div class="mapbtns">
       <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
       <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
       <a class="fab" href="${ro ? '#/data' : '#/titik'}" aria-label="${ro ? 'Data lapangan' : 'Titik saya'}">${ICON.list}</a>
     </div>
     <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"></div>
+    <div id="render-chip" class="renderchip" hidden role="status">Menggambar peta...</div>
     ${ro ? '' : `<button class="fab pin" data-act="pin" aria-label="Titik di tanda +">${ICON.pin}</button>
     <button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>`}
     <a id="update" class="update-pill" hidden rel="noopener"></a>
@@ -186,10 +220,12 @@ export async function petaMounted(ctx) {
     a.href = u.url; a.textContent = `Versi baru tersedia (${u.tag}). Ketuk untuk mengunduh.`; a.hidden = false;
   });
   await mountMap($('map'), ctx, {
-    onTap: (p) => {
+    onTap: (p, ev, hit) => {
       if (!p) return sheet('');
+      live.tapped = { name: p.name || p.label, geom: hit?.geometry };
       sheet(`<div class="sheet-head"><div><b>${esc(p.name || 'Belum bernama')}</b> <span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.label)}</div><button class="btn small" data-act="close" aria-label="Tutup">Tutup</button></div>
-        <p class="hint">${esc(p.pit)}${p.updated_at ? `, ${fmtTime(p.updated_at)}` : ''}${p.pending === true || p.pending === 'true' ? ', belum terkirim' : ''}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}`);
+        <p class="hint">${esc(p.pit)}${p.updated_at ? `, ${fmtTime(p.updated_at)}` : ''}${p.pending === true || p.pending === 'true' ? ', belum terkirim' : ''}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}
+        <button class="btn" data-act="nav" style="margin-top:10px">Navigasi ke sini</button>`);
     },
   });
 }
@@ -206,9 +242,39 @@ export const petaActions = {
         <button class="choice" data-act="add-titik"><b>Titik</b><span>Di tanda + (atau posisi GPS saat mengikuti GPS)</span></button>
         <button class="choice" data-act="add-garis"><b>Garis</b><span>Line crack, batas, jalan: tap di peta atau jalan kaki</span></button>
         <button class="choice" data-act="add-track"><b>Rekam track</b><span>Tetap merekam saat layar mati</span></button>
+        <button class="choice" data-act="ukur"><b>Ukur jarak dan luas</b><span>Tidak disimpan</span></button>
+        <button class="choice" data-act="goto"><b>Ke koordinat</b><span>Ketik E dan N, lalu navigasi ke sana</span></button>
       </div>`);
   },
   close() { sheet(''); },
+  ukur(ctx) { ctx.go('#/garis?ukur'); },
+  goto() {
+    const { e, n } = mapCentreEN();
+    sheet(`<div class="sheet-head"><b>Ke koordinat (UTM 50N)</b><button class="btn small" data-act="close">Tutup</button></div>
+      <div class="row2" style="margin-top:12px"><label class="field">Easting<input id="goto-e" inputmode="decimal" class="mono" value="${Math.round(e)}"></label>
+      <label class="field">Northing<input id="goto-n" inputmode="decimal" class="mono" value="${Math.round(n)}"></label></div>
+      <p class="msg bad" id="goto-msg" role="alert"></p>
+      <button class="btn primary" data-act="goto-go" style="width:100%">Pergi dan navigasi</button>`);
+  },
+  'goto-go'() {
+    const e = Number($('goto-e').value.replace(',', '.')), n = Number($('goto-n').value.replace(',', '.'));
+    if (!(e > 100000 && e < 900000 && n > 0 && n < 10000000)) { $('goto-msg').textContent = 'Isi Easting dan Northing yang benar (UTM 50N, meter).'; return; }
+    live.following = false; $('btn-follow')?.classList.remove('on');
+    live.map.jumpTo({ center: ll(e, n) });
+    navigateTo({ e, n, name: `E ${Math.round(e)} N ${Math.round(n)}` });
+    sheet('');
+  },
+  nav() {
+    const t = live?.tapped; if (!t?.geom) return;
+    // a point is its own target; for a line, the vertex nearest to where we stand
+    const verts = t.geom.type === 'Point' ? [t.geom.coordinates] : t.geom.type === 'LineString' ? t.geom.coordinates : t.geom.coordinates.flat();
+    const here = lastFix.value || mapCentreEN();
+    const utm = verts.map(([lon, lat]) => toUtm50(lat, lon));
+    const best = utm.reduce((a, b) => (Math.hypot(b.e - here.e, b.n - here.n) < Math.hypot(a.e - here.e, a.n - here.n) ? b : a));
+    navigateTo({ e: best.e, n: best.n, name: t.name });
+    sheet('');
+  },
+  'nav-stop'() { if (live) live.target = null; updateNav(); },
   async layers(ctx) { await layersSheet(ctx); },
   'pdf-pick'() { $('pdf-file').click(); },
   async 'map-zoom'(ctx, el) { const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (m) live?.map.fitBounds(m.bounds, { padding: 30, duration: 500 }); sheet(''); },

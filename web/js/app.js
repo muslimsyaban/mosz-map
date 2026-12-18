@@ -42,7 +42,7 @@ const ctx = {
 addRoute(/^#\/kode$/, kodeView, kodeActions);
 addRoute(/^#\/catat(\?.*)?$/, catatView, catatActions, catatMounted);
 addRoute(/^#\/peta$/, petaView, petaActions, petaMounted);
-addRoute(/^#\/garis$/, garisView, garisActions, garisMounted);
+addRoute(/^#\/garis(\?.*)?$/, garisView, garisActions, garisMounted);
 addRoute(/^#\/track$/, trackView, trackActions, trackMounted);
 addRoute(/^#\/titik$/, titikView, titikActions);
 addRoute(/^#\/masuk-admin$/, masukView, masukActions);

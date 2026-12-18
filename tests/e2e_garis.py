@@ -74,6 +74,17 @@ async def run():
             await pg.wait_for_timeout(300)
         await pg.wait_for_function("parseInt(document.querySelector('#line-stats').textContent) >= 4")
         assert 'ikut GPS' in await pg.inner_text('#line-stats')
+        # measure: distance and area, nothing saved
+        await pg.goto(URL + '#/peta'); await pg.wait_for_selector('#map canvas')
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=ukur]')
+        await pg.wait_for_function("location.hash.startsWith('#/garis?ukur')")
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+        for dx, dy in [(0, 0), (120, 0), (0, 120)]:
+            await pan(pg, dx, dy); await pg.click('[data-act=vertex]')
+        stats = await pg.inner_text('#line-stats')
+        assert 'luas' in stats and ' m' in stats, stats
+        assert await pg.locator('[data-act=finish]').count() == 0
+        assert await pg.inner_text('#title') == 'Ukur'
         await b.close()
     assert not errors, errors
     print('E2E GARIS PASS')
