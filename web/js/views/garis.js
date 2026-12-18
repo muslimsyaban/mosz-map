@@ -79,6 +79,6 @@ export const garisActions = {
     ctx.outbox.add({ type_code: $('ltype').value, pit: $('lpit').value, geom: { type: 'LineString', coordinates }, attrs: {}, note: $('lnote').value.trim() });
     draft = null;
     await ctx.sync();
-    ctx.go('#/peta');
+    ctx.back('#/peta');
   },
 };

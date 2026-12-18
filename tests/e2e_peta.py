@@ -34,11 +34,16 @@ async def run():
         assert await pg.is_visible('text=Rekam track') and await pg.is_visible('text=Garis')
         await pg.click('[data-act=add-titik]')
         await pg.wait_for_function("location.hash.startsWith('#/catat')")
-        await pg.wait_for_function("document.querySelector('#e').value.startsWith('57')")
+        await pg.wait_for_function("document.querySelector('#e')?.value.startsWith('57')")
         await pg.select_option('#type', 'pengamatan')
         await pg.click('[data-act=save]')
-        # saved from the map: back on the map, point drawn
+        # saved from the map: back on the map, point drawn; Back must not reopen the saved form or the login page
         await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.go_back()
+        await pg.wait_for_timeout(300)
+        h = await pg.evaluate('location.hash')
+        assert not h.startswith('#/catat') and h != '#/kode', h
+        await pg.goto(URL + '#/peta')
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').length >= 1", timeout=15000)
 
         # Avenza style: pan the map, the pin button puts a point at the centre crosshair
@@ -48,6 +53,7 @@ async def run():
         centre = (await pg.inner_text('#center-chip')).split()
         await pg.click('[data-act=pin]')
         await pg.wait_for_function("location.hash.startsWith('#/catat')")
+        await pg.wait_for_function("document.querySelector('#e')?.value")
         e_val, n_val = await pg.input_value('#e'), await pg.input_value('#n')
         assert abs(float(e_val) - float(centre[1])) <= 1 and abs(float(n_val) - float(centre[3])) <= 1, (centre, e_val, n_val)
 

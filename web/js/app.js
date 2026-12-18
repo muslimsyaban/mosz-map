@@ -24,6 +24,8 @@ const ctx = {
   get me() { return me; },
   setMe(m) { if (m?.member_id !== me?.member_id) featureCache.clear(); me = m; typesCache = null; },
   go(hash) { if (location.hash === hash) render(); else location.hash = hash; },
+  // leave a form the way Back would, so Back never reopens it; fallback when the page was opened directly
+  back(fallback) { if (prevHash) history.back(); else location.replace(fallback); },
   render: () => render(),
   async types() { return (typesCache ||= await api.myTypes()); },
   async sync(loud = false) {
@@ -56,13 +58,15 @@ async function render() {
   const hash = location.hash || '#/';
   if (hash === '#/') return location.replace(home());
   if (!me && !OPEN.includes(hash)) return location.replace('#/kode');
+  if (me && OPEN.includes(hash)) return location.replace(home()); // Back past the login page lands home
+  if (hash !== curHash) { prevHash = curHash; curHash = hash; }
   const r = routes.find((x) => x.re.test(hash)) || routes[0];
   current = r;
   unmountMap(); document.body.classList.remove('fullmap');
   $('view').innerHTML = await r.view(ctx, hash.match(r.re));
   await r.mounted?.(ctx);
 }
-let current = null;
+let current = null, prevHash = null, curHash = null;
 
 $('view').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');

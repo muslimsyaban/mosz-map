@@ -108,7 +108,7 @@ async function finish(ctx) {
     </div>`;
 }
 
-function done(ctx) { recorder.discard(rec.id); localStorage.removeItem(META); rec = null; ctx.go('#/peta'); }
+function done(ctx) { recorder.discard(rec.id); localStorage.removeItem(META); rec = null; ctx.back('#/peta'); }
 
 export const trackActions = {
   async start(ctx) {

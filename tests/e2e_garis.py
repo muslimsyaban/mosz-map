@@ -47,6 +47,8 @@ async def run():
         await pg.click('[data-act=save-line]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').some(f => f.geometry.type === 'LineString')", timeout=15000)
+        n_before = await pg.evaluate('history.length')
+        assert await pg.evaluate("location.hash") == '#/peta'
         await pg.goto(URL + '#/titik')
         await pg.wait_for_selector('text=LC-01')
         assert 'Line crack' in await pg.inner_text('#list')

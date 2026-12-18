@@ -60,7 +60,8 @@ export const catatActions = {
     document.querySelectorAll('[data-attr]').forEach((el) => { if (el.value !== '') attrs[el.dataset.attr] = el.inputMode === 'decimal' ? Number(el.value.replace(',', '.')) : el.value; });
     ctx.outbox.add({ type_code: $('type').value, pit: $('pit').value, geom: { type: 'Point', coordinates: [e, n] }, attrs, note: $('note').value.trim() });
     await ctx.sync();
-    ctx.go(location.hash.includes('?') ? '#/peta' : '#/titik'); // opened from the map: show the new point there
+    if (location.hash.includes('?')) ctx.back('#/peta'); // opened from the map or a track: return there
+    else ctx.go('#/titik');
   },
 };
 
