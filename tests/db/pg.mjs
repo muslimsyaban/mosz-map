@@ -6,13 +6,13 @@ import { readFileSync } from 'node:fs';
 const SCHEMA = readFileSync(new URL('../../supabase/schema.sql', import.meta.url), 'utf8');
 const AUTH_STUB = `
 create schema if not exists auth;
-create role anon nologin; create role authenticated nologin;
+create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create or replace function auth.jwt() returns jsonb language sql stable as
   $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
 create or replace function auth.uid() returns uuid language sql stable as
   $$ select nullif(auth.jwt()->>'sub', '')::uuid $$;
 grant usage on schema auth to anon, authenticated;
-grant usage on schema public to anon, authenticated;
+grant usage on schema public to anon, authenticated, service_role;
 `;
 
 export async function freshDb() {

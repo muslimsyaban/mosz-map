@@ -401,3 +401,13 @@ create policy history_read on history for select to authenticated
   using (is_admin() and workspace_id = (current_member()).workspace_id);
 revoke all on feature, name_seq, history from anon, authenticated;
 grant select on feature, history to authenticated;
+
+-- ---------- explicit grants ----------
+-- Newer Supabase projects may not expose new tables and functions automatically, so grant what the app needs.
+grant usage on schema public to authenticated, service_role;
+grant select on workspace, member, access_code, device, feature_type, member_permission, feature, history to service_role;
+grant execute on function current_member(), is_admin(), me(), norm_code(text), fmt_code(text),
+  create_workspace(text, text), create_member(text, text, text[]), update_member(uuid, text, text, text[], boolean),
+  issue_code(uuid), revoke_code(text), redeem_code(text, text), default_perm(text, text, boolean), perm(text, boolean),
+  can_view(text), can_write(text), set_permission(uuid, text, boolean, boolean), my_types(),
+  next_name(uuid, text, text), upsert_features(jsonb), restore_feature(uuid) to authenticated;
