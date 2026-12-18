@@ -1,0 +1,79 @@
+import { $, esc, setBar, toast, PITS, fmtTime } from '../ui.js';
+import { toUtm50 } from '../utm.js';
+
+const READONLY = ['tamu', 'kantor'];
+
+function fieldInput(f) {
+  const id = `f-${f.key}`;
+  if (f.type === 'choice') return `<label class="field">${esc(f.label)}<select id="${id}" data-attr="${f.key}"><option value=""></option>${f.options.map((o) => `<option>${esc(o)}</option>`).join('')}</select></label>`;
+  return `<label class="field">${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ''}<input id="${id}" data-attr="${f.key}" ${f.type === 'number' ? 'inputmode="decimal"' : ''}></label>`;
+}
+
+export async function catatView(ctx) {
+  setBar('Catat titik', '#/titik', 'Titik saya');
+  if (READONLY.includes(ctx.me.role)) return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p><a class="btn" href="#/data">Buka data</a></div>';
+  const types = (await ctx.types()).filter((t) => t.kind === 'titik' && t.can_write);
+  const pits = ctx.me.pits || PITS;
+  return `<div class="narrow">
+    <h1>Catat titik</h1>
+    <label class="field">Jenis<select id="type" data-change="type">${types.map((t) => `<option value="${t.code}">${esc(t.label)}</option>`).join('')}</select></label>
+    <label class="field">Pit<select id="pit">${pits.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>
+    <div class="row2">
+      <label class="field">Easting<input id="e" inputmode="decimal" class="mono"></label>
+      <label class="field">Northing<input id="n" inputmode="decimal" class="mono"></label>
+    </div>
+    <button class="btn" data-act="gps">Ambil lokasi</button>
+    <p class="msg" id="gps-msg"></p>
+    <div id="fields"></div>
+    <label class="field">Catatan<textarea id="note" rows="3"></textarea></label>
+    <p class="hint">Foto disimpan di HP saja dan dikirim manual bila perlu.</p>
+    <button class="btn primary" data-act="save">Simpan titik</button>
+  </div>`;
+}
+
+export async function catatMounted(ctx) {
+  const sel = $('type'); if (!sel) return;
+  const draw = async () => { const t = (await ctx.types()).find((x) => x.code === sel.value); $('fields').innerHTML = (t?.fields || []).map(fieldInput).join(''); };
+  sel.addEventListener('change', draw); await draw();
+}
+
+export const catatActions = {
+  gps() {
+    const msg = $('gps-msg'); msg.textContent = 'Mencari GPS...';
+    const fail = () => { msg.textContent = 'GPS tidak tersedia, isi E dan N manual'; };
+    if (!navigator.geolocation) return fail();
+    navigator.geolocation.getCurrentPosition((p) => {
+      const u = toUtm50(p.coords.latitude, p.coords.longitude);
+      $('e').value = u.e.toFixed(1); $('n').value = u.n.toFixed(1);
+      msg.textContent = `Akurasi GPS ±${Math.round(p.coords.accuracy)} m`;
+    }, fail, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+  },
+  async save(ctx) {
+    const e = Number($('e').value.replace(',', '.')), n = Number($('n').value.replace(',', '.'));
+    if (!$('e').value || !$('n').value || !Number.isFinite(e) || !Number.isFinite(n)) return toast('Isi Easting dan Northing');
+    const attrs = {};
+    document.querySelectorAll('[data-attr]').forEach((el) => { if (el.value !== '') attrs[el.dataset.attr] = el.inputMode === 'decimal' ? Number(el.value.replace(',', '.')) : el.value; });
+    ctx.outbox.add({ type_code: $('type').value, pit: $('pit').value, geom: { type: 'Point', coordinates: [e, n] }, attrs, note: $('note').value.trim() });
+    await ctx.sync();
+    ctx.go('#/titik');
+  },
+};
+
+export async function titikView(ctx) {
+  setBar('Titik saya', READONLY.includes(ctx.me.role) ? '' : '#/catat', READONLY.includes(ctx.me.role) ? '' : 'Catat');
+  const types = await ctx.types();
+  const label = (c) => types.find((t) => t.code === c)?.label || c;
+  const pending = ctx.outbox.pending();
+  let sent = [];
+  try { sent = (await ctx.api.features()).filter((f) => f.created_by === ctx.me.member_id && !pending.some((p) => p.id === f.id)); } catch { /* offline: show queue only */ }
+  const item = (f, status) => `<li><div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}${f.note ? `, ${esc(f.note)}` : ''}</small></div><span class="tag ${status === 'Terkirim' ? 'ok' : 'warn'}">${status}</span></li>`;
+  return `<div class="narrow">
+    <h1>Titik saya</h1>
+    <div class="btns"><a class="btn primary" href="#/catat">Catat titik baru</a><button class="btn" data-act="flush">Kirim sekarang</button></div>
+    <ul id="list" class="list">${pending.map((f) => item(f, 'Belum terkirim')).join('')}${sent.slice().reverse().map((f) => item(f, 'Terkirim')).join('') || (pending.length ? '' : '<li class="empty">Belum ada titik</li>')}</ul>
+  </div>`;
+}
+
+export const titikActions = {
+  async flush(ctx) { await ctx.sync(true); ctx.render(); },
+};
