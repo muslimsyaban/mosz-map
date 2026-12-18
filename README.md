@@ -1,0 +1,31 @@
+# Peta Geotek, Tahap 1
+
+Server, kode akses tim, panel admin, sinkron titik, halaman Data, dan cadangan mingguan.
+Rancangan: `docs/superpowers/specs/2026-12-18-aplikasi-peta-geotek-design.md`.
+
+Tanpa kunci server, web berjalan dalam **mode demo**: data hanya tersimpan di browser itu.
+Akun demo: admin `admin@demo` / `demo`; kode anggota `GAM-7K3P-Q9XD`, kantor `GAM-KNTR-2222`, tamu `GAM-TAMU-2345`.
+
+## Pengaturan server (sekali saja, sekitar 10 menit)
+
+1. Buka project Supabase `hilmtnpbgstmowkueqnh` di https://supabase.com/dashboard.
+2. **SQL Editor** → New query → tempel seluruh isi `supabase/schema.sql` → **Run**. Harus selesai tanpa error. Aman dijalankan ulang.
+3. **Authentication → Sign In / Providers** → nyalakan **Allow anonymous sign-ins**. Anggota masuk dengan kode lewat jalur ini.
+4. **Authentication → Users → Add user → Create new user**: email dan password admin, centang **Auto Confirm User**.
+5. **Project Settings → API Keys**: salin kunci **anon / publishable**. Kunci ini memang boleh ada di web, karena semua akses dijaga di server. Isi ke `web/js/config.js` (`SUPABASE_ANON_KEY`) atau kirim ke Claude.
+6. Kunci **service_role / secret jangan pernah dibagikan**, termasuk ke chat. Kunci ini hanya dimasukkan sendiri di GitHub: repositori → **Settings → Secrets and variables → Actions** → buat `SUPABASE_URL` (`https://hilmtnpbgstmowkueqnh.supabase.co`) dan `SUPABASE_SERVICE_KEY`.
+7. GitHub repositori → **Settings → Pages → Source: GitHub Actions**. Setiap push ke `main` memasang web.
+8. Buka web → **Masuk sebagai admin** → buat workspace (nama, prefix 3 huruf misalnya `GAM`) → tambah anggota → **Buat kode** → berikan kode ke anggota.
+
+## Peran
+
+Admin (satu, kunci utama), Supervisor (lihat dan edit semua di pit yang diizinkan), Anggota (isi dan edit miliknya), Tamu (hanya lihat), Kantor (lihat dan ekspor).
+Jenis khusus (Rock mass, Material good/bad) hanya muncul untuk anggota yang dicentang admin.
+
+## Cadangan
+
+Paket gratis Supabase tidak punya backup dan dijeda setelah seminggu tidak dipakai. Workflow `Cadangan dan keep-alive` mengakses server tiap 3 hari dan membuat cadangan setiap Minggu (Actions → run terakhir → Artifacts, disimpan 90 hari). Admin juga bisa menekan **Unduh cadangan** kapan saja. Kode akses di dalam cadangan disamarkan.
+
+## Tes
+
+`npm test` (database lewat PGlite, modul web), `python3 tests/e2e_member.py`, `tests/e2e_admin.py`, `tests/e2e_data.py` (Playwright, mode demo).
