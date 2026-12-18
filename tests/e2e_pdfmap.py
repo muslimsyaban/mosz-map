@@ -1,0 +1,86 @@
+"""E2E: import a GeoPDF as basemap, layer controls (demo api). Run: python3 tests/e2e_pdfmap.py"""
+import asyncio, io, os, subprocess, sys, time
+from playwright.async_api import async_playwright
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = 8817
+URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
+GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+FIX = os.path.join(ROOT, 'tests', 'fixtures')
+# the fixture frame covers E 576500..577500, N 129000..129666.7; red square at its centre
+CENTRE = (577008, 129341)  # diagonal from the exact centre, where the crosshair lines are
+
+
+async def pixel(pg, e, n):
+    xy = await pg.evaluate(f"(() => {{ const p = window.__fromUtm({e}, {n}); const s = window.__map.project([p.lon, p.lat]); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + s.x, r.top + s.y]; }})()")
+    shot = Image.open(io.BytesIO(await pg.screenshot())).convert('RGB')
+    return shot.getpixel((round(xy[0]), round(xy[1])))
+
+
+async def run():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=GL)
+        errors = []
+        ctx = await b.new_context(viewport={'width': 800, 'height': 900})  # no GPS: the map is moved by hand
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+
+        # a PDF without georeference is refused with a clear message
+        await pg.click('[data-act=layers]')
+        await pg.set_input_files('#pdf-file', os.path.join(FIX, 'mini-plain.pdf'))
+        await pg.wait_for_selector('text=tidak punya georeferensi', timeout=20000)
+
+        # GeoPDF: imported, listed, map moves to it, drawn under the crosshair
+        await pg.set_input_files('#pdf-file', os.path.join(FIX, 'mini-geo.pdf'))
+        await pg.wait_for_selector('#sheet >> text=mini-geo', timeout=60000)
+        await pg.click('[data-act=close]')
+        await pg.wait_for_function("window.__map.getStyle().layers.some(l => l.id.startsWith('pdf-'))")
+        await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=20000)
+        await pg.wait_for_timeout(800)
+        r, g, bl = await pixel(pg, *CENTRE)
+        assert r > 180 and g < 90 and bl < 90, ('red square expected', (r, g, bl))
+        r, g, bl = await pixel(pg, 576600, 129550)
+        assert abs(r - 0xd9) < 20 and abs(g - 0xeb) < 20, ('pale frame fill expected', (r, g, bl))
+        outside = await pixel(pg, 576300, 129333)  # left of the frame: page white must be clipped away
+        assert outside != (255, 255, 255), ('frame not clipped', outside)
+
+        # opacity, hide, survives reopening the map, delete
+        await pg.click('[data-act=layers]')
+        await pg.wait_for_selector('#sheet input[type=range]')
+        await pg.eval_on_selector('#sheet input[type=range]', "el => { el.value = 0; el.dispatchEvent(new Event('input', { bubbles: true })); }")
+        lid = await pg.evaluate("window.__map.getStyle().layers.find(l => l.id.startsWith('pdf-')).id")
+        assert await pg.evaluate(f"window.__map.getPaintProperty('{lid}', 'raster-opacity')") == 0
+        await pg.uncheck('#sheet input[type=checkbox][data-map]')
+        assert await pg.evaluate(f"window.__map.getLayoutProperty('{lid}', 'visibility')") == 'none'
+        await pg.goto(URL + '#/titik'); await pg.goto(URL + '#/peta')
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.wait_for_function(f"window.__map.getLayer('{lid}') && window.__map.getLayoutProperty('{lid}', 'visibility') === 'none'")
+        await pg.click('[data-act=layers]')
+        await pg.wait_for_selector('#sheet [data-act=map-del]')
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await pg.click('#sheet [data-act=map-del]')
+        await pg.wait_for_function(f"!window.__map.getLayer('{lid}')")
+        await pg.wait_for_selector('#sheet [data-act=map-del]', state='detached')  # list re-drawn after the delete finished
+        assert await pg.evaluate("window.__listMaps().then(m => m.length)") == 0
+
+        # team features toggle
+        await pg.wait_for_selector('#sheet input[data-toggle=team]')
+        await pg.uncheck('#sheet input[data-toggle=team]')
+        assert await pg.evaluate("window.__map.getLayoutProperty('pts', 'visibility')") == 'none'
+        await b.close()
+    assert not errors, errors
+    print('E2E PDFMAP PASS')
+
+
+if __name__ == '__main__':
+    srv = None
+    if 'E2E_URL' not in os.environ:
+        srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+    try:
+        asyncio.run(run())
+    finally:
+        if srv: srv.terminate()

@@ -118,3 +118,12 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .sheet:not([hidden]) { animation: sheet-in .24s cubic-bezier(.2, .8, .2, 1); }
 .narrow, .wide { animation: fade-in .18s ease-out; }
 @media (prefers-reduced-motion: reduce) { .sheet:not([hidden]), .narrow, .wide { animation: none; } .fab, .btn, .choice { transition: none; } }
+.layers { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.layers li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.lrow { display: flex; align-items: center; gap: 10px; }
+.lrow input { width: 22px; height: 22px; min-height: 0; }
+.lrow small { margin-left: auto; color: var(--sub); }
+.lctl { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.lctl input[type=range] { flex: 1; min-height: 0; padding: 0; border: 0; }
+.progress { height: 8px; margin-top: 10px; border-radius: 99px; background: #e6e9ee; overflow: hidden; }
+.progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }

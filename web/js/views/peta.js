@@ -4,6 +4,7 @@ import { featuresGeojson, utmGrid, featuresBounds } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
+import { getTile, listMaps, deleteMap } from '../tilestore.js';
 
 const READONLY = ['tamu', 'kantor'];
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
@@ -15,6 +16,31 @@ const ICON = {
 };
 
 let live = null; // { map, stopGps } of the map on screen
+
+// layer switches, per device: { maps: { id: { on, opacity } }, team, grid }
+const LAYERS = 'gp_layers';
+const layerState = () => { try { return { maps: {}, team: true, grid: true, ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, team: true, grid: true }; } };
+const saveLayers = (st) => localStorage.setItem(LAYERS, JSON.stringify(st));
+const EMPTY_TILE = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer;
+let protocolReady = false;
+function tileProtocol() {
+  if (protocolReady) return;
+  protocolReady = true;
+  window.maplibregl.addProtocol('mosz', async (params) => {
+    const blob = await getTile(params.url.slice('mosz://'.length));
+    return { data: blob ? await blob.arrayBuffer() : EMPTY_TILE };
+  });
+}
+function addPdfLayer(map, m, st) {
+  const s = st.maps[m.id] || { on: true, opacity: 1 };
+  if (map.getLayer(`pdf-${m.id}`)) return;
+  map.addSource(`pdf-${m.id}`, { type: 'raster', tiles: [`mosz://${m.id}/{z}/{x}/{y}`], tileSize: 256, bounds: m.bounds, minzoom: m.minzoom, maxzoom: m.maxzoom });
+  map.addLayer({ id: `pdf-${m.id}`, type: 'raster', source: `pdf-${m.id}`, layout: { visibility: s.on ? 'visible' : 'none' }, paint: { 'raster-opacity': s.opacity, 'raster-fade-duration': 150 } }, 'grid');
+}
+function applyToggles(map, st) {
+  map.setLayoutProperty('grid', 'visibility', st.grid ? 'visible' : 'none');
+  for (const l of ['pts', 'lines']) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+}
 export const lastFix = { value: null };
 // a fix good enough to record at: accurate and recent (the first dot may be the phone's last known position, hours old)
 export const freshFix = () => { const f = lastFix.value; return f && f.acc <= 30 && Date.now() - f.t < 60_000 ? f : null; };
@@ -43,7 +69,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     center: saved?.center || ll(...HOME_EN), zoom: saved?.zoom ?? 15, attributionControl: false, dragRotate: false, pitchWithRotate: false,
   });
   map.touchZoomRotate.disableRotation();
-  if (ctx.api.demo) window.__map = map;
+  if (ctx.api.demo) Object.assign(window, { __map: map, __fromUtm: fromUtm50, __listMaps: listMaps });
   live = { map, following: follow };
   const empty = { type: 'FeatureCollection', features: [] };
 
@@ -56,6 +82,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   };
 
   await new Promise((ok) => map.on('load', ok));
+  if (live?.map !== map) return map;
   map.addSource('grid', { type: 'geojson', data: empty });
   map.addSource('features', { type: 'geojson', data: empty });
   map.addSource('acc', { type: 'geojson', data: empty });
@@ -100,6 +127,11 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     chip.textContent = err?.code === 1 ? 'Izin lokasi ditolak' : err?.code === 3 ? 'Menunggu sinyal GPS...' : `GPS tidak tersedia${err?.message ? `: ${err.message}` : ''}`;
   });
 
+  tileProtocol();
+  const st = layerState(), maps = await listMaps();
+  if (live?.map !== map) return map; // the user left this screen while the list was read
+  for (const m of maps.reverse()) addPdfLayer(map, m, st); // oldest first, so the newest map lies on top
+  applyToggles(map, st);
   await loadFeatures(ctx);
   return map;
 }
@@ -137,7 +169,7 @@ export async function petaView(ctx) {
     <div id="gps-chip" class="chip mono" role="status">Mencari GPS...</div>
     <div class="mapbtns">
       <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
-      <button class="fab" disabled aria-label="Lapisan (menyusul)" title="Lapisan PDF dan EOM menyusul">${ICON.layers}</button>
+      <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
       <a class="fab" href="${ro ? '#/data' : '#/titik'}" aria-label="${ro ? 'Data lapangan' : 'Titik saya'}">${ICON.list}</a>
     </div>
     <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"></div>
@@ -177,6 +209,16 @@ export const petaActions = {
       </div>`);
   },
   close() { sheet(''); },
+  async layers(ctx) { await layersSheet(ctx); },
+  'pdf-pick'() { $('pdf-file').click(); },
+  async 'map-zoom'(ctx, el) { const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (m) live?.map.fitBounds(m.bounds, { padding: 30, duration: 500 }); sheet(''); },
+  async 'map-del'(ctx, el) {
+    const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (!m || !confirm(`Hapus peta "${m.name}" dari HP ini?`)) return;
+    const map = live?.map; if (map?.getLayer(`pdf-${m.id}`)) { map.removeLayer(`pdf-${m.id}`); map.removeSource(`pdf-${m.id}`); }
+    await deleteMap(m.id);
+    const st = layerState(); delete st.maps[m.id]; saveLayers(st);
+    await layersSheet(ctx);
+  },
   'add-titik'(ctx) {
     const { e, n } = pointHere();
     ctx.go(`#/catat?e=${e.toFixed(1)}&n=${n.toFixed(1)}`);
@@ -185,3 +227,51 @@ export const petaActions = {
   'add-garis'(ctx) { ctx.go('#/garis'); },
   'add-track'(ctx) { ctx.go('#/track'); },
 };
+
+const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',')} MB`;
+
+async function layersSheet(ctx, msg = '') {
+  const maps = await listMaps(), st = layerState();
+  sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
+    <ul class="layers">
+      ${maps.map((m) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
+        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${mb(m.size)}</small></label>
+        <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
+          <button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
+      <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
+      <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
+    </ul>
+    <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden>
+    <button class="btn primary" data-act="pdf-pick" style="width:100%;margin-top:12px">Impor PDF peta (GeoPDF)</button>
+    <div id="import-progress" class="progress" hidden><span></span></div>
+    <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
+    <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server.</p>`);
+  const s = $('sheet'), map = live?.map;
+  s.querySelectorAll('[data-map][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
+    const st2 = layerState(); st2.maps[el.dataset.map] = { opacity: 1, ...st2.maps[el.dataset.map], on: el.checked }; saveLayers(st2);
+    map?.setLayoutProperty(`pdf-${el.dataset.map}`, 'visibility', el.checked ? 'visible' : 'none');
+  }));
+  s.querySelectorAll('[data-op]').forEach((el) => el.addEventListener('input', () => {
+    const st2 = layerState(); st2.maps[el.dataset.op] = { on: true, ...st2.maps[el.dataset.op], opacity: Number(el.value) }; saveLayers(st2);
+    map?.setPaintProperty(`pdf-${el.dataset.op}`, 'raster-opacity', Number(el.value));
+  }));
+  s.querySelectorAll('[data-toggle]').forEach((el) => el.addEventListener('change', () => {
+    const st2 = layerState(); st2[el.dataset.toggle] = el.checked; saveLayers(st2); if (map) applyToggles(map, st2);
+  }));
+  $('pdf-file').addEventListener('change', async (ev) => {
+    const file = ev.target.files[0]; if (!file) return;
+    const bar = $('import-progress'), out = $('layer-msg');
+    bar.hidden = false; out.textContent = `Memproses ${file.name}... layar jangan ditutup`;
+    s.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    let lock = null;
+    try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not offered by this WebView: the user keeps the screen on */ }
+    try {
+      const { importPdf } = await import('../pdfimport.js');
+      const m = await importPdf(file, { onProgress: (f) => { bar.firstElementChild.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses ${file.name}: ${Math.round(f * 100)}%`; } });
+      if (live?.map) { addPdfLayer(live.map, m, layerState()); live.following = false; $('btn-follow')?.classList.remove('on'); live.map.fitBounds(m.bounds, { padding: 30, duration: 0 }); }
+      await layersSheet(ctx, `${m.name} siap dipakai (${mb(m.size)}).`);
+    } catch (e) {
+      await layersSheet(ctx, e.message || 'Gagal memproses PDF');
+    } finally { lock?.release().catch(() => {}); }
+  });
+}
