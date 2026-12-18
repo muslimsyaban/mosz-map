@@ -38,3 +38,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .tag.bad { background: #fdecec; color: var(--bad); }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: 1; }
+.admin { display: flex; flex-wrap: wrap; gap: 0; margin: -20px -16px -60px; min-height: calc(100vh - 56px); }
+.side { flex: 1 1 200px; max-width: 240px; padding: 20px 12px; background: var(--ink); display: flex; flex-direction: column; gap: 4px; }
+.side a, .side-out { padding: 11px 12px; border-radius: 10px; color: #cfd5de; text-decoration: none; font: 500 15px Inter, system-ui, sans-serif; background: none; border: 0; text-align: left; cursor: pointer; }
+.side a.on { background: #262b33; color: #fff; font-weight: 600; }
+.side-out { margin-top: auto; }
+.admin-main { flex: 999 1 560px; min-width: 0; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+.addrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.addrow input { flex: 1 1 220px; }
+.tbl { overflow-x: auto; }
+.t { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; border: 1px solid var(--line); border-radius: 14px; background: #fff; font-size: 14px; }
+.t th, .t td { padding: 10px 12px; border-bottom: 1px solid #e6e9ee; text-align: left; vertical-align: middle; }
+.t thead th { font-size: 12px; font-weight: 600; color: var(--sub); background: #f7f8fa; }
+.t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: 0; }
+.t select { min-height: 38px; padding: 6px 8px; font-size: 14px; }
+.t .c { text-align: center; }
+.t input[type=checkbox] { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
+.code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0; }
+.off { text-decoration: line-through; color: var(--sub); }

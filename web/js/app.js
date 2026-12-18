@@ -4,12 +4,13 @@ import { createOutbox } from './sync.js';
 import { $, toast, banner } from './ui.js';
 import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions, titikView, titikActions } from './views/catat.js';
+import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions } from './views/admin.js';
 
 const api = makeApi(config);
 const outbox = createOutbox({ get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v) }, api);
 let me = null, typesCache = null;
 const routes = [];
-export const addRoute = (re, view, actions = {}, mounted) => routes.push({ re, view, actions, mounted });
+export const addRoute = (re, view, actions = {}, mounted, changes = {}) => routes.push({ re, view, actions, mounted, changes });
 
 const ctx = {
   api, outbox,
@@ -32,6 +33,10 @@ const ctx = {
 addRoute(/^#\/kode$/, kodeView, kodeActions);
 addRoute(/^#\/catat$/, catatView, catatActions, catatMounted);
 addRoute(/^#\/titik$/, titikView, titikActions);
+addRoute(/^#\/masuk-admin$/, masukView, masukActions);
+addRoute(/^#\/admin$/, anggotaView, anggotaActions, null, anggotaChanges);
+addRoute(/^#\/admin\/jenis$/, jenisView, anggotaActions, null, jenisChanges);
+addRoute(/^#\/admin\/riwayat$/, riwayatView, { ...anggotaActions, ...riwayatActions });
 
 const home = () => (!me ? '#/kode' : me.role === 'admin' ? '#/admin' : ['kantor', 'tamu'].includes(me.role) ? '#/data' : '#/catat');
 const OPEN = ['#/kode', '#/masuk-admin'];
@@ -50,6 +55,10 @@ let current = null;
 $('view').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el && current?.actions[el.dataset.act]) { e.preventDefault(); current.actions[el.dataset.act](ctx, el); }
+});
+$('view').addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change]');
+  if (el && current?.changes[el.dataset.change]) current.changes[el.dataset.change](ctx, el);
 });
 window.addEventListener('hashchange', render);
 window.addEventListener('online', () => ctx.sync());
