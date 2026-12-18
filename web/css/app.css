@@ -56,3 +56,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .t input[type=checkbox] { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
 .code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0; }
 .off { text-decoration: line-through; color: var(--sub); }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #e6e9ee; align-self: flex-start; }
+.tab { min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: none; font: 600 14px Inter, system-ui, sans-serif; color: #3d4652; cursor: pointer; }
+.tab.on { background: var(--ink); color: #fff; }
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #3d4652; }
+.filters select, .filters input { min-height: 40px; padding: 6px 10px; font-size: 14px; }
+.t .num { text-align: right; font-variant-numeric: tabular-nums; }
