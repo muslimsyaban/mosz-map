@@ -48,8 +48,14 @@ public class GpsService extends Service implements LocationListener {
         if (id == null) { stopSelf(); return START_NOT_STICKY; }
         setActive(this, id);
         Notification n = notification();
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
-        else startForeground(1, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            else startForeground(1, n);
+        } catch (Exception e) {
+            // Android 12+ may refuse a restart from the background; the app restarts it when the track screen opens
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (lm == null) {
             lm = (LocationManager) getSystemService(LOCATION_SERVICE);
             try {

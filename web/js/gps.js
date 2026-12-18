@@ -15,20 +15,26 @@ export function makeRecorder({ plugin, geolocation, storage, onError = () => {} 
     stop: () => plugin.stop(),
     read: (id, from) => plugin.read({ id, from }),
     status: () => plugin.status(),
+    discard: async () => {}, // shortcut: native track files stay in app storage (about 100 kB per hour); add a cleanup if phones fill up
     native: true,
   };
   let stopWatch = null;
+  let mem = null; // { id, arr }: fixes of the running track, written to storage every 10th fix
   const key = (id) => `track_${id}`;
+  const load = (id) => (mem?.id === id ? mem.arr : JSON.parse(storage.get(key(id)) || '[]'));
+  const flush = () => { if (mem) storage.set(key(mem.id), JSON.stringify(mem.arr)); };
   const watch = (id) => {
-    stopWatch = watchPosition((f) => {
-      const arr = JSON.parse(storage.get(key(id)) || '[]'); arr.push(f); storage.set(key(id), JSON.stringify(arr));
-    }, (e) => api.onError(e), geolocation);
+    mem = { id, arr: load(id) };
+    // shortcut: up to 9 fixes are lost if the browser tab is killed (a normal close or reload flushes); the APK records natively instead
+    globalThis.addEventListener?.('pagehide', flush);
+    stopWatch = watchPosition((f) => { mem.arr.push(f); if (mem.arr.length % 10 === 0) flush(); }, (e) => api.onError(e), geolocation);
   };
   const api = {
     onError,
     async start(id) { storage.set('track_active', id); if (!storage.get(key(id))) storage.set(key(id), '[]'); watch(id); },
-    async stop() { stopWatch?.(); stopWatch = null; storage.remove('track_active'); },
-    async read(id, from = 0) { const arr = JSON.parse(storage.get(key(id)) || '[]'); return { fixes: arr.slice(from), total: arr.length }; },
+    async stop() { stopWatch?.(); stopWatch = null; flush(); mem = null; storage.remove('track_active'); },
+    async read(id, from = 0) { const arr = load(id); return { fixes: arr.slice(from), total: arr.length }; },
+    async discard(id) { storage.remove(key(id)); },
     async status() {
       const id = storage.get('track_active');
       if (id && !stopWatch) watch(id); // page was reloaded mid-track: carry on

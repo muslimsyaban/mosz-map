@@ -76,6 +76,7 @@ export async function trackMounted(ctx) {
   if (!st.running) return;
   const meta = getJson(META, { id: st.id, startedAt: Date.now() });
   rec = { id: st.id, state: createTrack(meta.startedAt), read: 0 };
+  if (recorder.native) recorder.start(st.id).catch(() => {}); // revive the service if Android stopped it; same id just carries on
   await mountMap($('map'), ctx, { follow: true });
   await poll();
   rec.timer = setInterval(poll, 1000);
@@ -107,7 +108,7 @@ async function finish(ctx) {
     </div>`;
 }
 
-function done(ctx) { localStorage.removeItem(META); rec = null; ctx.go('#/peta'); }
+function done(ctx) { recorder.discard(rec.id); localStorage.removeItem(META); rec = null; ctx.go('#/peta'); }
 
 export const trackActions = {
   async start(ctx) {

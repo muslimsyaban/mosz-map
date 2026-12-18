@@ -50,3 +50,23 @@ test('status after reopen comes from the plugin', async () => {
   const plugin = { status: async () => ({ running: true, id: 'a' }) };
   assert.deepEqual(await makeRecorder({ plugin, storage: memStore() }).status(), { running: true, id: 'a' });
 });
+
+test('browser recorder does not rewrite the whole track on every fix', async () => {
+  const geo = fakeGeo(), storage = memStore();
+  let writes = 0; const set = storage.set; storage.set = (k, v) => { if (k === 'track_a') writes++; set(k, v); };
+  const r = makeRecorder({ geolocation: geo, storage });
+  await r.start('a');
+  for (let i = 1; i <= 40; i++) geo.emit(i);
+  assert.ok(writes <= 6, `writes ${writes}`);
+  assert.equal((await r.read('a', 0)).total, 40);
+  await r.stop();
+  assert.equal(JSON.parse(storage.get('track_a')).length, 40); // flushed on stop
+});
+
+test('discard removes a finished browser track', async () => {
+  const geo = fakeGeo(), storage = memStore();
+  const r = makeRecorder({ geolocation: geo, storage });
+  await r.start('a'); geo.emit(1); await r.stop();
+  await r.discard('a');
+  assert.equal(storage.get('track_a'), null);
+});
