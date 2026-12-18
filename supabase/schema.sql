@@ -262,3 +262,137 @@ create policy perm_read on member_permission for select to authenticated
   using (is_admin() and member_id in (select id from member where workspace_id = (current_member()).workspace_id));
 revoke all on feature_type, member_permission from anon, authenticated;
 grant select on feature_type, member_permission to authenticated;
+
+-- ---------- points and lines ----------
+create table if not exists feature (
+  id uuid primary key,                       -- made on the device, so offline records keep their identity
+  workspace_id uuid not null references workspace(id) on delete cascade,
+  type_code text not null references feature_type(code),
+  name text not null,
+  name_locked boolean not null default false,
+  pit text,
+  geom jsonb not null,                       -- {"type":"Point"|"LineString","coordinates":...} in UTM 50N
+  z numeric,
+  attrs jsonb not null default '{}',
+  note text not null default '',
+  created_by uuid references member(id),
+  created_at timestamptz not null default now(),
+  updated_by uuid references member(id),
+  updated_at timestamptz not null,
+  deleted boolean not null default false
+);
+create index if not exists feature_ws_idx on feature(workspace_id, type_code, pit);
+
+create table if not exists name_seq (
+  workspace_id uuid not null, type_code text not null, pit text not null,
+  last int not null,
+  primary key (workspace_id, type_code, pit)
+);
+
+create table if not exists history (
+  id bigserial primary key,
+  feature_id uuid not null,
+  workspace_id uuid not null,
+  action text not null check (action in ('insert','update','delete','restore')),
+  before jsonb,
+  by_member uuid,
+  at timestamptz not null default now()
+);
+
+create or replace function log_feature() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into history(feature_id, workspace_id, action, before, by_member)
+  values (new.id, new.workspace_id,
+          case when tg_op = 'INSERT' then 'insert'
+               when not old.deleted and new.deleted then 'delete'
+               when old.deleted and not new.deleted then 'restore'
+               else 'update' end,
+          case when tg_op = 'INSERT' then null else to_jsonb(old) end,
+          (current_member()).id);
+  return new;
+end $$;
+drop trigger if exists feature_log on feature;
+create trigger feature_log after insert or update on feature for each row execute function log_feature();
+
+create or replace function next_name(p_ws uuid, p_type text, p_pit text) returns text
+language plpgsql security definer set search_path = public as $$
+declare v int; v_prefix text;
+begin
+  insert into name_seq(workspace_id, type_code, pit, last) values (p_ws, p_type, coalesce(p_pit, ''), 1)
+  on conflict (workspace_id, type_code, pit) do update set last = name_seq.last + 1
+  returning last into v;
+  select prefix into v_prefix from feature_type where code = p_type;
+  return v_prefix || '-' || lpad(v::text, 2, '0');
+end $$;
+
+-- Upload rows from a device. Last edit wins by updated_at; deletes are soft.
+-- Returns [{id, status: applied|stale|denied, row}].
+create or replace function upsert_features(p_rows jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me member; r jsonb; cur feature; out jsonb := '[]'; v_type text; v_pit text; v_at timestamptz; res feature;
+begin
+  me := current_member();
+  if me.id is null then raise exception 'NOT_MEMBER'; end if;
+  update device set last_seen = now() where user_id = auth.uid();
+  for r in select * from jsonb_array_elements(p_rows) loop
+    select * into cur from feature where id = (r->>'id')::uuid;
+    v_at := coalesce((r->>'updated_at')::timestamptz, now());
+    if cur.id is null then
+      v_type := r->>'type_code'; v_pit := r->>'pit';
+      if not can_write(v_type) or (me.pits is not null and not (v_pit = any(me.pits))) then
+        out := out || jsonb_build_object('id', r->>'id', 'status', 'denied', 'row', null); continue;
+      end if;
+      insert into feature(id, workspace_id, type_code, name, name_locked, pit, geom, z, attrs, note,
+                          created_by, updated_by, updated_at, deleted)
+      values ((r->>'id')::uuid, me.workspace_id, v_type,
+              case when coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> ''
+                   then r->>'name' else next_name(me.workspace_id, v_type, v_pit) end,
+              coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> '',
+              v_pit, r->'geom', (r->>'z')::numeric, coalesce(r->'attrs', '{}'), coalesce(r->>'note', ''),
+              me.id, me.id, v_at, coalesce((r->>'deleted')::boolean, false))
+      returning * into res;
+      out := out || jsonb_build_object('id', res.id, 'status', 'applied', 'row', to_jsonb(res));
+    elsif cur.workspace_id <> me.workspace_id
+       or not ((cur.created_by = me.id and can_write(cur.type_code)) or me.role in ('admin','supervisor'))
+       or (me.pits is not null and not (cur.pit = any(me.pits))) then
+      out := out || jsonb_build_object('id', cur.id, 'status', 'denied', 'row', null);
+    elsif v_at < cur.updated_at then
+      out := out || jsonb_build_object('id', cur.id, 'status', 'stale', 'row', to_jsonb(cur));
+    else
+      update feature set
+        name = case when coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> '' then r->>'name' else name end,
+        name_locked = name_locked or (coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> ''),
+        pit = coalesce(r->>'pit', pit), geom = coalesce(r->'geom', geom), z = (r->>'z')::numeric,
+        attrs = coalesce(r->'attrs', attrs), note = coalesce(r->>'note', note),
+        deleted = coalesce((r->>'deleted')::boolean, deleted), updated_by = me.id, updated_at = v_at
+      where id = cur.id returning * into res;
+      out := out || jsonb_build_object('id', res.id, 'status', 'applied', 'row', to_jsonb(res));
+    end if;
+  end loop;
+  return out;
+end $$;
+
+create or replace function restore_feature(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  update feature set deleted = false, updated_at = now(), updated_by = (current_member()).id
+   where id = p_id and workspace_id = (current_member()).workspace_id;
+end $$;
+
+alter table feature enable row level security;
+alter table name_seq enable row level security;
+alter table history enable row level security;
+drop policy if exists feature_read on feature;
+create policy feature_read on feature for select to authenticated using (
+  workspace_id = (current_member()).workspace_id
+  and can_view(type_code)
+  and ((current_member()).pits is null or pit = any((current_member()).pits))
+  and (not deleted or is_admin()));
+drop policy if exists history_read on history;
+create policy history_read on history for select to authenticated
+  using (is_admin() and workspace_id = (current_member()).workspace_id);
+revoke all on feature, name_seq, history from anon, authenticated;
+grant select on feature, history to authenticated;
