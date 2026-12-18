@@ -30,3 +30,17 @@ Paket gratis Supabase tidak punya backup dan dijeda setelah seminggu tidak dipak
 ## Tes
 
 `npm test` (database lewat PGlite, modul web), `python3 tests/e2e_member.py`, `tests/e2e_admin.py`, `tests/e2e_data.py` (Playwright, mode demo).
+
+## Pasang aplikasi Android (APK)
+
+1. Di HP, buka https://github.com/muslimsyaban/mosz-map/releases/latest lalu unduh **mosz-map.apk**.
+2. Buka file itu. Kalau HP bertanya, izinkan **pasang dari sumber ini** (browser atau Files).
+3. Buka **mosz map**, masukkan kode akses dari admin.
+4. Saat pertama **Rekam track**, ikuti petunjuk baterai supaya rekaman tidak terputus saat layar mati:
+   - Huawei: Pengaturan → Aplikasi → Peluncuran aplikasi → mosz map → Kelola manual, aktifkan semua.
+   - HP lain: izinkan mosz map berjalan tanpa batasan baterai.
+5. Versi baru: aplikasi menampilkan "Versi baru tersedia" di layar peta. Ketuk, unduh, dan pasang di atas versi lama (data di HP tidak hilang).
+
+iPhone dan laptop memakai versi web: https://muslimsyaban.github.io/mosz-map/ (di browser, rekam track hanya jalan selama layar menyala).
+
+APK dibuat otomatis oleh GitHub Actions (workflow **APK**) dan ditandatangani dengan kunci di secret `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`. Jangan ganti kunci itu: APK dengan kunci lain tidak bisa dipasang di atas versi lama.

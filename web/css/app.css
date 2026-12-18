@@ -105,3 +105,4 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .btn.hold .fill { position: absolute; inset: 0; width: 0; background: var(--bad); }
 .btn.hold.holding .fill { width: 100%; transition: width 1.5s linear; }
 .btn.hold .lbl { position: relative; }
+.update-pill { position: absolute; left: 12px; bottom: 104px; max-width: calc(100% - 100px); padding: 10px 14px; border-radius: 12px; background: #fff6e0; color: var(--warn); font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); }

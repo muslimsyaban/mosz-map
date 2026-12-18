@@ -1,0 +1,35 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkUpdate } from '../web/js/update.js';
+
+const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
+const rel = (tag) => async () => ({ ok: true, json: async () => ({ tag_name: tag, assets: [{ name: 'mosz-map.apk', browser_download_url: `https://x/${tag}/mosz-map.apk` }] }) });
+const NOW = 1_800_000_000_000;
+
+test('newer release is offered with its APK link', async () => {
+  assert.deepEqual(await checkUpdate({ version: '3', fetch: rel('v5'), storage: store(), now: NOW }), { tag: 'v5', url: 'https://x/v5/mosz-map.apk' });
+});
+
+test('same release is not offered', async () => {
+  assert.equal(await checkUpdate({ version: '5', fetch: rel('v5'), storage: store(), now: NOW }), null);
+});
+
+test('checks at most once a day and remembers the answer', async () => {
+  const s = store();
+  await checkUpdate({ version: '3', fetch: rel('v5'), storage: s, now: NOW });
+  let called = false;
+  const got = await checkUpdate({ version: '3', fetch: async () => { called = true; }, storage: s, now: NOW + 3_600_000 });
+  assert.equal(called, false);
+  assert.equal(got.tag, 'v5');
+  assert.equal(await checkUpdate({ version: '5', fetch: rel('v5'), storage: s, now: NOW + 3_600_000 }), null); // already updated
+});
+
+test('network error stays silent', async () => {
+  assert.equal(await checkUpdate({ version: '3', fetch: async () => { throw new Error('offline'); }, storage: store(), now: NOW }), null);
+});
+
+test('dev build never checks', async () => {
+  let called = false;
+  assert.equal(await checkUpdate({ version: 'dev', fetch: async () => { called = true; }, storage: store(), now: NOW }), null);
+  assert.equal(called, false);
+});

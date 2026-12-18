@@ -2,6 +2,8 @@ import { $, esc, setBar, fmtTime } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
 import { featuresGeojson, utmGrid } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
+import { checkUpdate } from '../update.js';
+import { VERSION } from '../version.js';
 
 const READONLY = ['tamu', 'kantor'];
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
@@ -117,11 +119,16 @@ export async function petaView(ctx) {
       <button class="fab" disabled aria-label="Lapisan (menyusul)" title="Lapisan PDF dan EOM menyusul">${ICON.layers}</button>
     </div>
     ${ro ? '' : '<button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>'}
+    <a id="update" class="update-pill" hidden rel="noopener"></a>
     <div id="sheet" class="sheet" hidden></div>
   </div>`;
 }
 
 export async function petaMounted(ctx) {
+  if (window.Capacitor?.isNativePlatform?.()) checkUpdate({ version: VERSION, fetch: window.fetch.bind(window), storage: localStorage }).then((u) => {
+    const a = $('update'); if (!u || !a) return;
+    a.href = u.url; a.textContent = `Versi baru tersedia (${u.tag}). Ketuk untuk mengunduh.`; a.hidden = false;
+  });
   await mountMap($('map'), ctx, {
     onTap: (p) => {
       if (!p) return sheet('');
