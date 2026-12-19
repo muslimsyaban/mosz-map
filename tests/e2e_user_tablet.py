@@ -58,13 +58,14 @@ async def run():
         await pg.wait_for_function("location.hash === '#/peta'")
         # Back must not depend on browser history: in the Huawei WebView it can be empty and history.back() does nothing
         await pg.evaluate('history.back = () => {}')
-        await pg.click('a[href="#/titik"]'); await pg.wait_for_selector('text=TR-01')
+        await pg.click('[data-act=list]'); await pg.wait_for_selector('#sheet >> text=TR-01')
         assert await pg.evaluate('window.__onBack()') is True
-        await pg.wait_for_function("location.hash === '#/peta'", timeout=3000)
+        await pg.wait_for_selector('#sheet', state='hidden')
+        assert await pg.evaluate('location.hash') == '#/peta'
         await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
         await pg.select_option('#type', 'rembesan'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'", timeout=3000)  # saving returns to the map without history
-        await pg.click('a[href="#/titik"]'); await pg.wait_for_selector('h1:has-text("Titik saya")')
+        await pg.goto(URL + '#/titik'); await pg.wait_for_selector('h1:has-text("Titik saya")')
         await pg.click('text=Catat titik baru'); await pg.wait_for_selector('#type')
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/titik'", timeout=3000)  # one step back, not straight home

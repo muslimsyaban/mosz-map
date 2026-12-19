@@ -57,6 +57,26 @@ async def run():
         e_val, n_val = await pg.input_value('#e'), await pg.input_value('#n')
         assert abs(float(e_val) - float(centre[1])) <= 1 and abs(float(n_val) - float(centre[3])) <= 1, (centre, e_val, n_val)
 
+        # point names are drawn on the map
+        await pg.click('#back'); await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.hasImage('lbl:P-01')", timeout=15000)
+
+        # the point list is a panel over the map: no page change, searchable, flies to the point
+        await pg.click('[data-act=list]')
+        await pg.wait_for_selector('#sheet >> text=P-01')
+        assert await pg.evaluate('location.hash') == '#/peta'
+        assert 'Terkirim' in await pg.inner_text('#sheet')
+        await pg.fill('#list-q', 'zzz'); assert await pg.is_hidden('#sheet li[data-id]')
+        await pg.fill('#list-q', 'p-01'); assert await pg.is_visible('#sheet li[data-id]')
+        await pg.evaluate("window.__map.jumpTo({ center: [117.8, 1.3], zoom: 12 })")
+        await pg.click('#sheet li[data-id]')
+        await pg.wait_for_function("window.__map.getZoom() >= 16.9 && Math.abs(window.__map.getCenter().lng - 117.69) < 0.01", timeout=5000)
+        await pg.click('[data-act=list]'); await pg.wait_for_selector('#sheet >> text=P-01')
+        assert await pg.evaluate('window.__onBack()') is True
+        await pg.wait_for_selector('#sheet', state='hidden')
+        assert await pg.evaluate('location.hash') == '#/peta'
+        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
+
         # the top-left link always leads back to the map
         await pg.click('#back')
         await pg.wait_for_function("location.hash === '#/peta'")
@@ -75,7 +95,7 @@ async def run():
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_selector('#sheet', state='hidden')  # slides down first
         assert await pg.evaluate('location.hash') == '#/peta'
-        await pg.click('a[href="#/titik"]'); await pg.wait_for_selector('h1:has-text("Titik saya")')
+        await pg.goto(URL + '#/titik'); await pg.wait_for_selector('h1:has-text("Titik saya")')
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/peta'")
         assert await pg.evaluate('window.__onBack()') is False
@@ -94,6 +114,7 @@ async def run():
         await pg.fill('#goto-e', 'abc'); await pg.click('[data-act=goto-go]')
         await pg.wait_for_selector('text=Isi Easting dan Northing yang benar')
         await pg.click('[data-act=close]')
+        await pg.evaluate("window.__map.jumpTo({ zoom: 14 })")
         await pg.wait_for_function("window.__map.querySourceFeatures('features').length >= 1")
         xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; window.__map.jumpTo({ center: f.geometry.coordinates }); const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x + 3, r.top + p.y + 3]; })()")
         await pg.wait_for_timeout(300)

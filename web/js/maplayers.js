@@ -25,6 +25,7 @@ export function featuresGeojson(rows, types, pendingIds = new Set()) {
       id: f.id, name: f.name || '', type_code: f.type_code, label: t?.label || f.type_code,
       kind: t?.kind || (g.type === 'Point' ? 'titik' : 'garis'), color: TYPE_COLORS[f.type_code] || FALLBACK,
       pending: pendingIds.has(f.id), pit: f.pit || '', note: f.note || '', updated_at: f.updated_at || '',
+      lbl: f.name ? `lbl:${f.name}` : '', // name drawn on the map as an image made on demand (no font files needed offline)
     } });
   }
   return { type: 'FeatureCollection', features };

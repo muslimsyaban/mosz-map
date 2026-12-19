@@ -153,3 +153,8 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .sheet .choices .choice:nth-child(2) { animation-delay: .03s; } .sheet .choices .choice:nth-child(3) { animation-delay: .06s; }
 .sheet .choices .choice:nth-child(4) { animation-delay: .09s; } .sheet .choices .choice:nth-child(5) { animation-delay: .12s; }
 @media (prefers-reduced-motion: reduce) { .mapbtns .fab, .fab.plus, .fab.pin, .chip, .navchip, .renderchip, .update-pill, .coordbar, .sheet .choices .choice, .sheet.closing { animation: none; } #toast { transition: none; } }
+.search { width: 100%; margin-top: 10px; }
+.plist li { cursor: pointer; display: flex; align-items: center; gap: 10px; }
+.plist li > div { flex: 1; min-width: 0; }
+.plist li:active { background: #f3f5f8; }
+.sheet-head .btns { display: flex; gap: 6px; }

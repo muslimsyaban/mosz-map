@@ -1,6 +1,6 @@
 import { $, esc, setBar, fmtTime } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
-import { featuresGeojson, utmGrid, featuresBounds, navInfo } from '../maplayers.js';
+import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
@@ -59,7 +59,19 @@ function addPdfLayer(map, m, st) {
 }
 function applyToggles(map, st) {
   map.setLayoutProperty('grid', 'visibility', st.grid ? 'visible' : 'none');
-  for (const l of ['pts', 'lines']) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+  for (const l of ['pts', 'lines', 'labels', 'labels-line']) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+}
+// a point's name as a small rounded tag, drawn at 2x for sharp screens
+function labelImage(text) {
+  const pr = 2, font = `600 ${12 * pr}px system-ui, sans-serif`, c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = font;
+  const w = Math.ceil(x.measureText(text).width) + 10 * pr, h = 18 * pr;
+  c.width = w; c.height = h; x.font = font;
+  x.fillStyle = 'rgba(255,255,255,.92)'; x.strokeStyle = 'rgba(17,24,39,.22)'; x.lineWidth = pr;
+  x.beginPath(); if (x.roundRect) x.roundRect(pr / 2, pr / 2, w - pr, h - pr, 5 * pr); else x.rect(pr / 2, pr / 2, w - pr, h - pr);
+  x.fill(); x.stroke();
+  x.fillStyle = '#111827'; x.textBaseline = 'middle'; x.fillText(text, 5 * pr, h / 2 + pr / 2);
+  return x.getImageData(0, 0, w, h);
 }
 export const lastFix = { value: null };
 // a fix good enough to record at: accurate and recent (the first dot may be the phone's last known position, hours old)
@@ -120,6 +132,11 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   map.addLayer({ id: 'pts', type: 'circle', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
     paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'pending'], '#ffffff', ['get', 'color']],
       'circle-stroke-color': ['case', ['get', 'pending'], ['get', 'color'], '#ffffff'], 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'labels', type: 'symbol', source: 'features', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'lbl'], '']],
+    layout: { 'icon-image': ['get', 'lbl'], 'icon-anchor': 'left', 'icon-offset': [7, 0], 'icon-padding': 1 } });
+  map.addLayer({ id: 'labels-line', type: 'symbol', source: 'features', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'lbl'], '']],
+    layout: { 'icon-image': ['get', 'lbl'], 'symbol-placement': 'line-center', 'icon-padding': 1 } });
+  map.on('styleimagemissing', (e) => { if (e.id.startsWith('lbl:') && !map.hasImage(e.id)) map.addImage(e.id, labelImage(e.id.slice(4)), { pixelRatio: 2 }); });
   map.addSource('nav', { type: 'geojson', data: empty });
   map.addLayer({ id: 'nav-line', type: 'line', source: 'nav', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#1f5ed8', 'line-width': 2.5, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'nav-target', type: 'circle', source: 'nav', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 11, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#1f5ed8', 'circle-stroke-width': 3 } });
@@ -176,6 +193,7 @@ export async function loadFeatures(ctx) {
   try { sent = await ctx.featureCache.all(); } catch { /* offline with no saved copy: draw the queue only */ }
   const ids = new Set(pending.map((f) => f.id));
   const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending];
+  live.rows = rows; live.pendingIds = ids;
   const fc = featuresGeojson(rows, await ctx.types(), ids);
   live.map.getSource('features')?.setData(fc);
   // no GPS yet and nothing of ours on screen: show where the team's points are
@@ -230,7 +248,7 @@ export async function petaView(ctx) {
     <div class="mapbtns">
       <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
       <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
-      <a class="fab" href="${ro ? '#/data' : '#/titik'}" aria-label="${ro ? 'Data lapangan' : 'Titik saya'}">${ICON.list}</a>
+      <button class="fab" data-act="list" aria-label="${ro ? 'Semua titik' : 'Titik saya'}">${ICON.list}</button>
     </div>
     <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"></div>
     <div id="render-chip" class="renderchip" hidden role="status">Menggambar peta...</div>
@@ -303,6 +321,19 @@ export const petaActions = {
   },
   'nav-stop'() { if (live) live.target = null; updateNav(); },
   async layers(ctx) { await layersSheet(ctx); },
+  async list(ctx) { await listSheet(ctx); },
+  fly(ctx, el) {
+    const f = live?.rows?.find((r) => r.id === el.dataset.id); if (!f) return;
+    const c = f.geom.type === 'Point' ? f.geom.coordinates : f.geom.coordinates[Math.floor(f.geom.coordinates.length / 2)];
+    live.following = false; $('btn-follow')?.classList.remove('on');
+    live.map.flyTo({ center: ll(c[0], c[1]), zoom: Math.max(live.map.getZoom(), 17), duration: 600 });
+    sheet('');
+  },
+  async 'del-pt'(ctx, el) {
+    const f = live?.rows?.find((r) => r.id === el.dataset.id); if (!f || !confirm(`Hapus ${f.name}? Admin masih bisa memulihkannya.`)) return;
+    ctx.outbox.add({ ...f, deleted: true }); await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx);
+  },
+  async 'list-flush'(ctx) { await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx); },
   'pdf-pick'(ctx) { if (nativePdf()) runImport(ctx, null); else $('pdf-file').click(); },
   'import-cancel'() { importing?.abort(); },
   async 'map-zoom'(ctx, el) { const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (m) live?.map.fitBounds(m.bounds, { padding: 30, duration: 500 }); sheet(''); },
@@ -409,4 +440,26 @@ async function layersSheet(ctx, msg = '') {
     const st2 = layerState(); st2[el.dataset.toggle] = el.checked; saveLayers(st2); if (map) applyToggles(map, st2);
   }));
   $('pdf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) runImport(ctx, file); });
+}
+
+// "Titik saya" as a panel over the map: rows already loaded for the map, so it opens at once
+async function listSheet(ctx) {
+  const ro = READONLY.includes(ctx.me.role), types = await ctx.types();
+  const label = (c) => types.find((t) => t.code === c)?.label || c;
+  const denied = new Set(ctx.outbox.denied().map((f) => f.id)), pending = live?.pendingIds || new Set();
+  const rows = (live?.rows || []).filter((f) => ro || f.created_by === ctx.me.member_id || pending.has(f.id) || denied.has(f.id))
+    .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  const status = (f) => (denied.has(f.id) ? 'Ditolak' : pending.has(f.id) ? 'Belum terkirim' : 'Terkirim');
+  const tag = { Terkirim: 'ok', Ditolak: 'bad', 'Belum terkirim': 'warn' };
+  sheet(`<div class="sheet-head"><b>${ro ? 'Semua titik' : 'Titik saya'} <small class="hint">${rows.length}</small></b>
+      <div class="btns">${ro ? '' : '<button class="btn small" data-act="list-flush">Kirim sekarang</button>'}<button class="btn small" data-act="close">Tutup</button></div></div>
+    <input id="list-q" class="search" type="search" placeholder="Cari nama, jenis, atau pit" aria-label="Cari titik">
+    <ul id="list" class="list plist">${rows.map((f) => { const st = status(f); return `<li data-act="fly" data-id="${f.id}" data-text="${esc(`${f.name || ''} ${label(f.type_code)} ${f.pit || ''}`.toLowerCase())}">
+      <span class="dot" style="background:${esc(TYPE_COLORS[f.type_code] || '#6b7280')}"></span>
+      <div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}</small></div>
+      <span class="tag ${tag[st]}">${st}</span>${!ro && st === 'Terkirim' ? `<button class="btn small danger" data-act="del-pt" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`; }).join('') || '<li class="empty">Belum ada titik</li>'}</ul>`);
+  $('list-q').addEventListener('input', (ev) => {
+    const q = ev.target.value.trim().toLowerCase();
+    document.querySelectorAll('#list li[data-id]').forEach((li) => { li.hidden = !!q && !li.dataset.text.includes(q); });
+  });
 }

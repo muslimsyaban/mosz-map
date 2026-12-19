@@ -2,7 +2,8 @@
 // Android Back key (adb keyevent 4). Run by .github/workflows/android-e2e.yml after the app is started.
 import { execSync } from 'node:child_process';
 
-const sh = (c) => execSync(c, { encoding: 'utf8' }).trim();
+const sh = (c) => execSync(c, { encoding: 'utf8', timeout: 20000 }).trim();
+setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 240000).unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const focused = () => sh('adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true');
 const inApp = () => focused().includes('id.mosz.map');
@@ -13,20 +14,25 @@ async function connect() {
     try {
       const pages = await (await fetch('http://127.0.0.1:9222/json')).json();
       const page = pages.find((p) => p.type === 'page');
-      if (page) { ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r)); break; }
+      if (page) {
+        const sock = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((ok, fail) => { sock.addEventListener('open', ok); sock.addEventListener('error', fail); setTimeout(() => fail(new Error('ws timeout')), 5000); });
+        ws = sock; break;
+      }
     } catch { /* socket not ready */ }
     await sleep(1000);
   }
   if (!ws) throw new Error('no WebView DevTools page');
   ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); waiting.delete(d.id); });
 }
-const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (waiting.delete(id)) r({}); }, 10000); });
 const js = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; };
 async function until(expr, ms = 20000) { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); } throw new Error(`timeout: ${expr} (hash ${await js('location.hash')})`); }
 const back = async () => { sh('adb shell input keyevent 4'); await sleep(1500); };
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
+console.log('pages:', await (await fetch('http://127.0.0.1:9222/json').catch(() => null))?.text?.());
 await connect();
 await cdp('Runtime.enable');
 await js("location.href = 'https://localhost/?api=memory#/kode'");
