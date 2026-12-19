@@ -2,8 +2,8 @@
 const DB = 'mosz-maps';
 let dbp = null;
 const open = () => (dbp ||= new Promise((ok, fail) => {
-  const r = indexedDB.open(DB, 3); // v2 adds the source PDFs, for drawing close zooms on demand; v3 designs
-  r.onupgradeneeded = () => { for (const s of ['maps', 'tiles', 'pdfs', 'designs']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, s === 'maps' || s === 'designs' ? { keyPath: 'id' } : undefined); };
+  const r = indexedDB.open(DB, 4); // v2 adds the source PDFs, for drawing close zooms on demand; v3 designs; v4 EOM surfaces
+  r.onupgradeneeded = () => { for (const s of ['maps', 'tiles', 'pdfs', 'designs', 'surfaces', 'surftiles']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, s === 'maps' || s === 'designs' || s === 'surfaces' ? { keyPath: 'id' } : undefined); };
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 }));
 const run = async (store, mode, fn) => {
@@ -36,3 +36,14 @@ export async function deleteMap(id) {
 export const saveDesign = (rec) => run('designs', 'readwrite', (s) => { s.put(rec); });
 export const listDesigns = async () => (await run('designs', 'readonly', (s) => req(s.getAll()))).sort((a, b) => b.created - a.created);
 export const deleteDesign = (id) => run('designs', 'readwrite', (s) => { s.delete(id); });
+// EOM surfaces: meta { id, name, created, bbox, tiles, bytes } and packed tiles keyed 'id/tx/ty'
+export async function saveSurface(meta, tiles) {
+  await run('surftiles', 'readwrite', (s) => { for (const [k, bytes] of tiles) s.put(bytes, `${meta.id}/${k}`); });
+  await run('surfaces', 'readwrite', (s) => { s.put(meta); });
+}
+export const listSurfaces = async () => (await run('surfaces', 'readonly', (s) => req(s.getAll()))).sort((a, b) => b.created - a.created);
+export const getSurfaceTile = (id, tx, ty) => run('surftiles', 'readonly', (s) => req(s.get(`${id}/${tx}/${ty}`)));
+export async function deleteSurface(id) {
+  await run('surftiles', 'readwrite', (s) => { s.delete(IDBKeyRange.bound(`${id}/`, `${id}/\uffff`)); });
+  await run('surfaces', 'readwrite', (s) => { s.delete(id); });
+}

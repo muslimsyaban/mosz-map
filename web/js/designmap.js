@@ -26,7 +26,7 @@ export function removeDesignLayer(map, id) {
 const index = (rec) => { if (!indexes.has(rec.id)) indexes.set(rec.id, makeDesignIndex(rec.design)); return indexes.get(rec.id); };
 const m = (v) => `${Math.round(v)} m`;
 const z1 = (v) => v.toFixed(1).replace('.', ',');
-// one line for the coordinate bar, from the designs switched on; '' when none is near
+// for the coordinate bar, from the designs switched on: { near: 'Crest .. · Toe ..' or '', z: design Z or null }
 export function designReadout(recs, e, n, far = 500) {
   let crest = null, toe = null, z = null;
   for (const rec of recs) {
@@ -38,6 +38,13 @@ export function designReadout(recs, e, n, far = 500) {
   const parts = [];
   if (crest && crest.dist <= far) parts.push(`Crest ${m(crest.dist)} ${crest.compass}`);
   if (toe && toe.dist <= far) parts.push(`Toe ${m(toe.dist)} ${toe.compass}`);
-  if (z != null) parts.push(`Z desain ${z1(z)}`);
+  return { near: parts.join(' · '), z };
+}
+// 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0' with whatever is known here; '' when nothing
+export function zLine(designZ, eomZ) {
+  const parts = [];
+  if (designZ != null) parts.push(`Z desain ${z1(designZ)}`);
+  if (eomZ != null) parts.push(`EOM ${z1(eomZ)}`);
+  if (designZ != null && eomZ != null) { const d = (Math.round(eomZ * 10) - Math.round(designZ * 10)) / 10; parts.push(`EOM−desain ${d >= 0.05 ? '+' : d <= -0.05 ? '−' : ''}${z1(Math.abs(d))}`); }
   return parts.join(' · ');
 }

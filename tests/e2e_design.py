@@ -51,7 +51,8 @@ async def run():
         await centre_at(pg, 577000, 129110)
         await pg.wait_for_function("document.querySelector('#cc-dsg').textContent.includes('Crest 10 m S')")
         line = await pg.inner_text('#cc-dsg')
-        assert line == 'Crest 10 m S · Toe 10 m U · Z desain 115,0', line
+        assert line == 'Crest 10 m S · Toe 10 m U', line
+        assert await pg.inner_text('#cc-z') == 'Z desain 115,0'
         assert await pg.is_visible('#cc-dsg')
         # the lines are drawn: crest green under the crosshair's south
         feats = await pg.evaluate("window.__map.queryRenderedFeatures({ layers: window.__map.getStyle().layers.filter(l => l.id.startsWith('dsg-') && l.type === 'line').map(l => l.id) }).map(f => f.properties.role)")
@@ -72,7 +73,28 @@ async def run():
         await open_layers(pg); await pg.check('#sheet input[data-design]')
         await pg.click('[data-act=close]')
         await centre_at(pg, 577000, 129110)
-        await pg.wait_for_function("document.querySelector('#cc-dsg').textContent.includes('Z desain 115,0')")
+        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0'")
+
+        # EOM: a file that is not XYZ is refused; the mini EOM gives Z 117 here, 2 m above the design
+        await open_layers(pg)
+        await pg.set_input_files('#eom-file', MINI)
+        await pg.wait_for_selector('#layer-msg >> text=Tidak ada titik E N Z', timeout=20000)
+        await pg.set_input_files('#eom-file', os.path.join(ROOT, 'tests', 'fixtures', 'mini-eom.xyz'))
+        await pg.wait_for_selector('#layer-msg >> text=mini-eom siap dipakai', timeout=60000)
+        await pg.click('[data-act=close]')
+        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0'")
+        await centre_at(pg, 576800, 129330)  # pit floor, 140 m from any design line: EOM only
+        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'EOM 115,0'")
+        await centre_at(pg, 575000, 129400)  # outside both
+        await pg.wait_for_function("document.querySelector('#cc-z').hidden && document.querySelector('#cc-dsg').hidden")
+        # EOM switched off, then deleted
+        await centre_at(pg, 577000, 129110)
+        await open_layers(pg); await pg.uncheck('#sheet input[data-surface]')
+        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0'")
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await pg.click('#sheet [data-act=surface-del]')
+        await pg.wait_for_selector('#sheet [data-act=surface-del]', state='detached')
+        await pg.click('[data-act=close]')
 
         # next month's DXF: the colour choices from last time come back
         await open_layers(pg)
@@ -89,7 +111,7 @@ async def run():
         await pg.wait_for_selector('#sheet [data-act=design-del]', state='detached')
         assert not await pg.evaluate("window.__map.getStyle().layers.some(l => l.id.startsWith('dsg-'))")
         await pg.click('[data-act=close]')
-        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden")
+        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden && document.querySelector('#cc-z').hidden")
 
         real = os.environ.get('E2E_DXF')
         if real:  # the owner's design: imports, readout appears on a crest vertex
@@ -108,6 +130,18 @@ async def run():
                 await centre_at(pg, e + 6, n + 6, 18)
                 await pg.wait_for_function("!document.querySelector('#cc-dsg').hidden")
                 print('  readout 8 m off a crest vertex:', (await pg.inner_text('#center-chip')).replace('\n', ' | '))
+            eom = os.environ.get('E2E_EOM')  # the owner's EOM XYZ, locally only
+            if eom:
+                await open_layers(pg)
+                t0 = time.time()
+                await pg.set_input_files('#eom-file', eom)
+                await pg.wait_for_selector('#layer-msg >> text=siap dipakai', timeout=300000)
+                print(f'  real EOM imported in {time.time() - t0:.1f} s:', await pg.inner_text('#layer-msg'))
+                await pg.click('[data-act=close]')
+                if at:
+                    await centre_at(pg, e + 6, n + 6, 18)
+                    await pg.wait_for_function("!document.querySelector('#cc-z').hidden && document.querySelector('#cc-z').textContent.includes('EOM')", timeout=20000)
+                    print('  readout with EOM:', (await pg.inner_text('#center-chip')).replace('\n', ' | '))
             await pg.screenshot(path='/tmp/design-real.png')
         await b.close()
     assert not errors, errors

@@ -168,9 +168,23 @@ for (let i = 0; i < 4; i++) { await sleep(1500); await ping(`${(i + 1) * 1.5} s 
 console.log('  readout timing:', await js(`(async () => { const { listDesigns } = await import('./js/tilestore.js'); const { designReadout } = await import('./js/designmap.js');
   const d = await listDesigns(), t = performance.now(), line = designReadout(d, 577000, 129110); return JSON.stringify({ n: d.length, ms: Math.round(performance.now() - t), line }); })()`));
 console.log(sh("adb logcat -d | grep -iE 'ANR|not responding|FATAL|Choreographer.*Skipped' | tail -5 || true"));
-const readout = await js("document.querySelector('#cc-dsg').hidden ? '(hidden)' : document.querySelector('#cc-dsg').textContent");
-check(readout === 'Crest 10 m S · Toe 10 m U · Z desain 115,0', `crosshair readout: ${readout}`);
+const readout = await js("[document.querySelector('#cc-dsg'), document.querySelector('#cc-z')].map((el) => el.hidden ? '(hidden)' : el.textContent).join(' | ')");
+check(readout === 'Crest 10 m S · Toe 10 m U | Z desain 115,0', `crosshair readout: ${readout}`);
 sh('adb exec-out screencap -p > emu-design.png');
+
+// 4c. EOM (XYZ) through the picker, built in a worker; Z under the crosshair 2 m above the design
+await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=eom-pick]')");
+check(await tapEl('[data-act=eom-pick]'), 'tapped Impor EOM (XYZ) on the screen');
+await pickInAndroid('mini-eom.xyz');
+await until("/siap dipakai|Gagal|Tidak|bukan|memori/.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
+const eomMsg = await js("document.querySelector('#layer-msg').textContent");
+check(eomMsg.includes('mini-eom siap dipakai'), `EOM imported (${eomMsg})`);
+await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
+await js(`import('./js/utm.js').then(({ fromUtm50 }) => { const p = fromUtm50(577000, 129110); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })`);
+await sleep(1500);
+const zline = await js("document.querySelector('#cc-z').hidden ? '(hidden)' : document.querySelector('#cc-z').textContent");
+check(zline === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0', `EOM line: ${zline}`);
+sh('adb exec-out screencap -p > emu-eom.png');
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
