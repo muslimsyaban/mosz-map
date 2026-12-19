@@ -23,11 +23,22 @@ async function connect() {
     await sleep(1000);
   }
   if (!ws) throw new Error('no WebView DevTools page');
-  ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); waiting.delete(d.id); });
+  ws.addEventListener('message', (m) => {
+    const d = JSON.parse(m.data);
+    if (d.method === 'Runtime.consoleAPICalled') console.log('  [page]', d.params.type, d.params.args.map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300));
+    if (d.method === 'Runtime.exceptionThrown') console.log('  [page error]', d.params.exceptionDetails.exception?.description?.slice(0, 400) || d.params.exceptionDetails.text);
+    waiting.get(d.id)?.(d); waiting.delete(d.id);
+  });
 }
 const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (waiting.delete(id)) r({}); }, 10000); });
 const js = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; };
-async function until(expr, ms = 20000) { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); } throw new Error(`timeout: ${expr} (hash ${await js('location.hash')})`); }
+async function until(expr, ms = 20000) {
+  const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); }
+  console.log('  state:', JSON.stringify(await js("({ hash: location.hash, msg: document.querySelector('#layer-msg')?.textContent, sheetHidden: document.querySelector('#sheet')?.hidden, progress: document.querySelector('#import-progress span')?.style.width })")));
+  try { sh('adb exec-out screencap -p > emu-fail.png'); } catch {}
+  console.log(sh('adb logcat -d -t 80 -s Capacitor:* Capacitor/Console:* Capacitor/Plugin:* AndroidRuntime:E chromium:E System.err:W || true'));
+  throw new Error(`timeout: ${expr}`);
+}
 const back = async () => { sh('adb shell input keyevent 4'); await sleep(1500); };
 
 // Pick a file in Android's own file picker (DocumentsUI) the way a person does: open Downloads, tap the file.
@@ -55,6 +66,7 @@ await connect();
 await cdp('Runtime.enable');
 await js("location.href = 'https://localhost/?api=memory#/kode'");
 await sleep(3000); await connect(); // navigation replaced the page target
+await cdp('Runtime.enable');
 await until("!!document.querySelector('#code')");
 await js("document.querySelector('#code').value = 'GAM-7K3P-Q9XD'; document.querySelector('[data-act=redeem]') ? document.querySelector('[data-act=redeem]').click() : [...document.querySelectorAll('button')].find(b => b.textContent.includes('Hubungkan')).click()");
 await until("location.hash === '#/peta'");
@@ -83,7 +95,8 @@ check(inApp() && (await js("location.hash === '#/peta'")), `Back from the form r
 await js("document.querySelector('[data-act=layers]').click()"); await sleep(800);
 await js("document.querySelector('[data-act=pdf-pick]').click()");
 await pickInAndroid('mini-geo.pdf');
-await until("document.querySelector('#layer-msg')?.textContent.includes('siap dipakai') || /Gagal|tidak/.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
+for (let i = 0; i < 12; i++) { await sleep(5000); console.log('  import:', await js("document.querySelector('#layer-msg')?.textContent + ' ' + (document.querySelector('#import-progress span')?.style.width || '')")); if (await js("/siap dipakai|Gagal|tidak|dibatalkan/.test(document.querySelector('#layer-msg')?.textContent || '')")) break; }
+await until("/siap dipakai|Gagal|tidak|dibatalkan/.test(document.querySelector('#layer-msg')?.textContent || '')", 5000);
 const msg = await js("document.querySelector('#layer-msg').textContent");
 check(msg.includes('siap dipakai'), `PDF imported (${msg})`);
 // the fixture's red square sits at the frame centre: read that pixel from the tile Android wrote
