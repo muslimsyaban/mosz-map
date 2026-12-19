@@ -63,10 +63,15 @@ async function pickInAndroid(fileName) {
 }
 // tap an element on the real screen, where a finger would: its page box x device pixels, offset by the WebView's place
 async function tapEl(sel) {
-  const r = await js(`(() => { const el = document.querySelector('${sel}'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, d: devicePixelRatio, w: innerWidth, h: innerHeight, vis: getComputedStyle(el).visibility, hid: !!el.closest('[hidden]') }; })()`);
+  // scroll only the panel the element sits in (as a thumb would), then make sure nothing covers it
+  const r = await js(`(() => { const el = document.querySelector('${sel}'); if (!el) return null; const box = el.closest('.sheet');
+    if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
+    return { d: devicePixelRatio, w: innerWidth, h: innerHeight }; })()`);
   if (!r) return false;
   await sleep(500);
-  const again = await js(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`); // after the scroll
+  const again = await js(`(() => { const el = document.querySelector('${sel}'), b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    return { x, y, top: document.elementFromPoint(x, y)?.closest('${sel}') === el }; })()`);
+  if (!again.top) { console.log(`  ${sel} is covered or off screen at ${again.x},${again.y}`); return false; }
   sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
   const wv = sh('adb shell cat /sdcard/ui.xml').match(/<node[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
   const left = wv ? +wv[1] : 0, top = wv ? +wv[2] : 0;
