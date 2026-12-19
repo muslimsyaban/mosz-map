@@ -67,7 +67,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .t .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* map screens */
-body.fullmap { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+body.fullmap { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; } /* vh for WebViews before Chrome 108 */
 body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .mapwrap { position: relative; height: 100%; overflow: hidden; }
 #map { position: absolute; inset: 0; }

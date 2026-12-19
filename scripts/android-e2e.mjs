@@ -95,6 +95,8 @@ await js("document.querySelector('#code').value = 'GAM-7K3P-Q9XD'; document.quer
 await until("location.hash === '#/peta'");
 console.log('logged in, on', await js('location.hash'), '| native:', await js('!!window.Capacitor?.isNativePlatform?.()'), '| UA:', await js('navigator.userAgent'));
 
+const fit = await js("JSON.stringify({ wrap: Math.round(document.querySelector('.mapwrap').getBoundingClientRect().bottom), screen: innerHeight })");
+check(JSON.parse(fit).wrap <= JSON.parse(fit).screen + 1, `map fits the screen, nothing below the fold (${fit})`);
 // 1. list of points, then Back -> map
 await js("document.querySelector('[data-act=list]') ? document.querySelector('[data-act=list]').click() : document.querySelector('a[href=\"#/titik\"]').click()");
 await sleep(1500);
