@@ -135,7 +135,12 @@ sh('adb exec-out screencap -p > emu-map.png');
 
 // 4b. import a design DXF through the same picker, map its colours, read crest/toe/design Z at the crosshair
 await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=dxf-pick]')");
+await js("window.__clicks = []; document.addEventListener('click', (e) => window.__clicks.push(e.target.outerHTML.slice(0, 70)), true); document.getElementById('dxf-file').addEventListener('click', () => window.__clicks.push('input clicked'))");
+sh('adb logcat -c');
 check(await tapEl('[data-act=dxf-pick]'), 'tapped Impor desain (DXF) on the screen');
+await sleep(2000);
+console.log('  clicks seen by the page:', await js('JSON.stringify(window.__clicks)'));
+console.log(sh("adb logcat -d | grep -iE 'chooser|GET_CONTENT|OPEN_DOCUMENT|ActivityTaskManager: START|Capacitor/WebChrome|BridgeWebChrome|File' | tail -15 || true"));
 await pickInAndroid('mini-design.dxf');
 await until("!!document.querySelector('[data-colour]') || /DXF/.test(document.querySelector('#layer-msg')?.textContent || '')", 20000);
 const roles = await js("JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-colour]')].map(s => [s.dataset.colour, s.value])))");
