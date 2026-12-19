@@ -60,16 +60,20 @@ async function pickInAndroid(fileName) {
   }
   throw new Error(`could not pick ${fileName} in the Android file picker`);
 }
-// tap a button by its text on the real screen (the WebView's accessibility tree), as a finger would
-async function tapText(text) {
-  for (let step = 0; step < 6; step++) {
-    sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
-    const m = sh('adb shell cat /sdcard/ui.xml').match(new RegExp(`<node[^>]*(?:text|content-desc)="${text.replace(/[()]/g, '\\$&')}"[^>]*>`));
-    const b = m?.[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-    if (b) { sh(`adb shell input tap ${(+b[1] + +b[3]) >> 1} ${(+b[2] + +b[4]) >> 1}`); return true; }
-    await sleep(1000);
-  }
-  return false;
+// tap an element on the real screen, where a finger would: its page box x device pixels, offset by the WebView's place
+async function tapEl(sel) {
+  const r = await js(`(() => { const el = document.querySelector('${sel}'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, d: devicePixelRatio, w: innerWidth }; })()`);
+  if (!r) return false;
+  await sleep(500);
+  const again = await js(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`); // after the scroll
+  sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
+  const wv = sh('adb shell cat /sdcard/ui.xml').match(/<node[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  const left = wv ? +wv[1] : 0, top = wv ? +wv[2] : 0;
+  const scale = wv ? (+wv[3] - +wv[1]) / r.w : r.d;
+  const x = Math.round(left + again.x * scale), y = Math.round(top + again.y * scale);
+  console.log(`  tap ${sel} at ${x},${y} (WebView at ${left},${top}, scale ${scale.toFixed(2)})`);
+  sh(`adb shell input tap ${x} ${y}`);
+  return true;
 }
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
@@ -130,15 +134,13 @@ sh('adb exec-out screencap -p > emu-map.png');
 
 // 4b. import a design DXF through the same picker, map its colours, read crest/toe/design Z at the crosshair
 await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=dxf-pick]')");
-await js("document.querySelector('[data-act=dxf-pick]').scrollIntoView({ block: 'center' })"); await sleep(600);
-check(await tapText('Impor desain (DXF)'), 'tapped Impor desain (DXF) on the screen');
+check(await tapEl('[data-act=dxf-pick]'), 'tapped Impor desain (DXF) on the screen');
 await pickInAndroid('mini-design.dxf');
 await until("!!document.querySelector('[data-colour]') || /DXF/.test(document.querySelector('#layer-msg')?.textContent || '')", 20000);
 const roles = await js("JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-colour]')].map(s => [s.dataset.colour, s.value])))");
 check(roles === JSON.stringify({ 1: 'toe', 3: 'crest', 4: 'lain', 6: 'lain', 30: 'lain' }), `colour sheet offers green crest, red toe (${roles})`);
 sh('adb exec-out screencap -p > emu-dxf-colours.png');
-await js("document.querySelector('[data-act=dxf-save]').scrollIntoView({ block: 'center' })"); await sleep(600);
-check(await tapText('Simpan desain'), 'tapped Simpan desain');
+check(await tapEl('[data-act=dxf-save]'), 'tapped Simpan desain');
 await until("/siap dipakai|garis/.test(document.querySelector('#layer-msg')?.textContent || '')", 20000);
 check((await js("document.querySelector('#layer-msg').textContent")).includes('(8 garis)'), `design saved (${await js("document.querySelector('#layer-msg').textContent")})`);
 await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
