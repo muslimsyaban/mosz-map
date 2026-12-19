@@ -1,9 +1,9 @@
-// Map tiles cut from PDFs and the PDFs themselves, kept on this device only (IndexedDB). Never synced.
+// Map tiles cut from PDFs, the PDFs themselves and imported designs, kept on this device only (IndexedDB). Never synced.
 const DB = 'mosz-maps';
 let dbp = null;
 const open = () => (dbp ||= new Promise((ok, fail) => {
-  const r = indexedDB.open(DB, 2); // v2 adds the source PDFs, for drawing close zooms on demand
-  r.onupgradeneeded = () => { for (const s of ['maps', 'tiles', 'pdfs']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, s === 'maps' ? { keyPath: 'id' } : undefined); };
+  const r = indexedDB.open(DB, 3); // v2 adds the source PDFs, for drawing close zooms on demand; v3 designs
+  r.onupgradeneeded = () => { for (const s of ['maps', 'tiles', 'pdfs', 'designs']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, s === 'maps' || s === 'designs' ? { keyPath: 'id' } : undefined); };
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 }));
 const run = async (store, mode, fn) => {
@@ -33,3 +33,6 @@ export async function deleteMap(id) {
   await run('pdfs', 'readwrite', (s) => { s.delete(id); });
   await run('maps', 'readwrite', (s) => { s.delete(id); });
 }
+export const saveDesign = (rec) => run('designs', 'readwrite', (s) => { s.put(rec); });
+export const listDesigns = async () => (await run('designs', 'readonly', (s) => req(s.getAll()))).sort((a, b) => b.created - a.created);
+export const deleteDesign = (id) => run('designs', 'readwrite', (s) => { s.delete(id); });

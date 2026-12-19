@@ -1,0 +1,125 @@
+"""E2E: import a design DXF on the device, map its colours, read crest/toe/design Z at the crosshair (demo api).
+Run: python3 tests/e2e_design.py   (E2E_DXF=/path/real.dxf also checks the owner's file, locally only)"""
+import asyncio, os, subprocess, sys, time
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = 8819
+URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
+GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+MINI = os.path.join(ROOT, 'tests', 'fixtures', 'mini-design.dxf')
+
+
+async def open_layers(pg):  # tap Lapisan and wait until the panel is on screen, as a user would
+    await pg.click('[data-act=layers]')
+    await pg.wait_for_selector('#sheet [data-act=dxf-pick]', state='visible')
+
+
+async def centre_at(pg, e, n, zoom=17):
+    await pg.evaluate(f"new Promise(r => {{ const p = window.__fromUtm({e}, {n}); window.__map.once('moveend', r); window.__map.jumpTo({{ center: [p.lon, p.lat], zoom: {zoom} }}); }})")
+
+
+async def run():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=GL)
+        errors = []
+        ctx = await b.new_context(viewport={'width': 800, 'height': 1000})
+        await ctx.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js'))
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+
+        # a file that is not a DXF is refused in plain words
+        await open_layers(pg)
+        await pg.set_input_files('#dxf-file', os.path.join(ROOT, 'tests', 'fixtures', 'mini-plain.pdf'))
+        await pg.wait_for_selector('#layer-msg >> text=bukan file DXF')
+
+        # the colour sheet: green crest, red toe, the rest "garis lain"; the admin sets magenta to boundary
+        await pg.set_input_files('#dxf-file', MINI)
+        await pg.wait_for_selector('#sheet >> text=arti tiap warna')
+        roles = await pg.evaluate("Object.fromEntries([...document.querySelectorAll('[data-colour]')].map(s => [s.dataset.colour, s.value]))")
+        assert roles == {'1': 'toe', '3': 'crest', '4': 'lain', '6': 'lain', '30': 'lain'}, roles
+        await pg.select_option('[data-colour="6"]', 'batas')
+        await pg.select_option('[data-colour="30"]', 'abaikan')
+        await pg.fill('#dxf-name', 'Desain Des')
+        await pg.click('[data-act=dxf-save]')
+        await pg.wait_for_selector('#layer-msg >> text=Desain Des siap dipakai (7 garis)')
+        assert await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('dsg-')).length") == 2
+        await pg.click('[data-act=close]')
+
+        # crosshair between crest 120 and toe 110
+        await centre_at(pg, 577000, 129110)
+        await pg.wait_for_function("document.querySelector('#cc-dsg').textContent.includes('Crest 10 m S')")
+        line = await pg.inner_text('#cc-dsg')
+        assert line == 'Crest 10 m S · Toe 10 m U · Z desain 115,0', line
+        assert await pg.is_visible('#cc-dsg')
+        # the lines are drawn: crest green under the crosshair's south
+        feats = await pg.evaluate("window.__map.queryRenderedFeatures({ layers: window.__map.getStyle().layers.filter(l => l.id.startsWith('dsg-') && l.type === 'line').map(l => l.id) }).map(f => f.properties.role)")
+        assert {'crest', 'toe', 'batas'} <= set(feats), set(feats)
+        # far away: no design line in the bar
+        await centre_at(pg, 572000, 129110)
+        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden")
+
+        # hidden design: no layer drawn, no readout; kept after reopening the map
+        await centre_at(pg, 577000, 129110)
+        await open_layers(pg)
+        await pg.uncheck('#sheet input[data-design]')
+        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden")
+        await pg.goto(URL + '#/titik'); await pg.goto(URL + '#/peta')
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getStyle().layers.some(l => l.id.startsWith('dsg-'))")
+        lid = await pg.evaluate("window.__map.getStyle().layers.find(l => l.id.startsWith('dsg-')).id")
+        assert await pg.evaluate(f"window.__map.getLayoutProperty('{lid}', 'visibility')") == 'none'
+        await open_layers(pg); await pg.check('#sheet input[data-design]')
+        await pg.click('[data-act=close]')
+        await centre_at(pg, 577000, 129110)
+        await pg.wait_for_function("document.querySelector('#cc-dsg').textContent.includes('Z desain 115,0')")
+
+        # next month's DXF: the colour choices from last time come back
+        await open_layers(pg)
+        await pg.set_input_files('#dxf-file', MINI)
+        await pg.wait_for_selector('#sheet >> text=arti tiap warna')
+        assert await pg.eval_on_selector('[data-colour="6"]', 'el => el.value') == 'batas'
+        assert await pg.eval_on_selector('[data-colour="30"]', 'el => el.value') == 'abaikan'
+        await pg.click('#sheet [data-act=layers]')  # Batal
+        await pg.wait_for_selector('#sheet [data-act=design-del]')
+
+        # delete
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await pg.click('#sheet [data-act=design-del]')
+        await pg.wait_for_selector('#sheet [data-act=design-del]', state='detached')
+        assert not await pg.evaluate("window.__map.getStyle().layers.some(l => l.id.startsWith('dsg-'))")
+        await pg.click('[data-act=close]')
+        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden")
+
+        real = os.environ.get('E2E_DXF')
+        if real:  # the owner's design: imports, readout appears on a crest vertex
+            await open_layers(pg)
+            t0 = time.time()
+            await pg.set_input_files('#dxf-file', real)
+            await pg.wait_for_selector('#sheet >> text=arti tiap warna', timeout=30000)
+            n_col = await pg.evaluate("document.querySelectorAll('[data-colour]').length")
+            await pg.click('[data-act=dxf-save]')
+            await pg.wait_for_selector('#layer-msg >> text=siap dipakai', timeout=30000)
+            print(f'  real DXF: {n_col} colours, imported in {time.time() - t0:.1f} s:', await pg.inner_text('#layer-msg'))
+            await pg.click('[data-act=close]')
+            at = os.environ.get('E2E_AT')  # "E N" of a crest vertex in the real file
+            if at:
+                e, n = map(float, at.split()[:2])
+                await centre_at(pg, e + 6, n + 6, 18)
+                await pg.wait_for_function("!document.querySelector('#cc-dsg').hidden")
+                print('  readout 8 m off a crest vertex:', (await pg.inner_text('#center-chip')).replace('\n', ' | '))
+            await pg.screenshot(path='/tmp/design-real.png')
+        await b.close()
+    assert not errors, errors
+    print('E2E DESIGN PASS')
+
+
+if __name__ == '__main__':
+    srv = None
+    if 'E2E_URL' not in os.environ:
+        srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+    try:
+        asyncio.run(run())
+    finally:
+        if srv: srv.terminate()

@@ -4,8 +4,11 @@ import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS } from '
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
-import { getTile, listMaps, deleteMap, tileKeys, saveMap, deleteTilesFrom } from '../tilestore.js';
+import { getTile, listMaps, deleteMap, tileKeys, saveMap, deleteTilesFrom, listDesigns, saveDesign, deleteDesign } from '../tilestore.js';
+import { addDesignLayer, showDesign, removeDesignLayer, designReadout } from '../designmap.js';
 import { readTile, renderTile, nativePdf, DETAIL_Z } from '../pdfrender.js';
+import { parseDxf, swatch } from '../dxf.js';
+import { ROLES, defaultRoles, buildDesign } from '../design.js';
 
 const READONLY = ['tamu', 'kantor'];
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
@@ -20,7 +23,8 @@ let live = null; // { map, stopGps } of the map on screen
 
 // layer switches, per device: { maps: { id: { on, opacity } }, team, grid }
 const LAYERS = 'gp_layers'; // + order: map ids, top first
-const layerState = () => { try { return { maps: {}, team: true, grid: true, order: [], ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, team: true, grid: true, order: [] }; } };
+const layerState = () => { try { return { maps: {}, designs: {}, team: true, grid: true, order: [], ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, designs: {}, team: true, grid: true, order: [] }; } };
+const designOn = (st, id) => st.designs?.[id]?.on !== false;
 // maps top first: the saved order, then any newer map on top
 const ordered = (maps, st) => [...maps.filter((m) => !st.order.includes(m.id)), ...st.order.map((id) => maps.find((m) => m.id === id)).filter(Boolean)];
 function applyOrder(map, maps, st) { // MapLibre draws later layers on top: move each just under the grid, bottom map first
@@ -86,6 +90,14 @@ function accuracyRing(e, n, r) {
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} };
 }
 
+// second line of the coordinate bar: nearest crest/toe and design Z at the crosshair (after each move)
+function showDesignInfo() {
+  const c = $('cc-dsg'); if (!c || !live) return;
+  const st = layerState(), on = (live.designs || []).filter((d) => designOn(st, d.id));
+  const { e, n } = mapCentreEN(), text = on.length ? designReadout(on, e, n) : '';
+  c.textContent = text; c.hidden = !text;
+}
+
 export function unmountMap() {
   if (!live) return;
   if (live.onRender) window.removeEventListener('mosz-render', live.onRender);
@@ -144,10 +156,10 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   drawGrid();
   let frame = 0;
   map.on('move', () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (live?.map === map) { drawGrid(); showCentre(); } }); }); // the frame can land after the map was closed
-  map.on('moveend', () => { drawGrid(); showCentre(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
+  map.on('moveend', () => { drawGrid(); showCentre(); showDesignInfo(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
   map.on('dragstart', () => { live && (live.following = false); $('btn-follow')?.classList.remove('on'); });
 
-  const showCentre = () => { const c = $('center-chip'); if (!c) return; const { e, n } = mapCentreEN(); c.textContent = `E ${fmt(e)}  N ${fmt(n)}`; };
+  const showCentre = () => { const c = $('cc-en'); if (!c) return; const { e, n } = mapCentreEN(); c.textContent = `E ${fmt(e)}  N ${fmt(n)}`; };
   showCentre();
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
@@ -182,6 +194,10 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   for (const m of maps) addPdfLayer(map, m, st);
   applyOrder(map, maps, st);
   applyToggles(map, st);
+  live.designs = await listDesigns();
+  if (live?.map !== map) return map;
+  for (const d of live.designs) addDesignLayer(map, d, designOn(st, d.id));
+  showDesignInfo();
   await loadFeatures(ctx);
   return map;
 }
@@ -250,7 +266,7 @@ export async function petaView(ctx) {
       <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
       <button class="fab" data-act="list" aria-label="${ro ? 'Semua titik' : 'Titik saya'}">${ICON.list}</button>
     </div>
-    <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"></div>
+    <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"><span id="cc-en"></span><small id="cc-dsg" hidden></small></div>
     <div id="render-chip" class="renderchip" hidden role="status">Menggambar peta...</div>
     ${ro ? '' : `<button class="fab pin" data-act="pin" aria-label="Titik di tanda +">${ICON.pin}</button>
     <button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>`}
@@ -336,6 +352,34 @@ export const petaActions = {
   async 'list-flush'(ctx) { await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx); },
   'pdf-pick'(ctx) { if (nativePdf()) runImport(ctx, null); else $('pdf-file').click(); },
   'import-cancel'() { importing?.abort(); },
+  'dxf-pick'() { $('dxf-file').click(); },
+  async 'dxf-save'(ctx) {
+    if (!dxfPending) return;
+    const roles = {}; $('sheet').querySelectorAll('[data-colour]').forEach((el) => { roles[el.dataset.colour] = el.value; });
+    const design = buildDesign(dxfPending.parsed, roles, $('dxf-name').value.trim() || dxfPending.name);
+    if (!design.lines.length) { $('dxf-msg').textContent = 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
+    localStorage.setItem(DXF_ROLES, JSON.stringify({ ...saved, ...roles }));
+    const rec = { id: crypto.randomUUID(), name: design.name, created: Date.now(), roles, design };
+    await saveDesign(rec); dxfPending = null;
+    if (live?.map) {
+      live.designs = await listDesigns(); addDesignLayer(live.map, rec, true);
+      live.following = false; $('btn-follow')?.classList.remove('on');
+      const [e0, n0, e1, n1] = design.bbox; live.map.fitBounds([ll(e0, n0), ll(e1, n1)], { padding: 30, duration: 0 });
+    }
+    await layersSheet(ctx, `${design.name} siap dipakai (${design.lines.length} garis).`);
+  },
+  async 'design-zoom'(ctx, el) {
+    const d = (await listDesigns()).find((x) => x.id === el.dataset.design); if (!d || !live) return;
+    const [e0, n0, e1, n1] = d.design.bbox; live.map.fitBounds([ll(e0, n0), ll(e1, n1)], { padding: 30, duration: 500 }); sheet('');
+  },
+  async 'design-del'(ctx, el) {
+    const d = (await listDesigns()).find((x) => x.id === el.dataset.design); if (!d || !confirm(`Hapus desain "${d.name}" dari HP ini?`)) return;
+    removeDesignLayer(live?.map, d.id); await deleteDesign(d.id);
+    const st = layerState(); delete st.designs?.[d.id]; saveLayers(st);
+    if (live) live.designs = await listDesigns(); showDesignInfo();
+    await layersSheet(ctx);
+  },
   async 'map-zoom'(ctx, el) { const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (m) live?.map.fitBounds(m.bounds, { padding: 30, duration: 500 }); sheet(''); },
   async 'map-rename'(ctx, el) {
     const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (!m) return;
@@ -410,7 +454,7 @@ async function runImport(ctx, file) {
 
 async function layersSheet(ctx, msg = '') {
   const st = layerState(), maps = ordered(await listMaps(), st);
-  const sizes = await Promise.all(maps.map(sizeOf));
+  const sizes = await Promise.all(maps.map(sizeOf)), designs = await listDesigns();
   sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
     <ul class="layers">
       ${maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
@@ -418,11 +462,15 @@ async function layersSheet(ctx, msg = '') {
         <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
           <button class="btn small icon" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan">▲</button><button class="btn small icon" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''} aria-label="Turunkan">▼</button></div>
         <div class="lctl"><button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small" data-act="map-rename" data-map="${m.id}">Ganti nama</button><button class="btn small" data-act="map-clear" data-map="${m.id}">Hapus detail</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
+      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>Desain, ${d.design.lines.length} garis</small></label>
+        <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button><button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button></div></li>`).join('')}
       <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
       <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
     </ul>
     <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden>
     <button class="btn primary" data-act="pdf-pick" style="width:100%;margin-top:12px">Impor PDF peta (GeoPDF)</button>
+    <input type="file" id="dxf-file" hidden>
+    <button class="btn" data-act="dxf-pick" style="width:100%;margin-top:8px">Impor desain (DXF)</button>
     <div id="import-progress" class="progress" hidden><span></span></div>
     <button class="btn" id="import-cancel" data-act="import-cancel" hidden style="width:100%;margin-top:8px">Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
@@ -441,7 +489,33 @@ async function layersSheet(ctx, msg = '') {
     const st2 = layerState(); st2[el.dataset.toggle] = el.checked; saveLayers(st2); if (map) applyToggles(map, st2);
   }));
   $('pdf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) runImport(ctx, file); });
+  $('dxf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) dxfSheet(ctx, file); });
+  s.querySelectorAll('[data-design][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
+    const st2 = layerState(); st2.designs = { ...st2.designs, [el.dataset.design]: { on: el.checked } }; saveLayers(st2);
+    if (map) showDesign(map, el.dataset.design, el.checked); showDesignInfo();
+  }));
 }
+
+// After a DXF is picked: which colour is crest, toe, ...; the last choice is offered again next month
+const DXF_ROLES = 'gp_dxf_roles';
+let dxfPending = null;
+async function dxfSheet(ctx, file) {
+  let parsed;
+  try { parsed = parseDxf(await file.text()); } catch (e) { return layersSheet(ctx, e.message || 'File DXF tidak terbaca.'); }
+  if (!parsed.lines.length) return layersSheet(ctx, 'Tidak ada garis di file DXF ini.');
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
+  const roles = defaultRoles(parsed.colors, saved);
+  dxfPending = { parsed, name: file.name.replace(/\.dxf$/i, '') };
+  const colours = Object.keys(parsed.colors).sort((a, b) => parsed.colors[b] - parsed.colors[a]);
+  sheet(`<div class="sheet-head"><b>Desain: arti tiap warna</b><button class="btn small" data-act="layers">Batal</button></div>
+    <label class="field" style="margin-top:10px">Nama desain<input id="dxf-name" value="${esc(dxfPending.name)}"></label>
+    <ul class="layers">${colours.map((c) => `<li class="lrow"><span class="dot big" style="background:${swatch(isNaN(c) ? c : Number(c))}"></span><span>Warna ${esc(c)}<br><small>${parsed.colors[c]} garis/titik</small></span>
+      <select data-colour="${esc(c)}" aria-label="Arti warna ${esc(c)}" style="margin-left:auto">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${roles[c] === k ? 'selected' : ''}>${r.label}</option>`).join('')}</select></li>`).join('')}</ul>
+    <p class="msg" id="dxf-msg" role="status"></p>
+    <button class="btn primary" data-act="dxf-save" style="width:100%;margin-top:12px">Simpan desain</button>
+    <p class="hint">Desain disimpan di HP ini saja. Pilihan warna diingat untuk desain bulan berikutnya.</p>`);
+}
+
 
 // "Titik saya" as a panel over the map: rows already loaded for the map, so it opens at once
 async function listSheet(ctx) {

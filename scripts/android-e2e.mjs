@@ -60,6 +60,17 @@ async function pickInAndroid(fileName) {
   }
   throw new Error(`could not pick ${fileName} in the Android file picker`);
 }
+// tap a button by its text on the real screen (the WebView's accessibility tree), as a finger would
+async function tapText(text) {
+  for (let step = 0; step < 6; step++) {
+    sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
+    const m = sh('adb shell cat /sdcard/ui.xml').match(new RegExp(`<node[^>]*(?:text|content-desc)="${text.replace(/[()]/g, '\\$&')}"[^>]*>`));
+    const b = m?.[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    if (b) { sh(`adb shell input tap ${(+b[1] + +b[3]) >> 1} ${(+b[2] + +b[4]) >> 1}`); return true; }
+    await sleep(1000);
+  }
+  return false;
+}
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
@@ -116,6 +127,26 @@ console.log('tile pixel at the red square:', JSON.stringify(px));
 check(px?.native === true && px.rgba[0] > 180 && px.rgba[1] < 90 && px.rgba[2] < 90, 'Android PDF engine drew the map in the right place');
 await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
 sh('adb exec-out screencap -p > emu-map.png');
+
+// 4b. import a design DXF through the same picker, map its colours, read crest/toe/design Z at the crosshair
+await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=dxf-pick]')");
+await js("document.querySelector('[data-act=dxf-pick]').scrollIntoView({ block: 'center' })"); await sleep(600);
+check(await tapText('Impor desain (DXF)'), 'tapped Impor desain (DXF) on the screen');
+await pickInAndroid('mini-design.dxf');
+await until("!!document.querySelector('[data-colour]') || /DXF/.test(document.querySelector('#layer-msg')?.textContent || '')", 20000);
+const roles = await js("JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-colour]')].map(s => [s.dataset.colour, s.value])))");
+check(roles === JSON.stringify({ 1: 'toe', 3: 'crest', 4: 'lain', 6: 'lain', 30: 'lain' }), `colour sheet offers green crest, red toe (${roles})`);
+sh('adb exec-out screencap -p > emu-dxf-colours.png');
+await js("document.querySelector('[data-act=dxf-save]').scrollIntoView({ block: 'center' })"); await sleep(600);
+check(await tapText('Simpan desain'), 'tapped Simpan desain');
+await until("/siap dipakai|garis/.test(document.querySelector('#layer-msg')?.textContent || '')", 20000);
+check((await js("document.querySelector('#layer-msg').textContent")).includes('(8 garis)'), `design saved (${await js("document.querySelector('#layer-msg').textContent")})`);
+await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
+await js(`new Promise(async (r) => { const { fromUtm50 } = await import('./js/utm.js'); const p = fromUtm50(577000, 129110); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })`);
+await sleep(1000);
+const readout = await js("document.querySelector('#cc-dsg').hidden ? '(hidden)' : document.querySelector('#cc-dsg').textContent");
+check(readout === 'Crest 10 m S · Toe 10 m U · Z desain 115,0', `crosshair readout: ${readout}`);
+sh('adb exec-out screencap -p > emu-design.png');
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);

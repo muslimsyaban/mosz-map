@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci
       - run: npx cap sync android
       - name: Build debug APK (WebView debugging on)
@@ -36,6 +36,7 @@ jobs:
             adb shell pm grant id.mosz.map android.permission.ACCESS_FINE_LOCATION
             adb shell pm grant id.mosz.map android.permission.ACCESS_COARSE_LOCATION
             adb push tests/fixtures/mini-geo.pdf /sdcard/Download/mini-geo.pdf
+            adb push tests/fixtures/mini-design.dxf /sdcard/Download/mini-design.dxf
             adb shell content call --method scan_volume --uri content://media --arg external_primary || true
             adb shell am start -n id.mosz.map/.MainActivity
             sleep 10
