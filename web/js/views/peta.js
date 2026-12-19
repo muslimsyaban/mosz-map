@@ -426,7 +426,8 @@ async function layersSheet(ctx, msg = '') {
     <div id="import-progress" class="progress" hidden><span></span></div>
     <button class="btn" id="import-cancel" data-act="import-cancel" hidden style="width:100%;margin-top:8px">Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
-    <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server. Peta paling atas di daftar tampil paling atas.</p>`);
+    <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server. Peta paling atas di daftar tampil paling atas.</p>
+    <p class="hint">mosz map versi ${esc(VERSION)}</p>`);
   const s = $('sheet'), map = live?.map;
   s.querySelectorAll('[data-map][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
     const st2 = layerState(); st2.maps[el.dataset.map] = { opacity: 1, ...st2.maps[el.dataset.map], on: el.checked }; saveLayers(st2);

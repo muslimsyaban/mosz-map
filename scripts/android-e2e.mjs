@@ -67,3 +67,4 @@ check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
 console.log('ANDROID BACK OK');
+process.exit(0);

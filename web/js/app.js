@@ -85,7 +85,9 @@ $('view').addEventListener('change', (e) => {
   if (el && current?.changes[el.dataset.change]) current.changes[el.dataset.change](ctx, el);
 });
 window.addEventListener('hashchange', render);
-// Android Back (MainActivity asks this first): true = handled here, false = leave the app
+// Android Back: MainActivity always holds the key and fires 'backbutton'; the page decides, and asks Android to leave
+document.addEventListener('backbutton', () => { if (!window.__onBack()) window.Capacitor?.Plugins?.Gps?.leave?.(); });
+// true = handled here, false = nothing left to go back to
 window.__onBack = () => {
   const sheet = document.getElementById('sheet');
   if (sheet && !sheet.hidden) { closeSheet(sheet); return true; }

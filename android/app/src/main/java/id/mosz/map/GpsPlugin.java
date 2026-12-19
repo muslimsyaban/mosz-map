@@ -99,6 +99,13 @@ public class GpsPlugin extends Plugin {
         live = null;
     }
 
+    // Back on the map: leave like Android's own Back on a first screen (the app stays in memory)
+    @PluginMethod
+    public void leave(PluginCall call) {
+        getActivity().moveTaskToBack(true);
+        call.resolve();
+    }
+
     @PluginMethod
     public void unwatch(PluginCall call) {
         liveWanted = false;

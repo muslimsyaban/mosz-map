@@ -99,6 +99,14 @@ async def run():
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/peta'")
         assert await pg.evaluate('window.__onBack()') is False
+        # Android sends a 'backbutton' event and never waits for an answer; the page leaves the app itself from the map
+        await pg.evaluate("window.Capacitor = { Plugins: { Gps: { leave: () => { window.__left = (window.__left || 0) + 1; return Promise.resolve(); } } } }")
+        await pg.goto(URL + '#/titik'); await pg.wait_for_selector('h1:has-text("Titik saya")')
+        await pg.evaluate("document.dispatchEvent(new Event('backbutton'))")
+        await pg.wait_for_function("location.hash === '#/peta'")
+        assert not await pg.evaluate('window.__left')
+        await pg.evaluate("document.dispatchEvent(new Event('backbutton'))")
+        await pg.wait_for_function("window.__left === 1")
         await pg.goto(URL + '#/titik'); await pg.reload(); await pg.wait_for_selector('h1:has-text("Titik saya")')  # opened straight on a page, no history
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/peta'")
