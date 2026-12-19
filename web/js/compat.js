@@ -2,3 +2,4 @@
 if (globalThis.crypto && !crypto.randomUUID) { // Chrome 92+
   crypto.randomUUID = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 }
+if (!Object.hasOwn) Object.hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k); // Chrome 93+; MapLibre's tile fetch needs it

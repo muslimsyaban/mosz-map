@@ -3,6 +3,7 @@
 (() => {
   const drop = (o, k) => { try { delete o[k]; } catch {} };
   drop(Promise, 'withResolvers');                                  // Chrome 119
+  drop(Object, 'hasOwn');                                          // 93 (the emulator's WebView is 91); compat.js puts it back
   drop(Object, 'groupBy'); drop(Map, 'groupBy');                   // 117
   drop(Array, 'fromAsync');                                        // 121
   for (const k of ['toSorted', 'toReversed', 'toSpliced', 'with']) drop(Array.prototype, k); // 110
