@@ -32,7 +32,11 @@ async function connect() {
   });
 }
 const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (waiting.delete(id)) r({}); }, 10000); });
-const js = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; };
+const js = async (expr) => {
+  const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) console.log('  [js threw]', (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text || '').split('\n')[0], '<-', expr.slice(0, 80));
+  return r.result?.result?.value;
+};
 const pageErrors = [];
 async function until(expr, ms = 20000) {
   const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); }
@@ -165,6 +169,7 @@ sh('adb exec-out screencap -p > emu-design.png');
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
+console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));
 // 5. Back on the map leaves the app
 await back();
 check(!inApp(), 'Back on the map leaves the app');
