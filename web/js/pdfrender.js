@@ -1,6 +1,6 @@
 // Draw part of a GeoPDF into map tiles. Used at import (overview) and while viewing (close zooms, like Avenza).
-import { makeGeoref, blockTransform, pageToCanvas } from './pdfgeo.js';
-import { getPdf, putTiles, saveMap } from './tilestore.js';
+import { makeGeoref, blockTransform, pageToCanvas, nativeBlockRequest } from './pdfgeo.js';
+import { getPdf, getTile, putTiles, saveMap } from './tilestore.js';
 
 const toBlob = (c) => new Promise((ok) => c.toBlob((b) => (b?.type === 'image/webp' ? ok(b) : c.toBlob(ok, 'image/png')), 'image/webp', 0.82));
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -48,7 +48,7 @@ const busyEvent = () => window.dispatchEvent(new CustomEvent('mosz-render', { de
 async function openMap(map) {
   if (opened?.id === map.id) return opened;
   opened?.doc.destroy(); opened = null;
-  const blob = await getPdf(map.id);
+  const blob = map.native ? await (await fetch(fileUrl(map.path))).blob() : await getPdf(map.id);
   if (!blob) return null;
   const pdfjs = await loadPdfjs();
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
@@ -65,13 +65,7 @@ export function renderTile(map, z, x, y, signal) {
     job.promise = chain.then(async () => {
       if (job.waiting <= 0) return new Map(); // the user already panned away
       busy++; busyEvent();
-      try {
-        const o = await openMap(map);
-        if (!o) return new Map();
-        const entries = await renderBlock(o.page, o.g, map.bbox, { z, x: bx, y: by, nx: BLOCK, ny: BLOCK }, map.id);
-        await putTiles(entries);
-        return new Map(entries);
-      } finally { busy--; busyEvent(); }
+      try { await drawBlock(map, { z, x: bx, y: by, nx: BLOCK, ny: BLOCK }); } finally { busy--; busyEvent(); }
     });
     chain = job.promise.catch(() => null);
     job.promise.finally(() => jobs.delete(key)).catch(() => {});
@@ -79,7 +73,31 @@ export function renderTile(map, z, x, y, signal) {
   }
   job.waiting++;
   signal?.addEventListener('abort', () => { job.waiting--; }, { once: true });
-  return job.promise.then((m) => m.get(`${map.id}/${z}/${x}/${y}`) || null);
+  return job.promise;
+}
+
+// ---- where tiles live: files written by the Android renderer, or IndexedDB (web, pdf.js) ----
+export const nativePdf = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.PdfTiles : null);
+export const fileUrl = (path) => window.Capacitor.convertFileSrc(path);
+const tilePath = (map, z, x, y) => `${map.path.replace(/maps\/[^/]+$/, 'tiles')}/${map.id}/${z}/${x}/${y}.webp`;
+
+export async function readTile(map, z, x, y) {
+  if (map.native) {
+    try { const r = await fetch(fileUrl(tilePath(map, z, x, y))); if (r.ok) return await r.blob(); } catch { /* not drawn yet */ }
+  }
+  return getTile(`${map.id}/${z}/${x}/${y}`); // web maps, or a native map that fell back to pdf.js
+}
+
+// Draw one block of tiles: Android's PDF engine when available, pdf.js otherwise (or if Android cannot read this PDF)
+export async function drawBlock(map, b) {
+  const plugin = map.native && !map.engineFailed ? nativePdf() : null;
+  if (plugin) {
+    const req = nativeBlockRequest(b, makeGeoref(map), map.pageH, map.bbox, map.id);
+    if (!req.tiles.length) return;
+    try { await plugin.render({ path: map.path, ...req }); return; } catch (e) { map.engineFailed = true; console.warn('Android PDF engine failed, using pdf.js', e); }
+  }
+  const o = await openMap(map);
+  if (o) await putTiles(await renderBlock(o.page, o.g, map.bbox, b, map.id));
 }
 
 // ---- field zoom in the background ----

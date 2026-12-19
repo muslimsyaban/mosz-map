@@ -73,7 +73,8 @@ async def run():
         await pg.click('[data-act=close]')  # the point's info sheet from above
         await pg.click('[data-act=plus]'); await pg.wait_for_selector('#sheet:not([hidden])')
         assert await pg.evaluate('window.__onBack()') is True
-        assert await pg.is_hidden('#sheet') and await pg.evaluate('location.hash') == '#/peta'
+        await pg.wait_for_selector('#sheet', state='hidden')  # slides down first
+        assert await pg.evaluate('location.hash') == '#/peta'
         await pg.click('a[href="#/titik"]'); await pg.wait_for_selector('h1:has-text("Titik saya")')
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/peta'")

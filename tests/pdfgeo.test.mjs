@@ -63,3 +63,21 @@ test('render transform puts a page point on its web-mercator pixel', () => {
     near(got[0], mx - block.x * 256, 0.5, `x of ${px},${py}`); near(got[1], my - block.y * 256, 0.5, `y of ${px},${py}`);
   }
 });
+
+test('native render request: same placement as pdf.js, frame clip, only tiles inside the frame', async () => {
+  const { nativeBlockRequest } = await import('../web/js/pdfgeo.js');
+  const meta = parseGeoPdf(mini), g = makeGeoref(meta);
+  const block = tileBlocks(pdfBounds(g), 17, 17)[0];
+  const r = nativeBlockRequest(block, g, 300, meta.bbox, 'mX');
+  assert.equal(r.w, 256 * block.nx); assert.equal(r.h, 256 * block.ny);
+  assert.deepEqual(r.matrix, blockTransform(block, g, [1, 0, 0, -1, 0, 300])); // Android draws page points top-down, like pdf.js at scale 1
+  assert.equal(r.clip.length, 8);
+  const xs = r.clip.filter((_, i) => i % 2 === 0), ys = r.clip.filter((_, i) => i % 2 === 1);
+  for (const t of r.tiles) {
+    assert.match(t.file, new RegExp(`^mX/17/${block.x + t.tx}/${block.y + t.ty}\\.webp$`));
+    assert.ok(t.tx * 256 <= Math.max(...xs) && (t.tx + 1) * 256 >= Math.min(...xs) && t.ty * 256 <= Math.max(...ys) && (t.ty + 1) * 256 >= Math.min(...ys));
+  }
+  assert.ok(r.tiles.length > 0);
+  const far = nativeBlockRequest({ ...block, x: block.x + 40 }, g, 300, meta.bbox, "mX"); // a block away from the map
+  assert.equal(far.tiles.length, 0);
+});

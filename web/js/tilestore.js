@@ -23,6 +23,11 @@ export const putPdf = (id, blob) => run('pdfs', 'readwrite', (s) => { s.put(blob
 export const getPdf = (id) => run('pdfs', 'readonly', (s) => req(s.get(id)));
 export const saveMap = (meta) => run('maps', 'readwrite', (s) => { s.put(meta); });
 export const listMaps = async () => (await run('maps', 'readonly', (s) => req(s.getAll()))).sort((a, b) => b.created - a.created);
+// remove a map's tiles at zoom fromZ and closer (detail drawn while viewing); the overview stays
+export const deleteTilesFrom = (id, fromZ) => run('tiles', 'readwrite', async (s) => {
+  const keys = await req(s.getAllKeys(IDBKeyRange.bound(`${id}/`, `${id}/\uffff`)));
+  for (const k of keys) if (Number(k.split('/')[1]) >= fromZ) s.delete(k);
+});
 export async function deleteMap(id) {
   await run('tiles', 'readwrite', (s) => { s.delete(IDBKeyRange.bound(`${id}/`, `${id}/\uffff`)); });
   await run('pdfs', 'readwrite', (s) => { s.delete(id); });

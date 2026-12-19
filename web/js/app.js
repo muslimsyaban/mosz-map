@@ -7,7 +7,7 @@ import { $, toast, banner } from './ui.js';
 import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions, titikView, titikActions } from './views/catat.js';
 import { dataView, dataActions, dataChanges } from './views/data.js';
-import { petaView, petaMounted, petaActions, unmountMap } from './views/peta.js';
+import { petaView, petaMounted, petaActions, unmountMap, closeSheet } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions } from './views/track.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions } from './views/admin.js';
@@ -88,7 +88,7 @@ window.addEventListener('hashchange', render);
 // Android Back (MainActivity asks this first): true = handled here, false = leave the app
 window.__onBack = () => {
   const sheet = document.getElementById('sheet');
-  if (sheet && !sheet.hidden) { sheet.hidden = true; return true; }
+  if (sheet && !sheet.hidden) { closeSheet(sheet); return true; }
   const h = location.hash;
   if (!me || h === home() || h === '#/' || h === '') return false;
   stepBack(home());

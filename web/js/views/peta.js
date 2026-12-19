@@ -4,7 +4,8 @@ import { featuresGeojson, utmGrid, featuresBounds, navInfo } from '../maplayers.
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
-import { getTile, listMaps, deleteMap, tileKeys } from '../tilestore.js';
+import { getTile, listMaps, deleteMap, tileKeys, saveMap, deleteTilesFrom } from '../tilestore.js';
+import { readTile, renderTile, nativePdf, DETAIL_Z } from '../pdfrender.js';
 
 const READONLY = ['tamu', 'kantor'];
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
@@ -18,8 +19,13 @@ const ICON = {
 let live = null; // { map, stopGps } of the map on screen
 
 // layer switches, per device: { maps: { id: { on, opacity } }, team, grid }
-const LAYERS = 'gp_layers';
-const layerState = () => { try { return { maps: {}, team: true, grid: true, ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, team: true, grid: true }; } };
+const LAYERS = 'gp_layers'; // + order: map ids, top first
+const layerState = () => { try { return { maps: {}, team: true, grid: true, order: [], ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, team: true, grid: true, order: [] }; } };
+// maps top first: the saved order, then any newer map on top
+const ordered = (maps, st) => [...maps.filter((m) => !st.order.includes(m.id)), ...st.order.map((id) => maps.find((m) => m.id === id)).filter(Boolean)];
+function applyOrder(map, maps, st) { // MapLibre draws later layers on top: move each just under the grid, bottom map first
+  for (const m of ordered(maps, st).reverse()) if (map.getLayer(`pdf-${m.id}`)) map.moveLayer(`pdf-${m.id}`, 'grid');
+}
 const saveLayers = (st) => localStorage.setItem(LAYERS, JSON.stringify(st));
 const EMPTY_TILE = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer;
 let renderBusy = 0, detailFrac = null;
@@ -35,11 +41,11 @@ function tileProtocol() {
   protocolReady = true;
   window.maplibregl.addProtocol('mosz', async (params, abort) => {
     const key = params.url.slice('mosz://'.length);
-    let blob = await getTile(key);
-    const [id, z, x, y] = key.split('/'), m = mapsById.get(id);
-    if (!blob && m?.preMax && Number(z) > m.preMax) { // closer than the imported overview: draw it now, like Avenza
-      const { renderTile } = await import('../pdfrender.js');
-      blob = await renderTile(m, Number(z), Number(x), Number(y), abort?.signal);
+    const [id, zs, xs, ys] = key.split('/'), [z, x, y] = [zs, xs, ys].map(Number), m = mapsById.get(id);
+    let blob = m ? await readTile(m, z, x, y) : await getTile(key);
+    if (!blob && m?.preMax && z > m.preMax) { // not drawn yet: draw it now, like Avenza
+      await renderTile(m, z, x, y, abort?.signal);
+      blob = await readTile(m, z, x, y);
     }
     return { data: blob ? await blob.arrayBuffer() : EMPTY_TILE };
   });
@@ -49,7 +55,7 @@ function addPdfLayer(map, m, st) {
   const s = st.maps[m.id] || { on: true, opacity: 1 };
   if (map.getLayer(`pdf-${m.id}`)) return;
   map.addSource(`pdf-${m.id}`, { type: 'raster', tiles: [`mosz://${m.id}/{z}/{x}/{y}`], tileSize: 256, bounds: m.bounds, minzoom: m.minzoom, maxzoom: m.maxzoom });
-  map.addLayer({ id: `pdf-${m.id}`, type: 'raster', source: `pdf-${m.id}`, layout: { visibility: s.on ? 'visible' : 'none' }, paint: { 'raster-opacity': s.opacity, 'raster-fade-duration': 150 } }, 'grid');
+  map.addLayer({ id: `pdf-${m.id}`, type: 'raster', source: `pdf-${m.id}`, layout: { visibility: s.on ? 'visible' : 'none' }, paint: { 'raster-opacity': s.opacity, 'raster-fade-duration': 100 } }, 'grid');
 }
 function applyToggles(map, st) {
   map.setLayoutProperty('grid', 'visibility', st.grid ? 'visible' : 'none');
@@ -156,7 +162,8 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   window.addEventListener('mosz-detail', live.onDetail);
   showWork();
   if (maps.some((m) => m.preMax && m.detail !== 'done')) import('../pdfrender.js').then(({ prepareDetail }) => maps.forEach((m) => prepareDetail(m))); // resume
-  for (const m of maps.reverse()) addPdfLayer(map, m, st); // oldest first, so the newest map lies on top
+  for (const m of maps) addPdfLayer(map, m, st);
+  applyOrder(map, maps, st);
   applyToggles(map, st);
   await loadFeatures(ctx);
   return map;
@@ -200,7 +207,16 @@ export const mapCentreEN = () => { const c = live.map.getCenter(); return toUtm5
 const pointHere = () => (live?.following && freshFix()) || mapCentreEN();
 export const liveMap = () => live?.map;
 
-function sheet(html) { const s = $('sheet'); s.innerHTML = html; s.hidden = !html; }
+let closing = null;
+function sheet(html) {
+  const s = $('sheet'); if (!s) return;
+  if (html) { clearTimeout(closing); s.classList.remove('closing'); s.innerHTML = html; s.hidden = false; } else closeSheet(s);
+}
+export function closeSheet(s = $('sheet')) { // slide down, then hide (a sheet opened meanwhile cancels this)
+  if (!s || s.hidden || s.classList.contains('closing')) return;
+  s.classList.add('closing');
+  closing = setTimeout(() => { s.hidden = true; s.classList.remove('closing'); }, 180);
+}
 
 export async function petaView(ctx) {
   const ro = READONLY.includes(ctx.me.role);
@@ -287,13 +303,30 @@ export const petaActions = {
   },
   'nav-stop'() { if (live) live.target = null; updateNav(); },
   async layers(ctx) { await layersSheet(ctx); },
-  'pdf-pick'() { $('pdf-file').click(); },
+  'pdf-pick'(ctx) { if (nativePdf()) runImport(ctx, null); else $('pdf-file').click(); },
+  'import-cancel'() { importing?.abort(); },
   async 'map-zoom'(ctx, el) { const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (m) live?.map.fitBounds(m.bounds, { padding: 30, duration: 500 }); sheet(''); },
+  async 'map-rename'(ctx, el) {
+    const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (!m) return;
+    const name = prompt('Nama peta', m.name)?.trim(); if (!name) return;
+    m.name = name; await saveMap(m); mapsById.get(m.id) && (mapsById.get(m.id).name = name);
+    await layersSheet(ctx);
+  },
+  async 'map-up'(ctx, el) { await moveMap(ctx, el.dataset.map, -1); },
+  async 'map-down'(ctx, el) { await moveMap(ctx, el.dataset.map, 1); },
+  async 'map-clear'(ctx, el) {
+    const m = (await listMaps()).find((x) => x.id === el.dataset.map);
+    if (!m || !confirm(`Hapus detail zoom dekat "${m.name}"? Peta tetap ada; detail digambar ulang saat dilihat lagi.`)) return;
+    if (m.native) await nativePdf()?.remove({ id: m.id, fromZ: DETAIL_Z + 1 });
+    await deleteTilesFrom(m.id, DETAIL_Z + 1);
+    await layersSheet(ctx, `Detail zoom dekat dihapus dari ${m.name}.`);
+  },
   async 'map-del'(ctx, el) {
     const m = (await listMaps()).find((x) => x.id === el.dataset.map); if (!m || !confirm(`Hapus peta "${m.name}" dari HP ini?`)) return;
     const map = live?.map; if (map?.getLayer(`pdf-${m.id}`)) { map.removeLayer(`pdf-${m.id}`); map.removeSource(`pdf-${m.id}`); }
+    if (m.native) await nativePdf()?.remove({ id: m.id });
     await deleteMap(m.id);
-    const st = layerState(); delete st.maps[m.id]; saveLayers(st);
+    const st = layerState(); delete st.maps[m.id]; st.order = st.order.filter((id) => id !== m.id); saveLayers(st);
     await layersSheet(ctx);
   },
   'add-titik'(ctx) {
@@ -307,22 +340,62 @@ export const petaActions = {
 
 const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',')} MB`;
 
+async function moveMap(ctx, id, step) {
+  const maps = await listMaps(), st = layerState(), ids = ordered(maps, st).map((m) => m.id);
+  const i = ids.indexOf(id), j = i + step;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  st.order = ids; saveLayers(st);
+  if (live?.map) applyOrder(live.map, maps, st);
+  await layersSheet(ctx);
+}
+
+async function sizeOf(m) {
+  if (!m.native) return m.size;
+  try { const u = await nativePdf().usage({ id: m.id }); return u.pdf + u.tiles; } catch { return m.size; }
+}
+
+let importing = null; // AbortController of the import running now
+
+async function runImport(ctx, file) {
+  const bar = $('import-progress'), out = $('layer-msg'), s = $('sheet');
+  importing = new AbortController();
+  s.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  const cancel = $('import-cancel'); cancel.hidden = false; cancel.disabled = false;
+  bar.hidden = false; out.textContent = 'Memproses peta... layar jangan ditutup';
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not offered by this WebView: the user keeps the screen on */ }
+  try {
+    const mod = await import('../pdfimport.js');
+    const opts = { signal: importing.signal, onProgress: (f) => { bar.firstElementChild.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses peta: ${Math.round(f * 100)}%`; } };
+    const m = file ? await mod.importPdf(file, opts) : await mod.importPdfNative(opts);
+    if (live?.map) { addPdfLayer(live.map, m, layerState()); applyOrder(live.map, await listMaps(), layerState()); live.following = false; $('btn-follow')?.classList.remove('on'); live.map.fitBounds(m.bounds, { padding: 30, duration: 0 }); }
+    import('../pdfrender.js').then(({ prepareDetail }) => prepareDetail(m)); // field zoom keeps coming in the background
+    await layersSheet(ctx, `${m.name} siap dipakai (${mb(await sizeOf(m))}).`);
+  } catch (e) {
+    await layersSheet(ctx, e.name === 'AbortError' || e.code === 'CANCEL' ? 'Impor dibatalkan.' : (e.message || 'Gagal memproses PDF'));
+  } finally { importing = null; lock?.release().catch(() => {}); }
+}
+
 async function layersSheet(ctx, msg = '') {
-  const maps = await listMaps(), st = layerState();
+  const st = layerState(), maps = ordered(await listMaps(), st);
+  const sizes = await Promise.all(maps.map(sizeOf));
   sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
     <ul class="layers">
-      ${maps.map((m) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
-        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${mb(m.size)}</small></label>
+      ${maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
+        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${mb(sizes[i])}</small></label>
         <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
-          <button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
+          <button class="btn small icon" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan">▲</button><button class="btn small icon" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''} aria-label="Turunkan">▼</button></div>
+        <div class="lctl"><button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small" data-act="map-rename" data-map="${m.id}">Ganti nama</button><button class="btn small" data-act="map-clear" data-map="${m.id}">Hapus detail</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
       <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
       <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
     </ul>
     <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden>
     <button class="btn primary" data-act="pdf-pick" style="width:100%;margin-top:12px">Impor PDF peta (GeoPDF)</button>
     <div id="import-progress" class="progress" hidden><span></span></div>
+    <button class="btn" id="import-cancel" data-act="import-cancel" hidden style="width:100%;margin-top:8px">Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
-    <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server.</p>`);
+    <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server. Peta paling atas di daftar tampil paling atas.</p>`);
   const s = $('sheet'), map = live?.map;
   s.querySelectorAll('[data-map][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
     const st2 = layerState(); st2.maps[el.dataset.map] = { opacity: 1, ...st2.maps[el.dataset.map], on: el.checked }; saveLayers(st2);
@@ -335,21 +408,5 @@ async function layersSheet(ctx, msg = '') {
   s.querySelectorAll('[data-toggle]').forEach((el) => el.addEventListener('change', () => {
     const st2 = layerState(); st2[el.dataset.toggle] = el.checked; saveLayers(st2); if (map) applyToggles(map, st2);
   }));
-  $('pdf-file').addEventListener('change', async (ev) => {
-    const file = ev.target.files[0]; if (!file) return;
-    const bar = $('import-progress'), out = $('layer-msg');
-    bar.hidden = false; out.textContent = `Memproses ${file.name}... layar jangan ditutup`;
-    s.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    let lock = null;
-    try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not offered by this WebView: the user keeps the screen on */ }
-    try {
-      const { importPdf } = await import('../pdfimport.js');
-      const m = await importPdf(file, { onProgress: (f) => { bar.firstElementChild.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses ${file.name}: ${Math.round(f * 100)}%`; } });
-      if (live?.map) { addPdfLayer(live.map, m, layerState()); live.following = false; $('btn-follow')?.classList.remove('on'); live.map.fitBounds(m.bounds, { padding: 30, duration: 0 }); }
-      import('../pdfrender.js').then(({ prepareDetail }) => prepareDetail(m)); // field zoom keeps coming in the background
-      await layersSheet(ctx, `${m.name} siap dipakai (${mb(m.size)}).`);
-    } catch (e) {
-      await layersSheet(ctx, e.message || 'Gagal memproses PDF');
-    } finally { lock?.release().catch(() => {}); }
-  });
+  $('pdf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) runImport(ctx, file); });
 }

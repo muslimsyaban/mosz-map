@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GpsPlugin.class);
+        registerPlugin(PdfTilesPlugin.class);
         super.onCreate(savedInstanceState);
         // Android Back asks the app (window.__onBack): close a sheet, go to the previous page, or leave from the map.
         // WebView history alone was unreliable after the app came back from the background.

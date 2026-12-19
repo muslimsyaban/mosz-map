@@ -101,3 +101,19 @@ export function blockTransform(block, g, V) {
 }
 
 export const pageToCanvas = (T, V) => compose(T, V); // page points -> block canvas pixels (for clipping)
+
+// What the Android renderer needs for one block: canvas size, page→canvas matrix (page points top-down, as Android
+// draws them), the map frame as a clip polygon in canvas pixels, and the tiles inside the frame to write.
+export function nativeBlockRequest(b, g, pageH, bbox, id) {
+  const V = [1, 0, 0, -1, 0, pageH], T = blockTransform(b, g, V), P = pageToCanvas(T, V);
+  const [x0, y0, x1, y1] = bbox;
+  const fr = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [P[0] * x + P[2] * y + P[4], P[1] * x + P[3] * y + P[5]]);
+  const fx = fr.map((p) => p[0]), fy = fr.map((p) => p[1]);
+  const [fx0, fx1, fy0, fy1] = [Math.min(...fx), Math.max(...fx), Math.min(...fy), Math.max(...fy)];
+  const tiles = [];
+  for (let tx = 0; tx < b.nx; tx++) for (let ty = 0; ty < b.ny; ty++) {
+    if (tx * 256 > fx1 || (tx + 1) * 256 < fx0 || ty * 256 > fy1 || (ty + 1) * 256 < fy0) continue;
+    tiles.push({ tx, ty, file: `${id}/${b.z}/${b.x + tx}/${b.y + ty}.webp` });
+  }
+  return { w: 256 * b.nx, h: 256 * b.ny, matrix: T, clip: fr.flat(), tiles };
+}

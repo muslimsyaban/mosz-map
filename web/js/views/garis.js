@@ -3,7 +3,7 @@ import { fromUtm50 } from '../utm.js';
 import { lineStats } from '../export.js';
 import { polygonArea } from '../maplayers.js';
 import { createTrack, addFix, trackLine } from '../track.js';
-import { mountMap, mapCentreEN, liveMap, freshFix } from './peta.js';
+import { mountMap, mapCentreEN, liveMap, freshFix, closeSheet } from './peta.js';
 
 let draft = null; // { pts: [[e, n]], walk: track state or null }
 const measuring = () => location.hash.includes('ukur'); // same screen, used as a ruler: nothing is saved
@@ -76,7 +76,7 @@ export const garisActions = {
         <button class="btn primary" data-act="save-line">Simpan garis</button>
       </div>`;
   },
-  close() { $('sheet').hidden = true; },
+  close() { closeSheet(); },
   async 'save-line'(ctx) {
     const coordinates = pts().map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]); // 0.1 m: phone GPS is ±3 m, more digits only cost storage
     ctx.outbox.add({ type_code: $('ltype').value, pit: $('lpit').value, geom: { type: 'LineString', coordinates }, attrs: {}, note: $('lnote').value.trim() });

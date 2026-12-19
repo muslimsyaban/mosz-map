@@ -65,6 +65,50 @@ async def run():
         outside = await pixel(pg, 576300, 129333)  # left of the frame: page white must be clipped away
         assert outside != (255, 255, 255), ('frame not clipped', outside)
 
+        # clear close-zoom detail: z18+ tiles go, overview and field zoom stay
+        await pg.click('[data-act=layers]')
+        await pg.wait_for_selector('#sheet [data-act=map-clear]')
+        assert 'MB' in await pg.inner_text('#sheet .lrow small')
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await pg.click('#sheet [data-act=map-clear]')
+        await pg.wait_for_selector('text=Detail zoom dekat dihapus')
+        keys = await pg.evaluate("window.__tileKeys()")
+        assert not any(int(k.split('/')[1]) >= 18 for k in keys) and any(k.split('/')[1] == '17' for k in keys), 'only close zoom removed'
+
+        # rename
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept('Pit Utara Des')))
+        await pg.click('#sheet [data-act=map-rename]')
+        await pg.wait_for_selector('#sheet >> text=Pit Utara Des')
+
+        # a second map; order: the newer one on top, then moved down
+        await pg.set_input_files('#pdf-file', os.path.join(FIX, 'mini-geo.pdf'))
+        await pg.wait_for_selector('text=siap dipakai', timeout=60000)
+        order = await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).map(l => l.id)")
+        assert len(order) == 2
+        newest = order[1]  # drawn last = on top
+        await pg.click(f'#sheet [data-act=map-down][data-map="{newest[4:]}"]')
+        await pg.wait_for_function(f"window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-'))[0].id === '{newest}'")
+        order2 = await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).map(l => l.id)")
+        assert order2 == [order[1], order[0]], (order, order2)
+        await pg.goto(URL + '#/titik'); await pg.goto(URL + '#/peta')
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).length === 2")
+        assert await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).map(l => l.id)") == order2, 'order kept after reopening'
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await pg.click('[data-act=layers]'); await pg.wait_for_selector(f'#sheet [data-act=map-del][data-map="{newest[4:]}"]')
+        await pg.click(f'#sheet [data-act=map-del][data-map="{newest[4:]}"]')
+        await pg.wait_for_function(f"!window.__map.getLayer('{newest}')")
+        await pg.click('[data-act=close]')
+
+        # an import cancelled before it finishes leaves nothing behind
+        n_maps = await pg.evaluate("window.__listMaps().then(m => m.length)")
+        msg = await pg.evaluate("""(async () => {
+          const f = new File([await (await fetch('../tests/fixtures/mini-geo.pdf')).blob()], 'batal.pdf');
+          const c = new AbortController(); c.abort();
+          try { await (await import('./js/pdfimport.js')).importPdf(f, { signal: c.signal }); return 'finished'; } catch (e) { return e.name; }
+        })()""")
+        assert msg == 'AbortError', msg
+        assert await pg.evaluate("window.__listMaps().then(m => m.length)") == n_maps
+
         # opacity, hide, survives reopening the map, delete
         await pg.click('[data-act=layers]')
         await pg.wait_for_selector('#sheet input[type=range]')
