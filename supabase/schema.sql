@@ -427,3 +427,53 @@ grant execute on function current_member(), is_admin(), me(), norm_code(text), f
   issue_code(uuid), revoke_code(text), redeem_code(text, text), default_perm(text, text, boolean), perm(text, boolean),
   can_view(text), can_write(text), set_permission(uuid, text, boolean, boolean), my_types(),
   next_name(uuid, text, text), upsert_features(jsonb), restore_feature(uuid), deleted_since(timestamptz) to authenticated;
+
+-- Tahap 2c: EOM surfaces and mine designs. The admin uploads one file per item to the private Storage bucket
+-- "surfaces" at <workspace_id>/<surface id>.<bin|json>; every member of the workspace downloads the active ones.
+create table if not exists surface (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references workspace(id) on delete cascade,
+  kind text not null check (kind in ('eom', 'design')),
+  name text not null,
+  meta jsonb not null default '{}',
+  active boolean not null default false,
+  created_at timestamptz not null default now()
+);
+alter table surface enable row level security;
+drop policy if exists surface_read on surface;
+create policy surface_read on surface for select to authenticated using (workspace_id = (current_member()).workspace_id);
+drop policy if exists surface_delete on surface;
+create policy surface_delete on surface for delete to authenticated using (is_admin() and workspace_id = (current_member()).workspace_id);
+grant select, delete on surface to authenticated;
+
+-- new row stays inactive until its file is uploaded; activate_surface then retires the older one of that kind
+create or replace function add_surface(p_kind text, p_name text, p_meta jsonb) returns surface
+language plpgsql security definer set search_path = public as $$
+declare r surface;
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  insert into surface(workspace_id, kind, name, meta) values ((current_member()).workspace_id, p_kind, p_name, coalesce(p_meta, '{}'))
+  returning * into r;
+  return r;
+end $$;
+create or replace function activate_surface(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare r surface;
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  select * into r from surface where id = p_id and workspace_id = (current_member()).workspace_id;
+  if r.id is null then raise exception 'Tidak ditemukan'; end if;
+  update surface set active = (id = p_id) where workspace_id = r.workspace_id and kind = r.kind;
+end $$;
+grant execute on function add_surface(text, text, jsonb), activate_surface(uuid) to authenticated;
+
+insert into storage.buckets (id, name, public) values ('surfaces', 'surfaces', false) on conflict (id) do nothing;
+drop policy if exists surfaces_read on storage.objects;
+create policy surfaces_read on storage.objects for select to authenticated
+  using (bucket_id = 'surfaces' and (storage.foldername(name))[1] = (current_member()).workspace_id::text);
+drop policy if exists surfaces_insert on storage.objects;
+create policy surfaces_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'surfaces' and is_admin() and (storage.foldername(name))[1] = (current_member()).workspace_id::text);
+drop policy if exists surfaces_delete on storage.objects;
+create policy surfaces_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'surfaces' and is_admin() and (storage.foldername(name))[1] = (current_member()).workspace_id::text);

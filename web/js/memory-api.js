@@ -42,8 +42,31 @@ export function makeMemoryApi({ store, session }) {
     return t.category === 'dasar' && !write;
   };
   const admin = (d) => { const me = meOf(d); if (me?.role !== 'admin') throw err('denied', 'Hanya admin'); return me; };
+  const surf = { rows: [], files: new Map() }; // demo only: EOM/design files live in memory, gone on reload
   const api = {
     offline: false,
+    async surfaces(withInactive = false) {
+      if (api.offline) throw err('offline');
+      const me = meOf(db()); if (!me) throw err('revoked', 'NOT_MEMBER');
+      return surf.rows.filter((r) => withInactive || r.active).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async addSurface(kind, name, meta, blob) {
+      const me = admin(db());
+      const row = { id: uuid(), workspace_id: me.workspace_id, kind, name, meta, active: false, created_at: new Date().toISOString() };
+      surf.rows.push(row); surf.files.set(row.id, new Uint8Array(await blob.arrayBuffer()));
+      await api.activateSurface(row.id);
+      return row;
+    },
+    async activateSurface(id) {
+      admin(db()); const r = surf.rows.find((x) => x.id === id); if (!r) throw err('denied', 'Tidak ditemukan');
+      for (const x of surf.rows) if (x.kind === r.kind) x.active = x.id === id;
+    },
+    async removeSurface(row) { admin(db()); surf.rows = surf.rows.filter((x) => x.id !== row.id); surf.files.delete(row.id); },
+    async downloadSurface(row) {
+      if (api.offline) throw err('offline');
+      if (!meOf(db())) throw err('revoked', 'NOT_MEMBER');
+      return surf.files.get(row.id).slice();
+    },
     async redeem(code, deviceName) {
       const d = db(); const c = d.codes.find((x) => x.code_norm === norm(code) && x.active);
       if (!c) throw err('denied', 'Kode tidak dikenal atau sudah dinonaktifkan');

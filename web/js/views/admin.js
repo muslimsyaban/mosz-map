@@ -7,7 +7,7 @@ const roleLabel = (r) => (r === 'admin' ? 'Admin' : ROLES.find((x) => x[0] === r
 const pitLabel = (p) => (p?.length ? p.join(', ') : 'Semua');
 
 function shell(active, body) {
-  const nav = [['#/admin', 'Anggota dan kode'], ['#/admin/jenis', 'Jenis titik dan garis'], ['#/admin/riwayat', 'Riwayat hapus'], ['#/data', 'Data lapangan']];
+  const nav = [['#/admin', 'Anggota dan kode'], ['#/admin/jenis', 'Jenis titik dan garis'], ['#/admin/peta', 'EOM dan desain'], ['#/admin/riwayat', 'Riwayat hapus'], ['#/data', 'Data lapangan']];
   return `<div class="admin">
     <nav class="side">${nav.map(([h, t]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${t}</a>`).join('')}<button class="side-out" data-act="logout">Keluar</button></nav>
     <section class="admin-main">${body}</section></div>`;
@@ -125,4 +125,82 @@ export async function riwayatView(ctx) {
 }
 export const riwayatActions = {
   async restore(ctx, el) { await ctx.api.restore(el.dataset.id); toast('Dipulihkan'); ctx.render(); },
+};
+
+// ---------- EOM and design for every phone ----------
+const mbs = (n) => `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
+const DXF_ROLES = 'gp_dxf_roles';
+let pendingDxf = null;
+export async function petaAdminView(ctx) {
+  setBar('Admin');
+  const rows = await ctx.api.surfaces(true);
+  return shell('#/admin/peta', `<h1>EOM dan desain</h1>
+    <p class="lead">Unggah sekali di sini. HP tim mengunduh yang aktif saat peta dibuka dan menyimpannya untuk dipakai tanpa sinyal. Yang baru menggantikan yang lama dengan jenis yang sama.</p>
+    <div class="row2" style="margin:12px 0">
+      <label class="btn primary">Unggah desain (DXF)<input type="file" id="adm-dxf" data-change="adm-dxf" hidden></label>
+      <label class="btn primary">Unggah EOM (XYZ dari MineScape)<input type="file" id="adm-eom" data-change="adm-eom" hidden></label>
+    </div>
+    <div id="adm-work"></div>
+    <p class="msg" id="adm-msg" role="status"></p>
+    <div class="tbl"><table class="t"><thead><tr><th scope="col">Jenis</th><th scope="col">Nama</th><th scope="col">Diunggah</th><th scope="col">Ukuran</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${r.kind === 'eom' ? 'EOM' : 'Desain'}</td><td>${esc(r.name)}</td><td>${fmtTime(r.created_at)}</td><td>${r.meta?.bytes ? mbs(r.meta.bytes) : ''}</td>
+      <td>${r.active ? '<span class="tag ok">Aktif</span>' : `<button class="btn small" data-act="surf-on" data-id="${r.id}">Aktifkan</button>`}</td>
+      <td><button class="btn small danger" data-act="surf-del" data-id="${r.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Belum ada EOM atau desain</td></tr>'}
+    </tbody></table></div>`);
+}
+export const petaAdminChanges = {
+  async 'adm-dxf'(ctx, el) {
+    const file = el.files[0]; el.value = ''; if (!file) return;
+    const [{ parseDxf, swatch }, { ROLES, defaultRoles }] = await Promise.all([import('../dxf.js'), import('../design.js')]);
+    let parsed;
+    try { parsed = parseDxf(await file.text()); } catch (e) { $('adm-msg').textContent = e.message; return; }
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
+    const roles = defaultRoles(parsed.colors, saved);
+    pendingDxf = parsed;
+    const colours = Object.keys(parsed.colors).sort((a, b) => parsed.colors[b] - parsed.colors[a]);
+    $('adm-msg').textContent = '';
+    $('adm-work').innerHTML = `<div class="card"><b>Arti tiap warna</b>
+      <label class="field">Nama desain<input id="adm-dxf-name" value="${esc(file.name.replace(/\.dxf$/i, ''))}"></label>
+      <table class="t"><tbody>${colours.map((c) => `<tr><td><span class="dot" style="background:${swatch(isNaN(c) ? c : Number(c))};width:16px;height:16px"></span> Warna ${esc(c)}</td><td>${parsed.colors[c]} garis/titik</td>
+        <td><select data-colour="${esc(c)}" aria-label="Arti warna ${esc(c)}">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${roles[c] === k ? 'selected' : ''}>${r.label}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
+      <button class="btn primary" data-act="adm-dxf-up">Unggah desain ke semua HP</button></div>`;
+  },
+  async 'adm-eom'(ctx, el) {
+    const file = el.files[0]; el.value = ''; if (!file) return;
+    const out = $('adm-msg'); $('adm-work').innerHTML = '<div class="progress"><span></span></div>';
+    try {
+      const [{ buildEom }, { packEom }] = await Promise.all([import('../eomimport.js'), import('../surfacefile.js')]);
+      out.textContent = `Memproses EOM (${mbs(file.size)})...`;
+      const { meta, tiles } = await buildEom(file, { onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses EOM: ${Math.round(f * 100)}%`; } });
+      const blob = packEom(meta, tiles);
+      out.textContent = `Mengunggah ${mbs(blob.size)}...`;
+      await ctx.api.addSurface('eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
+      toast('EOM diunggah'); await ctx.render();
+    } catch (e) { $('adm-work').innerHTML = ''; out.textContent = e.message || 'Gagal mengunggah EOM'; }
+  },
+};
+export const petaAdminActions = {
+  async 'adm-dxf-up'(ctx) {
+    if (!pendingDxf) return;
+    const [{ buildDesign }, { packDesign }] = await Promise.all([import('../design.js'), import('../surfacefile.js')]);
+    const roles = {}; document.querySelectorAll('#adm-work [data-colour]').forEach((s) => { roles[s.dataset.colour] = s.value; });
+    const name = $('adm-dxf-name').value.trim() || 'Desain';
+    const design = buildDesign(pendingDxf, roles, name);
+    if (!design.lines.length) { $('adm-msg').textContent = 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
+    localStorage.setItem(DXF_ROLES, JSON.stringify({ ...saved, ...roles }));
+    try {
+      const blob = await packDesign({ roles, design });
+      $('adm-msg').textContent = `Mengunggah ${mbs(blob.size)}...`;
+      await ctx.api.addSurface('design', name, { lines: design.lines.length, bytes: blob.size }, blob);
+      pendingDxf = null; toast('Desain diunggah'); await ctx.render();
+    } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
+  },
+  async 'surf-on'(ctx, el) { await ctx.api.activateSurface(el.dataset.id); toast('Diaktifkan'); await ctx.render(); },
+  async 'surf-del'(ctx, el) {
+    const row = (await ctx.api.surfaces(true)).find((r) => r.id === el.dataset.id);
+    if (!row || !confirm(`Hapus ${row.kind === 'eom' ? 'EOM' : 'desain'} "${row.name}"? HP tim akan membuangnya saat peta dibuka.`)) return;
+    await ctx.api.removeSurface(row); toast('Dihapus'); await ctx.render();
+  },
+  logout: anggotaActions.logout,
 };

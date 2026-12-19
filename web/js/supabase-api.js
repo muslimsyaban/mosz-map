@@ -1,4 +1,5 @@
 // Api over supabase-js (vendored UMD, global `supabase`). Same method names as memory-api.js.
+import { surfacePath } from './surfacefile.js';
 const err = (code, msg = code) => Object.assign(new Error(msg), { code });
 const fmt = (n) => `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}`;
 
@@ -57,5 +58,20 @@ export function makeSupabaseApi(url, key) {
       return all(() => { let q = sb.from('history').select('*').order('at', { ascending: false }); return featureId ? q.eq('feature_id', featureId) : q; });
     },
     restore: (id) => call('restore_feature', { p_id: id }),
+    // EOM and design files: row first (inactive), then the file, then it replaces the older one of its kind
+    surfaces: (withInactive = false) => all(() => { const q = sb.from('surface').select('*').order('created_at', { ascending: false }); return withInactive ? q : q.eq('active', true); }),
+    async addSurface(kind, name, meta, blob) {
+      const row = await call('add_surface', { p_kind: kind, p_name: name, p_meta: meta });
+      const up = await sb.storage.from('surfaces').upload(surfacePath(row), blob, { upsert: false, contentType: 'application/octet-stream' });
+      if (up.error) { await sb.from('surface').delete().eq('id', row.id); check(up); }
+      await call('activate_surface', { p_id: row.id });
+      return row;
+    },
+    activateSurface: (id) => call('activate_surface', { p_id: id }),
+    async removeSurface(row) {
+      check(await sb.storage.from('surfaces').remove([surfacePath(row)]));
+      check(await sb.from('surface').delete().eq('id', row.id));
+    },
+    async downloadSurface(row) { const data = check(await sb.storage.from('surfaces').download(surfacePath(row))); return new Uint8Array(await data.arrayBuffer()); },
   };
 }

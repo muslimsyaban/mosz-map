@@ -1,4 +1,4 @@
-import { $, esc, setBar, fmtTime } from '../ui.js';
+import { $, esc, setBar, fmtTime, toast } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
 import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
@@ -286,6 +286,24 @@ export async function petaView(ctx) {
   </div>`;
 }
 
+// the admin's active EOM and design: fetched when the map opens (at most every 10 minutes), kept offline
+let lastPull = 0;
+async function pullSurfaces(ctx) {
+  if (Date.now() - lastPull < 600000) return;
+  lastPull = Date.now();
+  let changed = false;
+  try { changed = await (await import('../surfacesync.js')).syncSurfaces(ctx.api); } catch { lastPull = 0; return; } // offline: keep what this phone has
+  if (!changed || !live?.map) return;
+  const [designs, surfaces] = await Promise.all([listDesigns(), listSurfaces()]);
+  if (!live?.map) return;
+  const st = layerState();
+  for (const d of live.designs || []) if (!designs.some((x) => x.id === d.id)) removeDesignLayer(live.map, d.id);
+  for (const d of designs) addDesignLayer(live.map, d, designOn(st, d.id));
+  for (const x of live.surfaces || []) if (!surfaces.some((y) => y.id === x.id)) forgetSurface(x.id);
+  live.designs = designs; live.surfaces = surfaces; showDesignInfo();
+  toast('Desain dan EOM dari admin sudah diperbarui');
+}
+
 export async function petaMounted(ctx) {
   if (window.Capacitor?.isNativePlatform?.()) checkUpdate({ version: VERSION, fetch: window.fetch.bind(window), storage: localStorage }).then((u) => {
     const a = $('update'); if (!u || !a) return;
@@ -300,6 +318,7 @@ export async function petaMounted(ctx) {
         <button class="btn" data-act="nav" style="margin-top:10px">Navigasi ke sini</button>`);
     },
   });
+  pullSurfaces(ctx);
 }
 
 export const petaActions = {
@@ -504,10 +523,10 @@ async function layersSheet(ctx, msg = '') {
         <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
           <button class="btn small icon" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan">▲</button><button class="btn small icon" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''} aria-label="Turunkan">▼</button></div>
         <div class="lctl"><button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small" data-act="map-rename" data-map="${m.id}">Ganti nama</button><button class="btn small" data-act="map-clear" data-map="${m.id}">Hapus detail</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
-      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>Desain, ${d.design.lines.length} garis</small></label>
-        <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button><button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button></div></li>`).join('')}
-      ${surfaces.map((x) => `<li><label class="lrow"><input type="checkbox" data-surface="${x.id}" ${surfaceOn(st, x.id) ? 'checked' : ''}><b>${esc(x.name)}</b><small>EOM, ${mb(x.bytes)}</small></label>
-        <div class="lctl"><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button><button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button></div></li>`).join('')}
+      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>Desain${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis</small></label>
+        <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button>${d.server ? '' : `<button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button>`}</div></li>`).join('')}
+      ${surfaces.map((x) => `<li><label class="lrow"><input type="checkbox" data-surface="${x.id}" ${surfaceOn(st, x.id) ? 'checked' : ''}><b>${esc(x.name)}</b><small>EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}</small></label>
+        <div class="lctl"><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button>${x.server ? '' : `<button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button>`}</div></li>`).join('')}
       <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
       <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
     </ul>

@@ -10,7 +10,7 @@ import { dataView, dataActions, dataChanges } from './views/data.js';
 import { petaView, petaMounted, petaActions, unmountMap, closeSheet } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions } from './views/track.js';
-import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions } from './views/admin.js';
+import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges } from './views/admin.js';
 
 const api = makeApi(config);
 const outbox = createOutbox({ get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v) }, api);
@@ -51,6 +51,7 @@ addRoute(/^#\/data$/, dataView, dataActions, null, dataChanges);
 addRoute(/^#\/admin$/, anggotaView, anggotaActions, null, anggotaChanges);
 addRoute(/^#\/admin\/jenis$/, jenisView, anggotaActions, null, jenisChanges);
 addRoute(/^#\/admin\/riwayat$/, riwayatView, { ...anggotaActions, ...riwayatActions });
+addRoute(/^#\/admin\/peta$/, petaAdminView, petaAdminActions, null, petaAdminChanges);
 
 const home = () => (!me ? '#/kode' : me.role === 'admin' ? '#/admin' : ['kantor', 'tamu'].includes(me.role) ? '#/data' : '#/peta');
 const OPEN = ['#/kode', '#/masuk-admin'];
