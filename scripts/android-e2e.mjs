@@ -26,12 +26,14 @@ async function connect() {
   ws.addEventListener('message', (m) => {
     const d = JSON.parse(m.data);
     if (d.method === 'Runtime.consoleAPICalled') console.log('  [page]', d.params.type, d.params.args.map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300));
+    if (d.method === 'Runtime.exceptionThrown') pageErrors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text || '');
     if (d.method === 'Runtime.exceptionThrown') console.log('  [page error]', d.params.exceptionDetails.exception?.description?.slice(0, 400) || d.params.exceptionDetails.text);
     waiting.get(d.id)?.(d); waiting.delete(d.id);
   });
 }
 const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (waiting.delete(id)) r({}); }, 10000); });
 const js = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; };
+const pageErrors = [];
 async function until(expr, ms = 20000) {
   const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); }
   console.log('  state:', JSON.stringify(await js("({ hash: location.hash, msg: document.querySelector('#layer-msg')?.textContent, sheetHidden: document.querySelector('#sheet')?.hidden, progress: document.querySelector('#import-progress span')?.style.width })")));
@@ -115,6 +117,8 @@ check(px?.native === true && px.rgba[0] > 180 && px.rgba[1] < 90 && px.rgba[2] <
 await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
 sh('adb exec-out screencap -p > emu-map.png');
 
+const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
+check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 // 5. Back on the map leaves the app
 await back();
 check(!inApp(), 'Back on the map leaves the app');
