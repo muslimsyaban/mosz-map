@@ -161,8 +161,13 @@ check(await tapEl('[data-act=dxf-save]'), 'tapped Simpan desain');
 await until("/siap dipakai|garis/.test(document.querySelector('#layer-msg')?.textContent || '')", 20000);
 check((await js("document.querySelector('#layer-msg').textContent")).includes('(8 garis)'), `design saved (${await js("document.querySelector('#layer-msg').textContent")})`);
 await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
-await js(`new Promise(async (r) => { const { fromUtm50 } = await import('./js/utm.js'); const p = fromUtm50(577000, 129110); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })`);
-await sleep(1000);
+const ping = async (what) => { const t = Date.now(); const v = await js('1 + 1'); console.log(`  ping ${what}: ${v === 2 ? Date.now() - t + ' ms' : 'NO ANSWER in ' + (Date.now() - t) + ' ms'}`); };
+await ping('after close');
+await js(`import('./js/utm.js').then(({ fromUtm50 }) => { const p = fromUtm50(577000, 129110); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 'moved'; })`);
+for (let i = 0; i < 4; i++) { await sleep(1500); await ping(`${(i + 1) * 1.5} s after moving`); }
+console.log('  readout timing:', await js(`(async () => { const { listDesigns } = await import('./js/tilestore.js'); const { designReadout } = await import('./js/designmap.js');
+  const d = await listDesigns(), t = performance.now(), line = designReadout(d, 577000, 129110); return JSON.stringify({ n: d.length, ms: Math.round(performance.now() - t), line }); })()`));
+console.log(sh("adb logcat -d | grep -iE 'ANR|not responding|FATAL|Choreographer.*Skipped' | tail -5 || true"));
 const readout = await js("document.querySelector('#cc-dsg').hidden ? '(hidden)' : document.querySelector('#cc-dsg').textContent");
 check(readout === 'Crest 10 m S · Toe 10 m U · Z desain 115,0', `crosshair readout: ${readout}`);
 sh('adb exec-out screencap -p > emu-design.png');
