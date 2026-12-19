@@ -29,6 +29,24 @@ const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; wait
 const js = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; };
 async function until(expr, ms = 20000) { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); } throw new Error(`timeout: ${expr} (hash ${await js('location.hash')})`); }
 const back = async () => { sh('adb shell input keyevent 4'); await sleep(1500); };
+
+// Pick a file in Android's own file picker (DocumentsUI) the way a person does: open Downloads, tap the file.
+async function pickInAndroid(fileName) {
+  for (let step = 0; step < 12; step++) {
+    await sleep(1500);
+    sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
+    const xml = sh('adb shell cat /sdcard/ui.xml');
+    const node = (re) => { const m = xml.match(re); if (!m) return null; const b = m[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); return b && [(+b[1] + +b[3]) >> 1, (+b[2] + +b[4]) >> 1]; };
+    const tap = ([x, y]) => sh(`adb shell input tap ${x} ${y}`);
+    const file = node(new RegExp(`<node[^>]*text="${fileName.replace('.', '\\.')}"[^>]*>`));
+    if (file) { tap(file); console.log('picked', fileName); return; }
+    const downloads = node(/<node[^>]*text="Downloads?"[^>]*>/);
+    if (downloads) { tap(downloads); continue; }
+    const roots = node(/<node[^>]*content-desc="Show roots"[^>]*>/);
+    if (roots) { tap(roots); continue; }
+  }
+  throw new Error(`could not pick ${fileName} in the Android file picker`);
+}
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
@@ -61,7 +79,30 @@ await js("document.querySelector('[data-act=pin]').click()"); await until("locat
 await back();
 check(inApp() && (await js("location.hash === '#/peta'")), `Back from the form returns to the map (hash ${await js('location.hash')})`);
 
-// 4. Back on the map leaves the app
+// 4. import a GeoPDF through Android's file picker, drawn by Android's own PDF engine
+await js("document.querySelector('[data-act=layers]').click()"); await sleep(800);
+await js("document.querySelector('[data-act=pdf-pick]').click()");
+await pickInAndroid('mini-geo.pdf');
+await until("document.querySelector('#layer-msg')?.textContent.includes('siap dipakai') || /Gagal|tidak/.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
+const msg = await js("document.querySelector('#layer-msg').textContent");
+check(msg.includes('siap dipakai'), `PDF imported (${msg})`);
+// the fixture's red square sits at the frame centre: read that pixel from the tile Android wrote
+const px = await js(`(async () => {
+  const { listMaps } = await import('./js/tilestore.js'); const g = await import('./js/pdfgeo.js'); const { readTile } = await import('./js/pdfrender.js');
+  const m = (await listMaps())[0]; if (!m) return 'no map';
+  const geo = g.makeGeoref(m), c = geo.toUtm((m.bbox[0] + m.bbox[2]) / 2 + 2, (m.bbox[1] + m.bbox[3]) / 2 + 2), ll = geo.toLonLat(c.e, c.n);
+  const [x, y] = g.lonLatToPixel(ll.lon, ll.lat, 15), tx = Math.floor(x / 256), ty = Math.floor(y / 256);
+  const blob = await readTile(m, 15, tx, ty); if (!blob) return 'no tile, native=' + m.native;
+  const bmp = await createImageBitmap(blob), cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0);
+  return { native: m.native, rgba: [...cx.getImageData(Math.floor(x) - tx * 256, Math.floor(y) - ty * 256, 1, 1).data] };
+})()`);
+console.log('tile pixel at the red square:', JSON.stringify(px));
+check(px?.native === true && px.rgba[0] > 180 && px.rgba[1] < 90 && px.rgba[2] < 90, 'Android PDF engine drew the map in the right place');
+await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
+sh('adb exec-out screencap -p > emu-map.png');
+
+// 5. Back on the map leaves the app
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
