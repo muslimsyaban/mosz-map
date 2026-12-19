@@ -58,11 +58,12 @@ async function pickInAndroid(fileName) {
     const roots = node(/<node[^>]*content-desc="Show roots"[^>]*>/);
     if (roots) { tap(roots); continue; }
   }
+  console.log('  on screen:', focused(), [...sh('adb shell cat /sdcard/ui.xml').matchAll(/text="([^"]+)"/g)].map((m) => m[1]).slice(0, 40).join(' | '));
   throw new Error(`could not pick ${fileName} in the Android file picker`);
 }
 // tap an element on the real screen, where a finger would: its page box x device pixels, offset by the WebView's place
 async function tapEl(sel) {
-  const r = await js(`(() => { const el = document.querySelector('${sel}'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, d: devicePixelRatio, w: innerWidth }; })()`);
+  const r = await js(`(() => { const el = document.querySelector('${sel}'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, d: devicePixelRatio, w: innerWidth, h: innerHeight, vis: getComputedStyle(el).visibility, hid: !!el.closest('[hidden]') }; })()`);
   if (!r) return false;
   await sleep(500);
   const again = await js(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`); // after the scroll
@@ -71,7 +72,7 @@ async function tapEl(sel) {
   const left = wv ? +wv[1] : 0, top = wv ? +wv[2] : 0;
   const scale = wv ? (+wv[3] - +wv[1]) / r.w : r.d;
   const x = Math.round(left + again.x * scale), y = Math.round(top + again.y * scale);
-  console.log(`  tap ${sel} at ${x},${y} (WebView at ${left},${top}, scale ${scale.toFixed(2)})`);
+  console.log(`  tap ${sel} at ${x},${y} (WebView ${wv ? wv.slice(1).join(',') : 'not found'}, page ${JSON.stringify(r)}, screen ${sh('adb shell wm size').trim()})`);
   sh(`adb shell input tap ${x} ${y}`);
   return true;
 }
