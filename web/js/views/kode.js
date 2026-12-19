@@ -1,7 +1,7 @@
 import { $, setBar, toast } from '../ui.js';
 
 export function kodeView(ctx) {
-  setBar('Peta Geotek');
+  setBar('mosz map');
   return `<div class="narrow">
     <h1>Masuk dengan kode tim</h1>
     <p class="lead">Kode diberikan oleh admin geotek. Cukup sekali di perangkat ini, setelah itu titik lapangan tersinkron otomatis.</p>

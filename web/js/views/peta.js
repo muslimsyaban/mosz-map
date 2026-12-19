@@ -22,6 +22,12 @@ const LAYERS = 'gp_layers';
 const layerState = () => { try { return { maps: {}, team: true, grid: true, ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, team: true, grid: true }; } };
 const saveLayers = (st) => localStorage.setItem(LAYERS, JSON.stringify(st));
 const EMPTY_TILE = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer;
+let renderBusy = 0, detailFrac = null;
+function showWork() {
+  const c = $('render-chip'); if (!c) return;
+  c.hidden = !renderBusy && detailFrac == null;
+  c.textContent = renderBusy ? 'Menggambar peta...' : `Menyiapkan detail peta ${Math.round((detailFrac || 0) * 100)}%`;
+}
 let protocolReady = false;
 const mapsById = new Map();
 function tileProtocol() {
@@ -65,6 +71,7 @@ function accuracyRing(e, n, r) {
 export function unmountMap() {
   if (!live) return;
   if (live.onRender) window.removeEventListener('mosz-render', live.onRender);
+  if (live.onDetail) window.removeEventListener('mosz-detail', live.onDetail);
   live.stopGps?.(); live.map.remove(); live = null;
 }
 
@@ -143,8 +150,12 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   tileProtocol();
   const st = layerState(), maps = await listMaps();
   if (live?.map !== map) return map; // the user left this screen while the list was read
-  live.onRender = (e) => { const c = $('render-chip'); if (c) c.hidden = !e.detail; };
+  live.onRender = (e) => { renderBusy = e.detail; showWork(); };
+  live.onDetail = (e) => { detailFrac = e.detail ?? null; showWork(); };
   window.addEventListener('mosz-render', live.onRender);
+  window.addEventListener('mosz-detail', live.onDetail);
+  showWork();
+  if (maps.some((m) => m.preMax && m.detail !== 'done')) import('../pdfrender.js').then(({ prepareDetail }) => maps.forEach((m) => prepareDetail(m))); // resume
   for (const m of maps.reverse()) addPdfLayer(map, m, st); // oldest first, so the newest map lies on top
   applyToggles(map, st);
   await loadFeatures(ctx);
@@ -335,6 +346,7 @@ async function layersSheet(ctx, msg = '') {
       const { importPdf } = await import('../pdfimport.js');
       const m = await importPdf(file, { onProgress: (f) => { bar.firstElementChild.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses ${file.name}: ${Math.round(f * 100)}%`; } });
       if (live?.map) { addPdfLayer(live.map, m, layerState()); live.following = false; $('btn-follow')?.classList.remove('on'); live.map.fitBounds(m.bounds, { padding: 30, duration: 0 }); }
+      import('../pdfrender.js').then(({ prepareDetail }) => prepareDetail(m)); // field zoom keeps coming in the background
       await layersSheet(ctx, `${m.name} siap dipakai (${mb(m.size)}).`);
     } catch (e) {
       await layersSheet(ctx, e.message || 'Gagal memproses PDF');

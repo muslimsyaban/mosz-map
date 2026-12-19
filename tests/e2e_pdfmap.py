@@ -44,15 +44,19 @@ async def run():
         assert r > 180 and g < 90 and bl < 90, ('red square expected', (r, g, bl))
         # only the overview (z12-15) is cut at import; closer zooms are drawn when looked at
         keys = await pg.evaluate("window.__tileKeys()")
-        assert keys and not any(k.split('/')[1] in ('18', '19') for k in keys), 'nothing that close was drawn yet'
-        assert (await pg.evaluate("window.__listMaps()"))[0]['preMax'] == 16
+        assert keys and not any(k.split('/')[1] in ('19', '20') for k in keys), 'nothing that close was drawn yet'
+        assert (await pg.evaluate("window.__listMaps()"))[0]['preMax'] == 15
+        # the field zoom (map zoom 16 = 256 px tiles at z17) is prepared in the background after import
+        await pg.wait_for_function("window.__listMaps().then(m => { window.__d = m[0].detail; }) && window.__d === 'done'", timeout=60000, polling=500)
+        keys = await pg.evaluate("window.__tileKeys()")
+        assert any(k.split('/')[1] == '17' for k in keys), 'field zoom prepared'
         await pg.evaluate(f"new Promise(r => {{ const p = window.__fromUtm({CENTRE[0]}, {CENTRE[1]}); window.__map.once('moveend', r); window.__map.jumpTo({{ center: [p.lon, p.lat], zoom: 18.5 }}); }})")
         await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000)
         await pg.wait_for_timeout(800)
         r, g, bl = await pixel(pg, CENTRE[0] - 4, CENTRE[1] - 4)
         assert r > 180 and g < 90 and bl < 90, ('red square at z18.5', (r, g, bl))
         keys = await pg.evaluate("window.__tileKeys()")
-        assert any(k.split('/')[1] in ('18', '19') for k in keys), 'close tiles stored after viewing'  # raster zoom 18.5 rounds to z19
+        assert any(k.split('/')[1] in ('19', '20') for k in keys), 'close tiles stored after viewing'  # 256 px tiles at map zoom 18.5: z19.5 rounds to z20
         await pg.evaluate("window.__map.fitBounds(window.__map.getStyle().sources[Object.keys(window.__map.getStyle().sources).find(k => k.startsWith('pdf-'))].bounds, { duration: 0 })")
         await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000)
         await pg.wait_for_timeout(800)

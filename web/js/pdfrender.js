@@ -1,6 +1,6 @@
 // Draw part of a GeoPDF into map tiles. Used at import (overview) and while viewing (close zooms, like Avenza).
 import { makeGeoref, blockTransform, pageToCanvas } from './pdfgeo.js';
-import { getPdf, putTiles } from './tilestore.js';
+import { getPdf, putTiles, saveMap } from './tilestore.js';
 
 const toBlob = (c) => new Promise((ok) => c.toBlob((b) => (b?.type === 'image/webp' ? ok(b) : c.toBlob(ok, 'image/png')), 'image/webp', 0.82));
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -80,4 +80,37 @@ export function renderTile(map, z, x, y, signal) {
   job.waiting++;
   signal?.addEventListener('abort', () => { job.waiting--; }, { once: true });
   return job.promise.then((m) => m.get(`${map.id}/${z}/${x}/${y}`) || null);
+}
+
+// ---- field zoom in the background ----
+// MapLibre shows 256 px tiles one level up: map zoom 16 (the usual field zoom) uses z17 tiles. The import stops at
+// z15 to stay quick; this fills z16-17 afterwards while the map is already in use, and resumes on the next start.
+export const DETAIL_Z = 17;
+const preparing = new Set();
+const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
+const lat2y = (lat, z) => { const s = Math.sin((lat * Math.PI) / 180); return Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** z); };
+const detailEvent = (f) => window.dispatchEvent(new CustomEvent('mosz-detail', { detail: f }));
+
+export async function prepareDetail(map) {
+  if (map.detail === 'done' || !map.preMax || preparing.has(map.id)) return;
+  preparing.add(map.id);
+  try {
+    const [w, s, e, n] = map.bounds, blocks = [];
+    for (let z = map.preMax + 1; z <= DETAIL_Z; z++) { // coarser level first, so the map sharpens step by step
+      for (let x = Math.floor(lon2x(w, z) / BLOCK) * BLOCK; x <= lon2x(e, z); x += BLOCK) {
+        for (let y = Math.floor(lat2y(n, z) / BLOCK) * BLOCK; y <= lat2y(s, z); y += BLOCK) blocks.push([z, x, y]);
+      }
+    }
+    for (let i = map.detailNext || 0; i < blocks.length; i++) {
+      detailEvent(i / blocks.length);
+      await renderTile(map, ...blocks[i]); // queued with the tiles being viewed, which get their turn in between
+      map.detailNext = i + 1;
+      await saveMap(map);
+    }
+    map.detail = 'done';
+    await saveMap(map);
+  } finally {
+    preparing.delete(map.id);
+    detailEvent(map.detail === 'done' ? null : undefined);
+  }
 }

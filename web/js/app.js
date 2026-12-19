@@ -1,3 +1,4 @@
+import './compat.js';
 import * as config from './config.js';
 import { makeApi } from './api.js';
 import { createOutbox } from './sync.js';
@@ -25,7 +26,7 @@ const ctx = {
   setMe(m) { if (m?.member_id !== me?.member_id) featureCache.clear(); me = m; typesCache = null; },
   go(hash) { if (location.hash === hash) render(); else location.hash = hash; },
   // leave a form the way Back would, so Back never reopens it; fallback when the page was opened directly
-  back(fallback) { if (prevHash) history.back(); else location.replace(fallback); },
+  back(fallback) { stepBack(fallback); },
   render: () => render(),
   async types() { return (typesCache ||= await api.myTypes()); },
   async sync(loud = false) {
@@ -59,14 +60,21 @@ async function render() {
   if (hash === '#/') return location.replace(home());
   if (!me && !OPEN.includes(hash)) return location.replace('#/kode');
   if (me && OPEN.includes(hash)) return location.replace(home()); // Back past the login page lands home
-  if (hash !== curHash) { prevHash = curHash; curHash = hash; }
+  if (hash !== trail[trail.length - 1]) trail.push(hash);
   const r = routes.find((x) => x.re.test(hash)) || routes[0];
   current = r;
   unmountMap(); document.body.classList.remove('fullmap');
   $('view').innerHTML = await r.view(ctx, hash.match(r.re));
   await r.mounted?.(ctx);
 }
-let current = null, prevHash = null, curHash = null;
+let current = null;
+// pages visited in this session, newest last. Back follows this, not browser history (empty in some WebViews after resume)
+const trail = [];
+function stepBack(fallback) {
+  trail.pop();
+  const to = trail.pop() || fallback;
+  location.replace(to); // render() pushes it again
+}
 
 $('view').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -83,7 +91,7 @@ window.__onBack = () => {
   if (sheet && !sheet.hidden) { sheet.hidden = true; return true; }
   const h = location.hash;
   if (!me || h === home() || h === '#/' || h === '') return false;
-  if (prevHash) history.back(); else location.replace(home());
+  stepBack(home());
   return true;
 };
 window.addEventListener('online', () => ctx.sync());

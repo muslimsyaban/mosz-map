@@ -3,7 +3,7 @@ import { parseGeoPdf, makeGeoref, pdfBounds, tileBlocks } from './pdfgeo.js';
 import { putTiles, putPdf, saveMap, deleteMap } from './tilestore.js';
 import { loadPdfjs, renderBlock } from './pdfrender.js';
 
-const MIN_Z = 12, PRE_MAX = 16, MAX_Z = 19; // z16 ≈ 2.4 m/px is cut at import (common field zoom); z17-19 (to ≈ 0.3 m/px) are drawn when viewed
+const MIN_Z = 12, PRE_MAX = 15, MAX_Z = 20; // 256 px tiles show one level up: up to z15 (map zoom 14) is cut at import, z16-17 (to the field zoom) follow in the background, z18-20 (to ≈ 0.15 m/px) are drawn when viewed
 
 export async function importPdf(file, { onProgress = () => {}, signal } = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
