@@ -6,7 +6,7 @@ import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
 import { getTile, listMaps, deleteMap, tileKeys, saveMap, deleteTilesFrom, listDesigns, saveDesign, deleteDesign, listSurfaces, deleteSurface } from '../tilestore.js';
 import { addDesignLayer, showDesign, removeDesignLayer, designReadout, zLine } from '../designmap.js';
-import { surfaceZ, forgetSurface } from '../surfacemap.js';
+import { surfaceZ, forgetSurface, reliefTile, addReliefLayer, showRelief, removeReliefLayer } from '../surfacemap.js';
 import { readTile, renderTile, nativePdf, DETAIL_Z } from '../pdfrender.js';
 import { parseDxf, swatch } from '../dxf.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
@@ -27,6 +27,7 @@ const LAYERS = 'gp_layers'; // + order: map ids, top first
 const layerState = () => { try { return { maps: {}, designs: {}, surfaces: {}, team: true, grid: true, order: [], ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, designs: {}, surfaces: {}, team: true, grid: true, order: [] }; } };
 const designOn = (st, id) => st.designs?.[id]?.on !== false;
 const surfaceOn = (st, id) => st.surfaces?.[id]?.on !== false;
+const reliefOn = (st, id) => st.surfaces?.[id]?.relief === true;
 // maps top first: the saved order, then any newer map on top
 const ordered = (maps, st) => [...maps.filter((m) => !st.order.includes(m.id)), ...st.order.map((id) => maps.find((m) => m.id === id)).filter(Boolean)];
 function applyOrder(map, maps, st) { // MapLibre draws later layers on top: move each just under the grid, bottom map first
@@ -54,6 +55,10 @@ function tileProtocol() {
       blob = await readTile(m, z, x, y);
     }
     return { data: blob ? await blob.arrayBuffer() : EMPTY_TILE };
+  });
+  window.maplibregl.addProtocol('relief', async (params) => {
+    const [id, z, x, y] = params.url.slice('relief://'.length).split('/'), s = live?.surfaces?.find((r) => r.id === id);
+    return { data: s ? await reliefTile(s, +z, +x, +y) : EMPTY_TILE };
   });
 }
 function addPdfLayer(map, m, st) {
@@ -207,6 +212,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   const [designs, surfaces] = await Promise.all([listDesigns(), listSurfaces()]);
   if (live?.map !== map) return map; // the user left this screen meanwhile
   live.designs = designs; live.surfaces = surfaces;
+  for (const x of surfaces) addReliefLayer(map, x, reliefOn(st, x.id));
   for (const d of live.designs) addDesignLayer(map, d, designOn(st, d.id));
   showDesignInfo();
   await loadFeatures(ctx);
@@ -299,7 +305,8 @@ async function pullSurfaces(ctx) {
   const st = layerState();
   for (const d of live.designs || []) if (!designs.some((x) => x.id === d.id)) removeDesignLayer(live.map, d.id);
   for (const d of designs) addDesignLayer(live.map, d, designOn(st, d.id));
-  for (const x of live.surfaces || []) if (!surfaces.some((y) => y.id === x.id)) forgetSurface(x.id);
+  for (const x of live.surfaces || []) if (!surfaces.some((y) => y.id === x.id)) { forgetSurface(x.id); removeReliefLayer(live.map, x.id); }
+  for (const x of surfaces) addReliefLayer(live.map, x, reliefOn(st, x.id));
   live.designs = designs; live.surfaces = surfaces; showDesignInfo();
   toast('Desain dan EOM dari admin sudah diperbarui');
 }
@@ -390,7 +397,7 @@ export const petaActions = {
   },
   async 'surface-del'(ctx, el) {
     const x = (await listSurfaces()).find((s) => s.id === el.dataset.surface); if (!x || !confirm(`Hapus EOM "${x.name}" dari HP ini?`)) return;
-    await deleteSurface(x.id); forgetSurface(x.id);
+    await deleteSurface(x.id); forgetSurface(x.id); removeReliefLayer(live?.map, x.id);
     const st = layerState(); delete st.surfaces?.[x.id]; saveLayers(st);
     if (live) live.surfaces = await listSurfaces(); showDesignInfo();
     await layersSheet(ctx);
@@ -506,7 +513,7 @@ async function runEomImport(ctx, file) {
   try {
     const { importEom } = await import('../eomimport.js');
     const m = await importEom(file, { signal: importing.signal, onProgress: (f) => { bar.firstElementChild.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses EOM: ${Math.round(f * 100)}%`; } });
-    if (live) { live.surfaces = await listSurfaces(); showDesignInfo(); }
+    if (live) { live.surfaces = await listSurfaces(); if (live.map) addReliefLayer(live.map, m, false); showDesignInfo(); }
     await layersSheet(ctx, `${m.name} siap dipakai (${mb(m.bytes)}).`);
   } catch (e) {
     await layersSheet(ctx, e.name === 'AbortError' ? 'Impor dibatalkan.' : (e.message || 'Gagal memproses EOM'));
@@ -526,7 +533,7 @@ async function layersSheet(ctx, msg = '') {
       ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>Desain${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis</small></label>
         <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button>${d.server ? '' : `<button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button>`}</div></li>`).join('')}
       ${surfaces.map((x) => `<li><label class="lrow"><input type="checkbox" data-surface="${x.id}" ${surfaceOn(st, x.id) ? 'checked' : ''}><b>${esc(x.name)}</b><small>EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}</small></label>
-        <div class="lctl"><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button>${x.server ? '' : `<button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button>`}</div></li>`).join('')}
+        <div class="lctl"><label class="lrow"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}>Relief</label><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button>${x.server ? '' : `<button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button>`}</div></li>`).join('')}
       <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
       <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
     </ul>
@@ -557,7 +564,11 @@ async function layersSheet(ctx, msg = '') {
   $('dxf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) dxfSheet(ctx, file); });
   $('eom-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) runEomImport(ctx, file); });
   s.querySelectorAll('[data-surface][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
-    const st2 = layerState(); st2.surfaces = { ...st2.surfaces, [el.dataset.surface]: { on: el.checked } }; saveLayers(st2); showDesignInfo();
+    const st2 = layerState(); st2.surfaces = { ...st2.surfaces, [el.dataset.surface]: { ...st2.surfaces?.[el.dataset.surface], on: el.checked } }; saveLayers(st2); showDesignInfo();
+  }));
+  s.querySelectorAll('[data-relief]').forEach((el) => el.addEventListener('change', () => {
+    const st2 = layerState(); st2.surfaces = { ...st2.surfaces, [el.dataset.relief]: { ...st2.surfaces?.[el.dataset.relief], relief: el.checked } }; saveLayers(st2);
+    if (map) showRelief(map, el.dataset.relief, el.checked);
   }));
   s.querySelectorAll('[data-design][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
     const st2 = layerState(); st2.designs = { ...st2.designs, [el.dataset.design]: { on: el.checked } }; saveLayers(st2);

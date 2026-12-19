@@ -185,6 +185,16 @@ await sleep(1500);
 const zline = await js("document.querySelector('#cc-z').hidden ? '(hidden)' : document.querySelector('#cc-z').textContent");
 check(zline === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0', `EOM line: ${zline}`);
 sh('adb exec-out screencap -p > emu-eom.png');
+const relief = await js(`(async () => {
+  const [{ listSurfaces }, { reliefTile }, { fromUtm50 }] = await Promise.all([import('./js/tilestore.js'), import('./js/surfacemap.js'), import('./js/utm.js')]);
+  const s = (await listSurfaces())[0], p = fromUtm50(577000, 129300), z = 16, k = 2 ** z;
+  const x = Math.floor((p.lon + 180) / 360 * k), y = Math.floor((1 - Math.log(Math.tan(p.lat * Math.PI / 180) + 1 / Math.cos(p.lat * Math.PI / 180)) / Math.PI) / 2 * k);
+  const bmp = await createImageBitmap(new Blob([await reliefTile(s, z, x, y)], { type: 'image/png' }));
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0);
+  const d = cx.getImageData(0, 0, 256, 256).data; let shaded = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) shaded++;
+  return shaded;
+})()`);
+check(relief > 1000, `relief tile drawn in this WebView (${relief} shaded pixels)`);
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);

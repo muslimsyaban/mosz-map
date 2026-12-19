@@ -1,6 +1,7 @@
 """E2E: import a design DXF on the device, map its colours, read crest/toe/design Z at the crosshair (demo api).
 Run: python3 tests/e2e_design.py   (E2E_DXF=/path/real.dxf also checks the owner's file, locally only)"""
-import asyncio, os, subprocess, sys, time
+import asyncio, io, os, subprocess, sys, time
+from PIL import Image
 from playwright.async_api import async_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -8,6 +9,13 @@ PORT = 8819
 URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
 GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
 MINI = os.path.join(ROOT, 'tests', 'fixtures', 'mini-design.dxf')
+
+
+async def pixel(pg, e, n):
+    xy = await pg.evaluate(f"(() => {{ const p = window.__fromUtm({e}, {n}); const s = window.__map.project([p.lon, p.lat]); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + s.x, r.top + s.y]; }})()")
+    shot = Image.open(io.BytesIO(await pg.screenshot())).convert('RGB')
+    assert 0 <= xy[0] < shot.width and 0 <= xy[1] < shot.height, ('point off screen', e, n, xy)
+    return shot.getpixel((round(xy[0]), round(xy[1])))
 
 
 async def open_layers(pg):  # tap Lapisan and wait until the panel is on screen, as a user would
@@ -85,6 +93,16 @@ async def run():
         await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0'")
         await centre_at(pg, 576800, 129330)  # pit floor, 140 m from any design line: EOM only
         await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'EOM 115,0'")
+        # relief: off by default, shades the ground where the EOM is when switched on
+        await centre_at(pg, 576600, 129330)  # the EOM's west edge (E 576500) on screen
+        before = await pixel(pg, 576700, 129320)
+        await open_layers(pg); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
+        await pg.wait_for_function("window.__map.getLayoutProperty(window.__map.getStyle().layers.find(l => l.id.startsWith('relief-')).id, 'visibility') === 'visible'")
+        await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000); await pg.wait_for_timeout(500)
+        after = await pixel(pg, 576700, 129320)
+        assert after[0] < before[0] - 15, ('relief shading expected', before, after)
+        outside = await pixel(pg, 576440, 129320)  # 60 m west of the EOM edge, still on screen: untouched
+        assert abs(outside[0] - before[0]) < 6, ('no relief outside the EOM', before, outside)
         await centre_at(pg, 575000, 129400)  # outside both
         await pg.wait_for_function("document.querySelector('#cc-z').hidden && document.querySelector('#cc-dsg').hidden")
         # EOM switched off, then deleted
@@ -142,6 +160,11 @@ async def run():
                     await centre_at(pg, e + 6, n + 6, 18)
                     await pg.wait_for_function("!document.querySelector('#cc-z').hidden && document.querySelector('#cc-z').textContent.includes('EOM')", timeout=20000)
                     print('  readout with EOM:', (await pg.inner_text('#center-chip')).replace('\n', ' | '))
+                    await open_layers(pg); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
+                    await centre_at(pg, e + 6, n + 6, 16)
+                    t1 = time.time()
+                    await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=60000); await pg.wait_for_timeout(800)
+                    print(f'  relief drawn in {time.time() - t1:.1f} s')
             await pg.screenshot(path='/tmp/design-real.png')
         await b.close()
     assert not errors, errors
