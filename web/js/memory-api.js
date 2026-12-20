@@ -3,7 +3,7 @@ import { TYPES } from './types.js';
 
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const norm = (c) => String(c || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-const fmt = (n) => `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}`;
+const fmt = (n) => (n.length === 11 ? `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}` : n);
 const err = (code, msg = code) => Object.assign(new Error(msg), { code });
 const uuid = () => crypto.randomUUID();
 
@@ -141,9 +141,13 @@ export function makeMemoryApi({ store, session }) {
       const d = db(); admin(d); const m = d.members.find((x) => x.id === id && x.role !== 'admin');
       if (m) Object.assign(m, { name, role, pits: pits?.length ? pits : null, active }); save(d);
     },
-    async issueCode(memberId) {
+    async issueCode(memberId, chosen) {
       const d = db(); const me = admin(d); let n;
-      do { n = d.workspace.prefix; for (let i = 0; i < 8; i++) n += ALPH[crypto.getRandomValues(new Uint8Array(1))[0] % 32]; } while (d.codes.some((c) => c.code_norm === n));
+      if (chosen && chosen.trim()) {
+        n = norm(chosen);
+        if (n.length < 8) throw err('denied', 'Kode minimal 8 huruf atau angka');
+        if (d.codes.some((c) => c.code_norm === n)) throw err('denied', 'Kode sudah dipakai');
+      } else do { n = d.workspace.prefix; for (let i = 0; i < 8; i++) n += ALPH[crypto.getRandomValues(new Uint8Array(1))[0] % 32]; } while (d.codes.some((c) => c.code_norm === n));
       d.codes.push({ code_norm: n, workspace_id: me.workspace_id, member_id: memberId, active: true }); save(d); return fmt(n);
     },
     async revokeCode(code) { const d = db(); admin(d); const c = d.codes.find((x) => x.code_norm === norm(code)); if (c) c.active = false; save(d); },

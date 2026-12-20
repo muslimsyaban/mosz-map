@@ -69,16 +69,24 @@ export async function anggotaView(ctx) {
     <tbody>${rows || '<tr><td colspan="6" class="hint">Belum ada anggota</td></tr>'}</tbody></table></div>`);
 }
 const pitsOf = (v) => (v === 'Semua' ? null : [v]);
+// '' = random code, null = cancelled
+const askCode = () => prompt('Kode sendiri yang mudah diingat, mis. untuk tamu (minimal 8 huruf/angka).\nKosongkan untuk kode acak.', '');
 export const anggotaActions = {
   async add(ctx) {
     const name = $('new-name').value.trim(); if (!name) return toast('Isi nama anggota');
     await ctx.api.createMember(name, $('new-role').value, pitsOf($('new-pit').value)); ctx.render();
   },
-  async issue(ctx, el) { const c = await ctx.api.issueCode(el.dataset.id); toast(`Kode baru ${c}`); ctx.render(); },
+  async issue(ctx, el) {
+    const chosen = askCode(); if (chosen === null) return;
+    try { const c = await ctx.api.issueCode(el.dataset.id, chosen); toast(`Kode baru ${c}`); ctx.render(); } catch (e) { toast(e.message); }
+  },
   async replace(ctx, el) {
     if (!confirm('Ganti kode? Kode lama dinonaktifkan dan perangkat yang memakainya harus masuk lagi dengan kode baru.')) return;
-    for (const c of (await ctx.api.codes()).filter((x) => x.member_id === el.dataset.id && x.active)) await ctx.api.revokeCode(c.code);
-    const c = await ctx.api.issueCode(el.dataset.id); toast(`Kode baru ${c}`); ctx.render();
+    const chosen = askCode(); if (chosen === null) return;
+    const old = (await ctx.api.codes()).filter((x) => x.member_id === el.dataset.id && x.active);
+    let c; try { c = await ctx.api.issueCode(el.dataset.id, chosen); } catch (e) { return toast(e.message); } // the old code stays if the new one is refused
+    for (const o of old) await ctx.api.revokeCode(o.code);
+    toast(`Kode baru ${c}`); ctx.render();
   },
   async revoke(ctx, el) { if (!confirm(`Nonaktifkan kode ${el.dataset.code}? Perangkat yang memakai kode ini berhenti sinkron.`)) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
   async backup(ctx) {

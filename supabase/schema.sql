@@ -44,7 +44,7 @@ create or replace function norm_code(p text) returns text language sql immutable
   $$ select upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g')) $$;
 
 create or replace function fmt_code(p_norm text) returns text language sql immutable as
-  $$ select substr(p_norm,1,3) || '-' || substr(p_norm,4,4) || '-' || substr(p_norm,8,4) $$;
+  $$ select case when length(p_norm) = 11 then substr(p_norm,1,3) || '-' || substr(p_norm,4,4) || '-' || substr(p_norm,8,4) else p_norm end $$;
 
 -- The member behind the current session: the admin's own login, or a device bound to an active code.
 create or replace function current_member() returns member
@@ -99,7 +99,9 @@ begin
    where id = p_member and workspace_id = (current_member()).workspace_id and role <> 'admin';
 end $$;
 
-create or replace function issue_code(p_member uuid) returns text
+-- p_code: an easy code the admin chooses (e.g. for a guest), at least 8 letters/digits; null = random GAM-XXXX-XXXX
+drop function if exists issue_code(uuid);
+create or replace function issue_code(p_member uuid, p_code text default null) returns text
 language plpgsql security definer set search_path = public, extensions as $$
 declare
   alph constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -109,13 +111,17 @@ begin
   select w.prefix into v_prefix from member m join workspace w on w.id = m.workspace_id
    where m.id = p_member and m.workspace_id = (current_member()).workspace_id;
   if v_prefix is null then raise exception 'Anggota tidak ditemukan'; end if;
-  loop
+  if nullif(trim(p_code), '') is not null then
+    v_norm := norm_code(p_code);
+    if length(v_norm) < 8 then raise exception 'Kode minimal 8 huruf atau angka'; end if;
+    if exists (select 1 from access_code where code_norm = v_norm) then raise exception 'Kode sudah dipakai'; end if;
+  else loop
     v_norm := v_prefix;
     for i in 1..8 loop
       v_norm := v_norm || substr(alph, 1 + (get_byte(gen_random_bytes(1), 0) % 32), 1);
     end loop;
     exit when not exists (select 1 from access_code where code_norm = v_norm);
-  end loop;
+  end loop; end if;
   insert into access_code(code_norm, workspace_id, member_id)
   values (v_norm, (current_member()).workspace_id, p_member);
   return fmt_code(v_norm);
@@ -424,7 +430,7 @@ grant usage on schema public to authenticated, service_role;
 grant select on workspace, member, access_code, device, feature_type, member_permission, feature, history to service_role;
 grant execute on function current_member(), is_admin(), me(), norm_code(text), fmt_code(text),
   create_workspace(text, text), create_member(text, text, text[]), update_member(uuid, text, text, text[], boolean),
-  issue_code(uuid), revoke_code(text), redeem_code(text, text), default_perm(text, text, boolean), perm(text, boolean),
+  issue_code(uuid, text), revoke_code(text), redeem_code(text, text), default_perm(text, text, boolean), perm(text, boolean),
   can_view(text), can_write(text), set_permission(uuid, text, boolean, boolean), my_types(),
   next_name(uuid, text, text), upsert_features(jsonb), restore_feature(uuid), deleted_since(timestamptz) to authenticated;
 

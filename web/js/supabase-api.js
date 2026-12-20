@@ -45,7 +45,7 @@ export function makeSupabaseApi(url, key) {
     members: () => all(() => sb.from('member').select('*').order('created_at')),
     createMember: (name, role, pits) => call('create_member', { p_name: name, p_role: role, p_pits: pits?.length ? pits : null }),
     updateMember: (id, { name, role, pits, active }) => call('update_member', { p_member: id, p_name: name, p_role: role, p_pits: pits?.length ? pits : null, p_active: active }),
-    issueCode: (memberId) => call('issue_code', { p_member: memberId }),
+    issueCode: (memberId, chosen) => call('issue_code', { p_member: memberId, p_code: chosen || null }),
     revokeCode: (code) => call('revoke_code', { p_code: code }),
     async codes() {
       const [codes, devices] = await Promise.all([all(() => sb.from('access_code').select('*')), all(() => sb.from('device').select('*'))]);
