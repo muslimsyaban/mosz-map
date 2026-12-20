@@ -10,6 +10,10 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v4
+      # the rock mass app is served from its own repo's code, unchanged, at web/rockmass (spec: same code, not a copy)
+      - uses: actions/checkout@v4
+        with: { repository: muslimsyaban/rockmass, path: web/rockmass }
+      - run: rm -rf web/rockmass/.git
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: d

@@ -196,6 +196,31 @@ const relief = await js(`(async () => {
 })()`);
 check(relief > 1000, `relief tile drawn in this WebView (${relief} shaded pixels)`);
 
+// 4d. rock mass at a point: the rock mass app (its own code) in a frame, station tied to the point, Back key, sync
+await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
+  const m = (await api.codes()).find((c) => c.code === 'GAM-7K3P-Q9XD').member_id; await api.setPermission(m, 'rockmass', true, true);
+  await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
+await js("location.hash = '#/catat'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
+await until("!!document.querySelector('#type option[value=rockmass]')", 20000);
+await js("(() => { const t = document.querySelector('#type'); t.value = 'rockmass'; t.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#e').value = '577000'; document.querySelector('#n').value = '129300'; document.querySelector('[data-act=save]').click(); })()");
+await until("window.__memoryApi.features().then((fs) => fs.some((f) => f.type_code === 'rockmass'))", 20000);
+const rmId = await js("window.__memoryApi.features().then((fs) => fs.find((f) => f.type_code === 'rockmass').id)");
+await js(`location.hash = '#/rm?id=${rmId}'`);
+const frameDoc = "document.querySelector('#rm-frame')?.contentDocument";
+await until(`!!${frameDoc}?.querySelector('[data-act=newJoint]')`, 30000);
+check(await js("document.querySelector('#rm-frame').getBoundingClientRect().height > innerHeight * 0.7"), 'rock mass opens full screen for the point');
+await js(`${frameDoc}.querySelector('[data-act=newJoint]').click()`);
+await until(`${frameDoc}.location.hash.includes('/j/') && !!${frameDoc}.querySelector('input[data-part=b]')`, 10000);
+await js(`(() => { const d = ${frameDoc}; for (const [part, v] of [['a', '120'], ['b', '60']]) { const el = d.querySelector('input[data-orient=j][data-part=' + part + ']'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+await sleep(800);
+sh('adb exec-out screencap -p > emu-rockmass.png');
+sh('adb shell input keyevent 4'); await sleep(1200);
+check(/^#\/st\/[^/]+$/.test(await js(`${frameDoc}?.location.hash || ''`)), 'Back key: joint page -> station');
+sh('adb shell input keyevent 4'); await sleep(2500);
+check((await js('location.hash')) === '#/peta', `Back key: station -> map (${await js('location.hash')})`);
+const synced = await js("window.__memoryApi.features().then((fs) => JSON.stringify(fs.find((f) => f.type_code === 'rockmass').attrs.rockmass?.joints?.[0] || null))");
+check(/"dipDir":120/.test(synced) && /"dip":60/.test(synced), `station and joint sent with the point (${synced})`);
+
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));

@@ -162,3 +162,8 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .plist li > div { flex: 1; min-width: 0; }
 .plist li:active { background: #f3f5f8; }
 .sheet-head .btns { display: flex; gap: 6px; }
+
+/* rock mass for a point: its own app, full screen in a frame under a slim bar */
+.rm-wrap { height: 100%; display: flex; flex-direction: column; }
+.rm-wrap .msg:empty { display: none; }
+.rm-wrap iframe { flex: 1; width: 100%; border: 0; min-height: 0; background: #fff; }

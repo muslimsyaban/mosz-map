@@ -11,6 +11,7 @@ import { petaView, petaMounted, petaActions, unmountMap, closeSheet } from './vi
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions } from './views/track.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges } from './views/admin.js';
+import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './views/rockmass.js';
 
 const api = makeApi(config);
 const outbox = createOutbox({ get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v) }, api);
@@ -46,6 +47,7 @@ addRoute(/^#\/peta$/, petaView, petaActions, petaMounted);
 addRoute(/^#\/garis(\?.*)?$/, garisView, garisActions, garisMounted);
 addRoute(/^#\/track$/, trackView, trackActions, trackMounted);
 addRoute(/^#\/titik$/, titikView, titikActions);
+addRoute(/^#\/rm\?id=[^&]+$/, rockmassView, rockmassActions, rockmassMounted);
 addRoute(/^#\/masuk-admin$/, masukView, masukActions);
 addRoute(/^#\/data$/, dataView, dataActions, null, dataChanges);
 addRoute(/^#\/admin$/, anggotaView, anggotaActions, null, anggotaChanges);
@@ -93,6 +95,7 @@ window.__onBack = () => {
   const sheet = document.getElementById('sheet');
   if (sheet && !sheet.hidden) { closeSheet(sheet); return true; }
   const h = location.hash;
+  if (h.startsWith('#/rm?')) return rockmassBack() || (stepBack(home()), true);
   if (!me || h === home() || h === '#/' || h === '') return false;
   stepBack(home());
   return true;

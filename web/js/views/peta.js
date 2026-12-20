@@ -322,6 +322,7 @@ export async function petaMounted(ctx) {
       live.tapped = { name: p.name || p.label, geom: hit?.geometry };
       sheet(`<div class="sheet-head"><div><b>${esc(p.name || 'Belum bernama')}</b> <span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.label)}</div><button class="btn small" data-act="close" aria-label="Tutup">Tutup</button></div>
         <p class="hint">${esc(p.pit)}${p.updated_at ? `, ${fmtTime(p.updated_at)}` : ''}${p.pending === true || p.pending === 'true' ? ', belum terkirim' : ''}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}
+        ${p.type_code === 'rockmass' ? `<button class="btn primary" data-act="rm-open" data-id="${esc(p.id)}" style="margin-top:10px">Buka rock mass</button>` : ''}
         <button class="btn" data-act="nav" style="margin-top:10px">Navigasi ke sini</button>`);
     },
   });
@@ -391,6 +392,7 @@ export const petaActions = {
   'import-cancel'() { importing?.abort(); },
   'dxf-pick'() { $('dxf-file').click(); },
   'eom-pick'() { $('eom-file').click(); },
+  'rm-open'(ctx, el) { closeSheet(); ctx.go(`#/rm?id=${el.dataset.id}`); },
   async 'surface-zoom'(ctx, el) {
     const x = (await listSurfaces()).find((s) => s.id === el.dataset.surface); if (!x || !live) return;
     const [e0, n0, e1, n1] = x.bbox; live.map.fitBounds([ll(e0, n0), ll(e1, n1)], { padding: 30, duration: 500 }); sheet('');
