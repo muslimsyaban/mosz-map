@@ -205,6 +205,7 @@ await until("!!document.querySelector('#type option[value=rockmass]')", 20000);
 await js("(() => { const t = document.querySelector('#type'); t.value = 'rockmass'; t.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#e').value = '577000'; document.querySelector('#n').value = '129300'; document.querySelector('[data-act=save]').click(); })()");
 await until("window.__memoryApi.features().then((fs) => fs.some((f) => f.type_code === 'rockmass'))", 20000);
 const rmId = await js("window.__memoryApi.features().then((fs) => fs.find((f) => f.type_code === 'rockmass').id)");
+await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); // opened from the map, as a user does
 await js(`location.hash = '#/rm?id=${rmId}'`);
 const frameDoc = "document.querySelector('#rm-frame')?.contentDocument";
 await until(`!!${frameDoc}?.querySelector('[data-act=newJoint]')`, 30000);
