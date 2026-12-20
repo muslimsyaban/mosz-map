@@ -439,12 +439,14 @@ grant execute on function current_member(), is_admin(), me(), norm_code(text), f
 create table if not exists surface (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references workspace(id) on delete cascade,
-  kind text not null check (kind in ('eom', 'design')),
+  kind text not null,
   name text not null,
   meta jsonb not null default '{}',
   active boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table surface drop constraint if exists surface_kind_check;
+alter table surface add constraint surface_kind_check check (kind in ('eom', 'design', 'pdf')); -- pdf: monthly map, the admin keeps the latest 3
 alter table surface enable row level security;
 drop policy if exists surface_read on surface;
 create policy surface_read on surface for select to authenticated using (workspace_id = (current_member()).workspace_id);
@@ -469,7 +471,8 @@ begin
   if not is_admin() then raise exception 'Hanya admin'; end if;
   select * into r from surface where id = p_id and workspace_id = (current_member()).workspace_id;
   if r.id is null then raise exception 'Tidak ditemukan'; end if;
-  update surface set active = (id = p_id) where workspace_id = r.workspace_id and kind = r.kind;
+  if r.kind = 'pdf' then update surface set active = true where id = p_id; -- several monthly maps stay available
+  else update surface set active = (id = p_id) where workspace_id = r.workspace_id and kind = r.kind; end if;
 end $$;
 grant execute on function add_surface(text, text, jsonb), activate_surface(uuid) to authenticated;
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Drives the debug APK in an Android emulator through the WebView's DevTools socket and presses the real
 // Android Back key (adb keyevent 4). Run by .github/workflows/android-e2e.yml after the app is started.
 import { execSync } from 'node:child_process';
@@ -221,6 +222,20 @@ sh('adb shell input keyevent 4'); await sleep(2500);
 check((await js('location.hash')) === '#/peta', `Back key: station -> map (${await js('location.hash')})`);
 const synced = await js("window.__memoryApi.features().then((fs) => JSON.stringify(fs.find((f) => f.type_code === 'rockmass').attrs.rockmass?.joints?.[0] || null))");
 check(/"dipDir":120/.test(synced) && /"dip":60/.test(synced), `station and joint sent with the point (${synced})`);
+
+// 4e. the admin's monthly PDF: offered in Lapisan, downloaded on a tap, handed to Android in pieces, drawn natively
+const geoB64 = readFileSync('tests/fixtures/mini-geo.pdf').toString('base64');
+await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
+  const bytes = Uint8Array.from(atob('${geoB64}'), (c) => c.charCodeAt(0));
+  await api.addSurface('pdf', 'Peta Desember', { bytes: bytes.length }, new Blob([bytes]));
+  await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
+await js("document.querySelector('[data-act=layers]').click()");
+await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=pdf-get]')", 20000);
+check(await tapEl('[data-act=pdf-get]'), 'tapped Unduh on the admin\'s PDF');
+await until("/siap dipakai|Gagal|tidak/.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
+const adminMap = await js("import('./js/tilestore.js').then(async (t) => JSON.stringify((await t.listMaps()).filter((m) => m.serverId).map((m) => ({ native: m.native, size: m.size, name: m.name }))))");
+check(/"native":true/.test(adminMap) && /Peta Desember/.test(adminMap), `admin PDF downloaded and drawn by Android (${adminMap}; ${await js("document.querySelector('#layer-msg').textContent")})`);
+await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);

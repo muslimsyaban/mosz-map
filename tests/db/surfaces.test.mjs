@@ -72,3 +72,15 @@ test('admin removes a surface and its file', async () => {
   assert.equal((await rows(db, 'select * from surface')).length, 0);
   assert.equal((await rows(db, 'select * from storage.objects')).length, 0);
 });
+
+test('monthly PDF maps: a new one does not retire the others', async () => {
+  const { db, ws } = await setup();
+  await actAs(db, uid(1));
+  for (const name of ['Peta Okt', 'Peta Nov']) {
+    const r = await one(db, "select * from add_surface('pdf', $1, '{}')", [name]);
+    await put(db, `${ws}/${r.id}.pdf`);
+    await db.query('select activate_surface($1)', [r.id]);
+  }
+  assert.deepEqual((await rows(db, "select name from surface where active and kind = 'pdf' order by name")).map((r) => r.name), ['Peta Nov', 'Peta Okt']);
+  await assert.rejects(db.query("select add_surface('foto', 'X', '{}')"), /check/);
+});

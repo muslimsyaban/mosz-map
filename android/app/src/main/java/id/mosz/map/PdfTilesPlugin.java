@@ -74,20 +74,53 @@ public class PdfTilesPlugin extends Plugin {
                     int n;
                     while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
                 }
-                PdfRenderer r = open(out.getAbsolutePath()); // also proves Android can read this PDF
-                PdfRenderer.Page page = r.openPage(0);
-                JSObject o = new JSObject();
-                o.put("path", out.getAbsolutePath());
-                o.put("name", name);
-                o.put("size", out.length());
-                o.put("pageW", page.getWidth());
-                o.put("pageH", page.getHeight());
-                page.close();
-                call.resolve(o);
+                call.resolve(describe(out, name));
             } catch (Exception e) {
                 out.delete();
                 call.reject("PDF tidak bisa dibuka: " + e.getMessage(), "OPEN");
             }
+        });
+    }
+
+    // path, size and page size of a PDF in files/maps; opening it also proves Android can read it
+    private JSObject describe(File out, String name) throws Exception {
+        PdfRenderer r = open(out.getAbsolutePath());
+        PdfRenderer.Page page = r.openPage(0);
+        JSObject o = new JSObject();
+        o.put("path", out.getAbsolutePath());
+        o.put("name", name);
+        o.put("size", out.length());
+        o.put("pageW", page.getWidth());
+        o.put("pageH", page.getHeight());
+        page.close();
+        return o;
+    }
+
+    // a PDF downloaded by the page (the admin's monthly map), written in base64 pieces to files/maps/<id>.pdf
+    @PluginMethod
+    public void write(PluginCall call) {
+        String id = safe(call.getString("id"));
+        String data = call.getString("data", "");
+        boolean append = call.getBoolean("append", false);
+        worker.execute(() -> {
+            File out = new File(mapsDir(), id + ".pdf");
+            try (OutputStream os = new FileOutputStream(out, append)) {
+                os.write(android.util.Base64.decode(data, android.util.Base64.DEFAULT));
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Gagal menyimpan peta: " + e.getMessage(), "WRITE");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void inspect(PluginCall call) {
+        String id = safe(call.getString("id"));
+        String name = call.getString("name", "peta");
+        worker.execute(() -> {
+            File out = new File(mapsDir(), id + ".pdf");
+            try { call.resolve(describe(out, name)); }
+            catch (Exception e) { out.delete(); call.reject("PDF tidak bisa dibuka: " + e.getMessage(), "OPEN"); }
         });
     }
 

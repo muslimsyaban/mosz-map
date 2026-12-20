@@ -2,7 +2,7 @@
 // EOM: 'MOSZEOM1', 4-byte little-endian index length, JSON index { meta, tiles: [[key, length]] }, then the packed tiles.
 const MAGIC = 'MOSZEOM1';
 // where a surface row's file sits in the 'surfaces' bucket
-export const surfacePath = (row) => `${row.workspace_id}/${row.id}.${row.kind === 'eom' ? 'bin' : 'json'}`;
+export const surfacePath = (row) => `${row.workspace_id}/${row.id}.${{ eom: 'bin', pdf: 'pdf' }[row.kind] || 'json'}`;
 
 export function packEom(meta, tiles) {
   const index = new TextEncoder().encode(JSON.stringify({ meta, tiles: tiles.map(([k, b]) => [k, b.byteLength]) }));

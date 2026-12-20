@@ -8,15 +8,27 @@ const MIN_Z = 12, PRE_MAX = 15, MAX_Z = 20; // 256 px tiles show one level up: u
 const NO_GEO = 'PDF ini tidak punya georeferensi (bukan GeoPDF). Ekspor ulang dari QGIS/Avenza sebagai GeoPDF.';
 const aborted = (signal) => { if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError'); };
 
-// APK: Android picks and copies the file and draws with its own PDF engine; only the georeference is read here
-export async function importPdfNative({ onProgress = () => {}, signal } = {}) {
+// a downloaded PDF (the admin's monthly map) handed to Android in pieces, as if it had been picked
+async function writeNative(plugin, id, file) {
+  const CHUNK = 3 << 20; // 3 MB: few bridge calls, modest memory
+  for (let at = 0; at < file.size; at += CHUNK) {
+    const buf = new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer());
+    let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    await plugin.write({ id, data: btoa(bin), append: at > 0 });
+  }
+  return plugin.inspect({ id, name: file.name });
+}
+
+// APK: Android picks (or gets) the file and draws with its own PDF engine; only the georeference is read here.
+// file + serverId: the admin's map, downloaded by the page
+export async function importPdfNative({ onProgress = () => {}, signal, file, serverId } = {}) {
   const plugin = nativePdf(), id = `m${Date.now().toString(36)}`;
-  const picked = await plugin.pick({ id });
+  const picked = file ? await writeNative(plugin, id, file) : await plugin.pick({ id });
   try {
     const meta = parseGeoPdf(new Uint8Array(await (await fetch(fileUrl(picked.path))).arrayBuffer()));
     if (!meta) throw new Error(NO_GEO);
     const g = makeGeoref(meta), bounds = pdfBounds(g);
-    const map = { id, native: true, path: picked.path, pageH: picked.pageH, name: picked.name.replace(/\.pdf$/i, ''), bounds: [bounds.west, bounds.south, bounds.east, bounds.north], minzoom: MIN_Z, maxzoom: MAX_Z, preMax: PRE_MAX, ...meta, created: Date.now(), size: picked.size };
+    const map = { id, native: true, path: picked.path, pageH: picked.pageH, name: picked.name.replace(/\.pdf$/i, ''), bounds: [bounds.west, bounds.south, bounds.east, bounds.north], minzoom: MIN_Z, maxzoom: MAX_Z, preMax: PRE_MAX, ...meta, created: Date.now(), size: picked.size, ...(serverId ? { serverId } : {}) };
     const blocks = tileBlocks(bounds, MIN_Z, PRE_MAX);
     for (let i = 0; i < blocks.length; i++) {
       aborted(signal);
@@ -32,7 +44,7 @@ export async function importPdfNative({ onProgress = () => {}, signal } = {}) {
   }
 }
 
-export async function importPdf(file, { onProgress = () => {}, signal } = {}) {
+export async function importPdf(file, { onProgress = () => {}, signal, serverId } = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const meta = parseGeoPdf(bytes);
   if (!meta) throw new Error(NO_GEO);
@@ -52,7 +64,7 @@ export async function importPdf(file, { onProgress = () => {}, signal } = {}) {
       await putTiles(entries);
       onProgress((i + 1) / blocks.length);
     }
-    const map = { id, name: file.name.replace(/\.pdf$/i, ''), bounds: [bounds.west, bounds.south, bounds.east, bounds.north], minzoom: MIN_Z, maxzoom: MAX_Z, preMax: PRE_MAX, ...meta, created: Date.now(), size };
+    const map = { id, name: file.name.replace(/\.pdf$/i, ''), bounds: [bounds.west, bounds.south, bounds.east, bounds.north], minzoom: MIN_Z, maxzoom: MAX_Z, preMax: PRE_MAX, ...meta, created: Date.now(), size, ...(serverId ? { serverId } : {}) };
     await saveMap(map);
     return map;
   } catch (e) {

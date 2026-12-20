@@ -48,6 +48,14 @@ async def run():
         await pg.wait_for_function("[...document.querySelectorAll('tr')].some(r => r.textContent.includes('Desain Des') && r.textContent.includes('Aktif'))")
         assert await pg.locator('[data-act=surf-on]').count() == 1  # now "Desain Jan" waits
 
+        # monthly PDF maps: a plain PDF is refused; the server keeps the 3 newest
+        await pg.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-plain.pdf'))
+        await pg.wait_for_selector('#adm-msg >> text=bukan GeoPDF')
+        for i in range(4):
+            await pg.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-geo.pdf'))
+            await pg.wait_for_function(f"document.querySelectorAll('td').length && [...document.querySelectorAll('tr')].filter(r => r.textContent.includes('Peta PDF')).length === {min(i + 1, 3)}", timeout=20000)
+        await pg.wait_for_selector('#toast >> text=1 peta terlama dihapus')
+
         # a field phone (same demo server): the map pulls the active design and EOM
         await pg.click('[data-act=logout]')
         await pg.wait_for_selector('#code')
@@ -62,6 +70,13 @@ async def run():
         assert await pg.locator('#sheet [data-act=design-del]').count() == 0, 'admin items are not deleted on the phone'
         names = await pg.inner_text('#sheet .layers')
         assert 'Desain Des' in names and 'Desain Jan' not in names, names
+        # the admin's PDF maps wait for a tap (they are big); one is downloaded and drawn
+        assert await pg.locator('#sheet [data-act=pdf-get]').count() == 3
+        await pg.locator('#sheet [data-act=pdf-get]').first.click()
+        await pg.wait_for_selector('#layer-msg >> text=siap dipakai', timeout=60000)
+        assert await pg.locator('#sheet [data-act=pdf-get]').count() == 2
+        await pg.wait_for_selector('#sheet >> text=Dari admin')
+        assert await pg.evaluate("window.__map.getStyle().layers.some(l => l.id.startsWith('pdf-'))")
 
         # admin retires everything: the phone drops its copies on the next pull
         await pg.evaluate("""(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
@@ -69,8 +84,8 @@ async def run():
           await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'tes'); })()""")
         changed = await pg.evaluate("import('./js/surfacesync.js').then(m => m.syncSurfaces(window.__memoryApi))")
         assert changed is True
-        left = await pg.evaluate("import('./js/tilestore.js').then(async t => [(await t.listDesigns()).length, (await t.listSurfaces()).length])")
-        assert left == [0, 0], left
+        left = await pg.evaluate("import('./js/tilestore.js').then(async t => [(await t.listDesigns()).length, (await t.listSurfaces()).length, (await t.listMaps()).length])")
+        assert left == [0, 0, 0], left
         await b.close()
     assert not errors, errors
     print('E2E SURFACE ADMIN PASS')

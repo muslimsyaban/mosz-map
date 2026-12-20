@@ -1,6 +1,8 @@
 // Phones keep the admin's active EOM and design: download what is new, drop what the admin retired.
+// Monthly PDF maps are downloaded by hand (they are big); one the admin retired is dropped here too.
 // Items imported on this device (no `server` flag) are left alone. Returns true when anything changed.
-import { listDesigns, saveDesign, deleteDesign, listSurfaces, saveSurface, deleteSurface } from './tilestore.js';
+import { listDesigns, saveDesign, deleteDesign, listSurfaces, saveSurface, deleteSurface, listMaps, deleteMap } from './tilestore.js';
+import { nativePdf } from './pdfrender.js';
 import { unpackEom, unpackDesign } from './surfacefile.js';
 
 export async function syncSurfaces(api) {
@@ -8,7 +10,7 @@ export async function syncSurfaces(api) {
   const [ds, ss] = await Promise.all([listDesigns(), listSurfaces()]);
   let changed = false;
   for (const r of rows) {
-    if ((r.kind === 'design' ? ds : ss).some((x) => x.id === r.id)) continue;
+    if (r.kind === 'pdf' || (r.kind === 'design' ? ds : ss).some((x) => x.id === r.id)) continue;
     const bytes = await api.downloadSurface(r), created = Date.parse(r.created_at);
     if (r.kind === 'design') {
       const x = await unpackDesign(bytes);
@@ -22,5 +24,10 @@ export async function syncSurfaces(api) {
   const live = new Set(rows.map((r) => r.id));
   for (const d of ds) if (d.server && !live.has(d.id)) { await deleteDesign(d.id); changed = true; }
   for (const s of ss) if (s.server && !live.has(s.id)) { await deleteSurface(s.id); changed = true; }
+  for (const m of await listMaps()) {
+    if (!m.serverId || live.has(m.serverId)) continue;
+    if (m.native) await nativePdf()?.remove({ id: m.id }).catch(() => {});
+    await deleteMap(m.id); changed = true;
+  }
   return changed;
 }

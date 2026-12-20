@@ -306,6 +306,8 @@ async function pullSurfaces(ctx) {
   for (const d of live.designs || []) if (!designs.some((x) => x.id === d.id)) removeDesignLayer(live.map, d.id);
   for (const d of designs) addDesignLayer(live.map, d, designOn(st, d.id));
   for (const x of live.surfaces || []) if (!surfaces.some((y) => y.id === x.id)) { forgetSurface(x.id); removeReliefLayer(live.map, x.id); }
+  const kept = new Set((await listMaps()).map((m) => `pdf-${m.id}`)); // the admin retired a monthly map: its layer goes too
+  for (const l of live.map.getStyle().layers.filter((x) => x.id.startsWith('pdf-') && !kept.has(x.id))) { live.map.removeLayer(l.id); live.map.removeSource(l.id); }
   for (const x of surfaces) addReliefLayer(live.map, x, reliefOn(st, x.id));
   live.designs = designs; live.surfaces = surfaces; showDesignInfo();
   toast('Desain dan EOM dari admin sudah diperbarui');
@@ -390,6 +392,14 @@ export const petaActions = {
   async 'list-flush'(ctx) { await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx); },
   'pdf-pick'(ctx) { if (nativePdf()) runImport(ctx, null); else $('pdf-file').click(); },
   'import-cancel'() { importing?.abort(); },
+  async 'pdf-get'(ctx, el) {
+    const row = adminPdfs.find((r) => r.id === el.dataset.id); if (!row) return;
+    $('sheet').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    $('layer-msg').textContent = `Mengunduh ${row.name}${row.meta?.bytes ? ` (${mb(row.meta.bytes)})` : ''}... sebaiknya pakai WiFi`;
+    let bytes;
+    try { bytes = await ctx.api.downloadSurface(row); } catch (e) { return layersSheet(ctx, e.code === 'offline' ? 'Tidak ada sinyal. Coba lagi saat ada internet.' : 'Gagal mengunduh peta.'); }
+    await runImport(ctx, new File([bytes], `${row.name}.pdf`, { type: 'application/pdf' }), row);
+  },
   'dxf-pick'() { $('dxf-file').click(); },
   'eom-pick'() { $('eom-file').click(); },
   'rm-open'(ctx, el) { closeSheet(); ctx.go(`#/rm?id=${el.dataset.id}`); },
@@ -483,7 +493,8 @@ async function sizeOf(m) {
 
 let importing = null; // AbortController of the import running now
 
-async function runImport(ctx, file) {
+let adminPdfs = []; // the admin's monthly maps this phone has not downloaded yet (filled by layersSheet)
+async function runImport(ctx, file, row = null) {
   const bar = $('import-progress'), out = $('layer-msg'), s = $('sheet');
   importing = new AbortController();
   s.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -494,7 +505,8 @@ async function runImport(ctx, file) {
   try {
     const mod = await import('../pdfimport.js');
     const opts = { signal: importing.signal, onProgress: (f) => { bar.firstElementChild.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses peta: ${Math.round(f * 100)}%`; } };
-    const m = file ? await mod.importPdf(file, opts) : await mod.importPdfNative(opts);
+    const serverId = row?.id;
+    const m = file && !(row && nativePdf()) ? await mod.importPdf(file, { ...opts, serverId }) : await mod.importPdfNative({ ...opts, file, serverId });
     if (live?.map) { addPdfLayer(live.map, m, layerState()); applyOrder(live.map, await listMaps(), layerState()); live.following = false; $('btn-follow')?.classList.remove('on'); live.map.fitBounds(m.bounds, { padding: 30, duration: 0 }); }
     import('../pdfrender.js').then(({ prepareDetail }) => prepareDetail(m)); // field zoom keeps coming in the background
     await layersSheet(ctx, `${m.name} siap dipakai (${mb(await sizeOf(m))}).`);
@@ -525,10 +537,12 @@ async function runEomImport(ctx, file) {
 async function layersSheet(ctx, msg = '') {
   const st = layerState(), maps = ordered(await listMaps(), st);
   const sizes = await Promise.all(maps.map(sizeOf)), designs = await listDesigns(), surfaces = await listSurfaces();
+  adminPdfs = (await Promise.race([ctx.api.surfaces().catch(() => []), new Promise((r) => setTimeout(() => r([]), 4000))]))
+    .filter((r) => r.kind === 'pdf' && !maps.some((m) => m.serverId === r.id)); // offline: just none offered
   sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
     <ul class="layers">
       ${maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
-        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${mb(sizes[i])}</small></label>
+        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${m.serverId ? 'Dari admin, ' : ''}${mb(sizes[i])}</small></label>
         <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
           <button class="btn small icon" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan">▲</button><button class="btn small icon" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''} aria-label="Turunkan">▼</button></div>
         <div class="lctl"><button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small" data-act="map-rename" data-map="${m.id}">Ganti nama</button><button class="btn small" data-act="map-clear" data-map="${m.id}">Hapus detail</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
@@ -536,6 +550,8 @@ async function layersSheet(ctx, msg = '') {
         <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button>${d.server ? '' : `<button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button>`}</div></li>`).join('')}
       ${surfaces.map((x) => `<li><label class="lrow"><input type="checkbox" data-surface="${x.id}" ${surfaceOn(st, x.id) ? 'checked' : ''}><b>${esc(x.name)}</b><small>EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}</small></label>
         <div class="lctl"><label class="lrow"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}>Relief</label><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button>${x.server ? '' : `<button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button>`}</div></li>`).join('')}
+      ${adminPdfs.map((r) => `<li class="lrow"><span><b>${esc(r.name)}</b><br><small>Peta dari admin${r.meta?.bytes ? `, ${mb(r.meta.bytes)}` : ''}, belum diunduh</small></span>
+        <button class="btn small primary" data-act="pdf-get" data-id="${r.id}" style="margin-left:auto">Unduh</button></li>`).join('')}
       <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
       <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
     </ul>

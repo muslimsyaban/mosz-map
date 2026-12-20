@@ -59,7 +59,8 @@ export function makeMemoryApi({ store, session }) {
     },
     async activateSurface(id) {
       admin(db()); const r = surf.rows.find((x) => x.id === id); if (!r) throw err('denied', 'Tidak ditemukan');
-      for (const x of surf.rows) if (x.kind === r.kind) x.active = x.id === id;
+      if (r.kind === 'pdf') r.active = true; // monthly maps stay side by side
+      else for (const x of surf.rows) if (x.kind === r.kind) x.active = x.id === id;
     },
     async removeSurface(row) { admin(db()); surf.rows = surf.rows.filter((x) => x.id !== row.id); surf.files.delete(row.id); },
     async downloadSurface(row) {
