@@ -86,6 +86,14 @@ async function tapEl(sel) {
   sh(`adb shell input tap ${x} ${y}`);
   return true;
 }
+// tap a point of the page (CSS pixels) on the real screen, e.g. a marker on the map
+async function tapAt(cssX, cssY) {
+  const r = await js('({ w: innerWidth })');
+  sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
+  const wv = sh('adb shell cat /sdcard/ui.xml').match(/<node[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  const scale = wv ? (+wv[3] - +wv[1]) / r.w : 1;
+  sh(`adb shell input tap ${Math.round((wv ? +wv[1] : 0) + cssX * scale)} ${Math.round((wv ? +wv[2] : 0) + cssY * scale)}`);
+}
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
@@ -236,6 +244,32 @@ await until("/siap dipakai|Gagal|tidak/.test(document.querySelector('#layer-msg'
 const adminMap = await js("import('./js/tilestore.js').then(async (t) => JSON.stringify((await t.listMaps()).filter((m) => m.serverId).map((m) => ({ native: m.native, size: m.size, name: m.name }))))");
 check(/"native":true/.test(adminMap) && /Peta Desember/.test(adminMap), `admin PDF downloaded and drawn by Android (${adminMap}; ${await js("document.querySelector('#layer-msg').textContent")})`);
 await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
+
+// 4f. instruments: the crack meter on the map, tapped with a finger; a reading over the limit warns and turns it red
+await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
+  await api.saveInstrument({ id: 'CM_P6_01', kind: 'crack', pit: 'Utara', e: 577000, n: 129300, z: 110, limits: { rate: [1, 2, 5], total: [10, 20, 30] } });
+  await api.saveReadings([{ instrument_id: 'CM_P6_01', date: '2026-10-08', vals: { h: 6.3, v: 6 } }, { instrument_id: 'CM_P6_01', date: '2026-10-09', vals: { h: 13.9, v: 13.2 } }]);
+  const m = (await api.codes()).find((c) => c.code === 'GAM-7K3P-Q9XD').member_id; await api.setPermission(m, 'crack', true, true);
+  await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
+await js("location.hash = '#/titik'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
+await js("location.hash = '#/peta'");
+await until("window.__map && window.__map.loaded() && !!window.__map.getLayer('inst')", 30000);
+await js(`new Promise((r) => { const p = window.__fromUtm(577000, 129300); window.__map.once('idle', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })`);
+await sleep(800);
+const mk = await js(`(() => { const p = window.__fromUtm(577000, 129300), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()`);
+await tapAt(mk.x, mk.y);
+await until("!!document.querySelector('#sheet form.reading')", 15000);
+check(true, 'tapped the crack meter on the map: its reading form opened');
+await js("(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; set('rd-date', '2026-10-10'); set('rd-h', '20'); set('rd-v', '20.5'); })()");
+await sleep(400);
+check(/Awas/.test(await js("document.querySelector('#rd-calc').textContent")), `live warning while typing (${await js("document.querySelector('#rd-calc').textContent")})`);
+check(await tapEl('[data-act=rd-save]'), 'tapped Simpan bacaan');
+await sleep(2500);
+const mcol = await js("window.__map.getSource('inst').getData().then((d) => d.features[0].properties.color)");
+const saved = await js("window.__memoryApi.readings().then((rs) => rs.length)");
+check(mcol === '#dc2626' && saved === 3, `reading sent and the marker turned red (${mcol}, ${saved} readings)`);
+sh('adb exec-out screencap -p > emu-instrument.png');
+await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(600);
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
