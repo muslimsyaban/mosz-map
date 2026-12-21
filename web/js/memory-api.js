@@ -43,8 +43,49 @@ export function makeMemoryApi({ store, session }) {
   };
   const admin = (d) => { const me = meOf(d); if (me?.role !== 'admin') throw err('denied', 'Hanya admin'); return me; };
   const surf = { rows: [], files: new Map() }; // demo only: EOM/design files live in memory, gone on reload
+  const inst = (d) => { d.instruments ||= []; d.readings ||= []; d.rainfall ||= []; return d; };
+  const pitOk = (me, p) => !me.pits || me.pits.includes(p);
+  const seesInst = (d, me, i) => me && perm(d, me, i.kind, false) && pitOk(me, i.pit);
+  const newer = (old, row) => !old || old.updated_at <= row.updated_at;
   const api = {
     offline: false,
+    async instruments() { const d = inst(db()); const me = meOf(d); return d.instruments.filter((i) => seesInst(d, me, i)).sort((a, b) => a.id.localeCompare(b.id)); },
+    async readings() {
+      const d = inst(db()); const me = meOf(d); const ok = new Set(d.instruments.filter((i) => seesInst(d, me, i)).map((i) => i.id));
+      return d.readings.filter((r) => ok.has(r.instrument_id)).sort((a, b) => a.date.localeCompare(b.date));
+    },
+    async rainfall() { const d = inst(db()); const me = meOf(d); if (!me || !(perm(d, me, 'gwl', false) || perm(d, me, 'drainhole', false))) return []; return d.rainfall.filter((r) => pitOk(me, r.pit)); },
+    async saveInstrument(p) {
+      const d = inst(db()); admin(d);
+      d.instruments = [...d.instruments.filter((i) => i.id !== p.id), { active: true, limits: {}, ...p, updated_at: new Date().toISOString() }]; save(d);
+    },
+    async deleteInstrument(id) { const d = inst(db()); admin(d); d.instruments = d.instruments.filter((i) => i.id !== id); d.readings = d.readings.filter((r) => r.instrument_id !== id); save(d); },
+    async saveReadings(rows) {
+      if (api.offline) throw err('offline');
+      const d = inst(db()); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
+      for (const r of rows) {
+        const i = d.instruments.find((x) => x.id === r.instrument_id);
+        if (!i || !perm(d, me, i.kind, true) || !pitOk(me, i.pit)) throw err('denied', `Anda tidak boleh mengisi instrumen ${r.instrument_id}`);
+        const at = r.updated_at || new Date().toISOString(), k = d.readings.findIndex((x) => x.instrument_id === r.instrument_id && x.date === r.date);
+        if (newer(d.readings[k], { updated_at: at })) d.readings.splice(k < 0 ? d.readings.length : k, k < 0 ? 0 : 1, { instrument_id: r.instrument_id, date: r.date, vals: r.vals, member_id: me.id, updated_at: at });
+      }
+      save(d); return rows.length;
+    },
+    async deleteReading(id, date) {
+      const d = inst(db()); const me = meOf(d); const i = d.instruments.find((x) => x.id === id);
+      if (!i || !perm(d, me, i.kind, true)) throw err('denied', `Anda tidak boleh mengubah instrumen ${id}`);
+      d.readings = d.readings.filter((r) => !(r.instrument_id === id && r.date === date)); save(d);
+    },
+    async saveRainfall(rows) {
+      if (api.offline) throw err('offline');
+      const d = inst(db()); const me = meOf(d);
+      for (const r of rows) {
+        if (!me || !(perm(d, me, 'gwl', true) || perm(d, me, 'drainhole', true)) || !pitOk(me, r.pit)) throw err('denied', 'Anda tidak boleh mengisi curah hujan');
+        const at = r.updated_at || new Date().toISOString(), k = d.rainfall.findIndex((x) => x.pit === r.pit && x.date === r.date);
+        if (newer(d.rainfall[k], { updated_at: at })) d.rainfall.splice(k < 0 ? d.rainfall.length : k, k < 0 ? 0 : 1, { pit: r.pit, date: r.date, mm: r.mm, hours: r.hours, updated_at: at });
+      }
+      save(d); return rows.length;
+    },
     async surfaces(withInactive = false) {
       if (api.offline) throw err('offline');
       const me = meOf(db()); if (!me) throw err('revoked', 'NOT_MEMBER');

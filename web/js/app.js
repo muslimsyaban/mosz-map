@@ -2,6 +2,7 @@ import './compat.js';
 import * as config from './config.js';
 import { makeApi } from './api.js';
 import { createOutbox } from './sync.js';
+import { createReadingQueue } from './readq.js';
 import { createFeatureCache } from './featcache.js';
 import { $, toast, banner } from './ui.js';
 import { kodeView, kodeActions } from './views/kode.js';
@@ -15,6 +16,7 @@ import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './
 
 const api = makeApi(config);
 const outbox = createOutbox({ get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v) }, api);
+const readq = createReadingQueue({ get: (k) => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) }, api);
 const store = { get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v), remove: (k) => localStorage.removeItem(`gp_${k}`) };
 const featureCache = createFeatureCache({ api, storage: store });
 let me = null, typesCache = null;
@@ -22,7 +24,7 @@ const routes = [];
 export const addRoute = (re, view, actions = {}, mounted, changes = {}) => routes.push({ re, view, actions, mounted, changes });
 
 const ctx = {
-  api, outbox, featureCache,
+  api, outbox, readq, featureCache,
   get me() { return me; },
   setMe(m) { if (m?.member_id !== me?.member_id) featureCache.clear(); me = m; typesCache = null; },
   go(hash) { if (location.hash === hash) render(); else location.hash = hash; },
@@ -31,6 +33,8 @@ const ctx = {
   render: () => render(),
   async types() { return (typesCache ||= await api.myTypes()); },
   async sync(loud = false) {
+    const rq = await readq.flush(); // instrument readings and rain typed offline
+    if (rq.denied.length) toast(`${rq.denied.length} bacaan instrumen ditolak server (tidak ada izin)`);
     const r = await outbox.flush();
     if (r.error === 'revoked') banner('Kode dinonaktifkan admin. Data yang belum terkirim tetap tersimpan di perangkat ini.', 'bad');
     else if (r.error === 'offline') { if (loud) toast('Tidak ada sinyal, dikirim nanti'); }

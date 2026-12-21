@@ -58,6 +58,15 @@ export function makeSupabaseApi(url, key) {
       return all(() => { let q = sb.from('history').select('*').order('at', { ascending: false }); return featureId ? q.eq('feature_id', featureId) : q; });
     },
     restore: (id) => call('restore_feature', { p_id: id }),
+    // instruments (Tahap 3a): the server checks the type permission and pit access
+    instruments: () => all(() => sb.from('instrument').select('*').order('id')),
+    readings: () => all(() => sb.from('reading').select('instrument_id,date,vals,member_id,updated_at').order('date')),
+    rainfall: () => all(() => sb.from('rainfall').select('pit,date,mm,hours,updated_at').order('date')),
+    saveInstrument: (p) => call('save_instrument', { p }),
+    deleteInstrument: (id) => call('delete_instrument', { p_id: id }),
+    saveReadings: (rows) => call('save_readings', { p_rows: rows }),
+    deleteReading: (id, date) => call('delete_reading', { p_instrument: id, p_date: date }),
+    saveRainfall: (rows) => call('save_rainfall', { p_rows: rows }),
     // EOM and design files: row first (inactive), then the file, then it replaces the older one of its kind
     surfaces: (withInactive = false) => all(() => { const q = sb.from('surface').select('*').order('created_at', { ascending: false }); return withInactive ? q : q.eq('active', true); }),
     async addSurface(kind, name, meta, blob) {
