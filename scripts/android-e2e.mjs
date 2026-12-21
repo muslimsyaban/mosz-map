@@ -254,22 +254,11 @@ await js(`(async () => { const api = window.__memoryApi; await api.signOut(); aw
 await js("location.hash = '#/titik'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
 await js("location.hash = '#/peta'");
 await until("window.__map && window.__map.loaded() && !!window.__map.getLayer('inst')", 30000);
+if (await js("document.querySelector('#btn-follow')?.classList.contains('on')")) await tapEl('#btn-follow'); // stop following GPS, as a finger pan would
 await js(`(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`);
 await sleep(2000);
 const mk = await js(`(() => { const p = window.__fromUtm(577000, 129300), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()`);
-console.log('  crack meter on screen at', JSON.stringify(mk), await js("typeof window.__fromUtm + ' ' + !!window.__map"));
-console.log('  at that spot:', await js(`(() => { const el = document.elementFromPoint(${mk?.x}, ${mk?.y}); const b = document.querySelector('#map').getBoundingClientRect(); const f = window.__map.queryRenderedFeatures([${mk?.x} - b.left, ${mk?.y} - b.top], { layers: ['inst'] }); return (el?.id || el?.className || el?.tagName) + ' | inst under it: ' + f.length + ' | sheet hidden ' + document.querySelector('#sheet').hidden; })()`));
-await js("window.__ev = []; for (const t of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'click']) document.querySelector('#map').addEventListener(t, (e) => window.__ev.push(t + '@' + Math.round(e.clientX ?? e.changedTouches?.[0]?.clientX) + ',' + Math.round(e.clientY ?? e.changedTouches?.[0]?.clientY)), true); window.__map.on('click', () => window.__ev.push('MAP-CLICK')); 1");
-if (mk) await tapAt(mk.x, mk.y);
-await sleep(6000);
-console.log('  events:', await js('JSON.stringify(window.__ev)'));
-console.log('  last tap:', await js('JSON.stringify(window.__lastTap)'));
-console.log('  queries:', await js(`(() => { const m = window.__map, [x, y] = window.__lastTap.point, L = ['inst', 'pts', 'lines'].filter((l) => m.getLayer(l));
-  const q = (g, o) => { try { return m.queryRenderedFeatures(g, o).length; } catch (e) { return 'THREW ' + e.message; } };
-  return JSON.stringify({ layers: L, point_inst: q([x, y], { layers: ['inst'] }), box_inst: q([[x - 14, y - 14], [x + 14, y + 14]], { layers: ['inst'] }), box_all: q([[x - 14, y - 14], [x + 14, y + 14]], { layers: L }), point_all: q([x, y], { layers: L }), box_any: q([[x - 14, y - 14], [x + 14, y + 14]]) }); })()`));
-console.log('  sheet after 6 s:', await js("(document.querySelector('#sheet').hidden ? 'HIDDEN ' : '') + document.querySelector('#sheet').innerText.slice(0, 160)"));
-console.log('  direct:', await js("import('./js/views/instrumen.js').then(async (m) => (await m.instrumentSheetHtml({ api: window.__memoryApi, readq: { pending: () => [] }, types: () => window.__memoryApi.myTypes() }, 'CM_P6_01')).slice(0, 200)).catch((e) => 'THREW ' + e.message)"));
-console.log('  after tap:', await js("location.hash + ' sheet: ' + (document.querySelector('#sheet').hidden ? 'hidden' : document.querySelector('#sheet').textContent.slice(0, 80))"));
+await tapAt(mk.x, mk.y);
 await until("!!document.querySelector('#sheet form.reading')", 15000);
 check(true, 'tapped the crack meter on the map: its reading form opened');
 await js("(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; set('rd-date', '2026-10-10'); set('rd-h', '20'); set('rd-v', '20.5'); })()");
