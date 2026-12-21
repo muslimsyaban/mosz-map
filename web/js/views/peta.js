@@ -179,6 +179,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
     const hit = map.queryRenderedFeatures(box, { layers: ['inst', 'pts', 'lines'].filter((l) => map.getLayer(l)) })[0];
+    window.__lastTap = { point: [e.point.x, e.point.y], hit: hit ? hit.layer.id + ':' + (hit.properties.iid || hit.properties.name) : null }; // TEMP debug
     onTap(hit?.properties || null, e, hit);
   });
 

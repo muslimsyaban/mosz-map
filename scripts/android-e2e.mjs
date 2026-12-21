@@ -263,6 +263,7 @@ await js("window.__ev = []; for (const t of ['touchstart', 'touchend', 'pointerd
 if (mk) await tapAt(mk.x, mk.y);
 await sleep(6000);
 console.log('  events:', await js('JSON.stringify(window.__ev)'));
+console.log('  last tap:', await js('JSON.stringify(window.__lastTap)'));
 console.log('  sheet after 6 s:', await js("(document.querySelector('#sheet').hidden ? 'HIDDEN ' : '') + document.querySelector('#sheet').innerText.slice(0, 160)"));
 console.log('  direct:', await js("import('./js/views/instrumen.js').then(async (m) => (await m.instrumentSheetHtml({ api: window.__memoryApi, readq: { pending: () => [] }, types: () => window.__memoryApi.myTypes() }, 'CM_P6_01')).slice(0, 200)).catch((e) => 'THREW ' + e.message)"));
 console.log('  after tap:', await js("location.hash + ' sheet: ' + (document.querySelector('#sheet').hidden ? 'hidden' : document.querySelector('#sheet').textContent.slice(0, 80))"));
