@@ -254,10 +254,11 @@ await js(`(async () => { const api = window.__memoryApi; await api.signOut(); aw
 await js("location.hash = '#/titik'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
 await js("location.hash = '#/peta'");
 await until("window.__map && window.__map.loaded() && !!window.__map.getLayer('inst')", 30000);
-await js(`new Promise((r) => { const p = window.__fromUtm(577000, 129300); window.__map.once('idle', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })`);
-await sleep(800);
+await js(`(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`);
+await sleep(2000);
 const mk = await js(`(() => { const p = window.__fromUtm(577000, 129300), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()`);
-await tapAt(mk.x, mk.y);
+console.log('  crack meter on screen at', JSON.stringify(mk), await js("typeof window.__fromUtm + ' ' + !!window.__map"));
+if (mk) await tapAt(mk.x, mk.y);
 await until("!!document.querySelector('#sheet form.reading')", 15000);
 check(true, 'tapped the crack meter on the map: its reading form opened');
 await js("(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; set('rd-date', '2026-10-10'); set('rd-h', '20'); set('rd-v', '20.5'); })()");
