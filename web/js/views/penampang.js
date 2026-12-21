@@ -1,6 +1,6 @@
 // Cross-section A-A' (Tahap 3b): EOM vs design (and the previous EOM) every metre, from the measure tool.
 import { $, esc, setBar, toast } from '../ui.js';
-import { samplePoints, buildProfile, summarize, toCsv } from '../section.js';
+import { samplePoints, buildProfile, summarize, toCsv, oneToOne } from '../section.js';
 import { listDesigns, listSurfaces } from '../tilestore.js';
 import { designZAt } from '../designmap.js';
 import { surfaceZ } from '../surfacemap.js';
@@ -56,12 +56,13 @@ export async function penampangMounted() {
 }
 
 // ---- chart: actual (EOM) solid, design dashed green, previous EOM grey; red fill = not dug yet, blue = over-dig ----
-const W = 900, H = 340, PAD = { l: 52, r: 14, t: 14, b: 34 };
-let X = (d) => d, Y = (z) => z;
+const W = 900, PAD = { l: 52, r: 14, t: 14, b: 34 };
+let H = 340, X = (d) => d, Y = (z) => z; // H follows the 1:1 fit of the last chart
 function chartSvg(rows, prevName) {
   const zs = rows.flatMap((r) => [r.eom, r.design, r.prev]).filter((z) => z != null);
   if (!zs.length) return '<p class="hint">Tidak ada EOM atau desain di sepanjang garis ini.</p>';
-  const L = rows[rows.length - 1].d || 1, lo = Math.floor(Math.min(...zs) - 2), hi = Math.ceil(Math.max(...zs) + 2);
+  const L = rows[rows.length - 1].d || 1, fit = oneToOne(L, Math.min(...zs) - 2, Math.max(...zs) + 2, W - PAD.l - PAD.r), { lo, hi } = fit;
+  H = Math.round(fit.plotH) + PAD.t + PAD.b;
   X = (d) => PAD.l + (d / L) * (W - PAD.l - PAD.r); Y = (z) => PAD.t + ((hi - z) / (hi - lo)) * (H - PAD.t - PAD.b);
   const path = (k) => { let s = '', pen = false; for (const r of rows) { if (r[k] == null) { pen = false; continue; } s += `${pen ? 'L' : 'M'}${X(r.d).toFixed(1)},${Y(r[k]).toFixed(1)}`; pen = true; } return s; };
   const fills = []; // one quad per metre where both exist, coloured by sign
@@ -82,6 +83,7 @@ function chartSvg(rows, prevName) {
     <path d="${path('eom')}" fill="none" stroke="#111827" stroke-width="2.2"/>
     <line id="sec-cursor" y1="${PAD.t}" y2="${H - PAD.b}" stroke="#111827" stroke-width="1" style="display:none"/>
     <text x="${PAD.l}" y="${H - 4}">A</text><text x="${W - PAD.r}" y="${H - 4}" text-anchor="end">A′ (m)</text>
+    <text x="${W / 2}" y="${H - 4}" text-anchor="middle">${Math.abs(fit.ve - 1) < 0.01 ? 'Skala 1:1' : `Skala tegak ×${n1(fit.ve, 2)} (dinding terlalu tinggi untuk 1:1)`}</text>
     <g transform="translate(${PAD.l + 8},${PAD.t + 6})"><rect width="${prevName ? 400 : 320}" height="20" fill="#fff" opacity=".9"/>
       <line x1="4" x2="22" y1="10" y2="10" stroke="#111827" stroke-width="2.2"/><text x="26" y="14">EOM</text>
       <line x1="64" x2="82" y1="10" y2="10" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 4"/><text x="86" y="14">Desain</text>

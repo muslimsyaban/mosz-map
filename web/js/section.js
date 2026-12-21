@@ -45,3 +45,11 @@ export function toCsv(rows) {
   return ['Jarak (m),Easting,Northing,Z EOM,Z desain,Z EOM sebelumnya,EOM - desain',
     ...rows.map((r) => [Math.round(r.d * 1000) / 1000, f(r.e, 1), f(r.n, 1), f(r.eom, 2), f(r.design, 2), f(r.prev, 2), f(r.diff, 2)].join(','))].join('\n');
 }
+
+// Chart at 1:1 (vertical scale = horizontal): grow the plot height up to maxH, else widen the Z range around the data.
+// ve < 1 only when a short line crosses a tall wall; the chart then says so.
+export function oneToOne(L, lo, hi, plotW, minH = 292, maxH = 900) {
+  const plotH = Math.min(maxH, Math.max(minH, (plotW * (hi - lo)) / L));
+  const span = Math.max(hi - lo, (plotH * L) / plotW), mid = (lo + hi) / 2;
+  return { lo: mid - span / 2, hi: mid + span / 2, plotH, ve: plotH / span / (plotW / L) };
+}

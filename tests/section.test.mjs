@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { samplePoints, buildProfile, summarize, toCsv } from '../web/js/section.js';
+import { samplePoints, buildProfile, summarize, toCsv, oneToOne } from '../web/js/section.js';
 
 test('A to A\u2032 sampled every metre, both ends included', () => {
   const s = samplePoints([0, 0], [3, 4], 1);
@@ -44,4 +44,14 @@ test('CSV has one row per metre with every surface', () => {
 test('flat ground reads 0 degrees', () => {
   const s = samplePoints([0, 0], [4, 0]);
   assert.equal(summarize(buildProfile(s, s.map(() => 117), s.map(() => null), s.map(() => null))).overall.deg, 0);
+});
+
+test('oneToOne: vertical scale equals horizontal; grows the chart for tall walls, capped', () => {
+  const flat = oneToOne(150, 113, 122, 834); // 9 m relief on 150 m
+  assert.equal(flat.plotH, 292); assert.ok(Math.abs(flat.ve - 1) < 1e-9);
+  assert.ok(Math.abs((flat.hi + flat.lo) / 2 - 117.5) < 1e-9, 'data centred');
+  const mid = oneToOne(100, 60, 120, 834); // 60 m on 100 m -> taller chart, still 1:1
+  assert.ok(Math.abs(mid.plotH - 500.4) < 1e-6); assert.ok(Math.abs(mid.ve - 1) < 1e-9);
+  const wall = oneToOne(20, 80, 124, 834); // would need 1835 px -> capped, ratio shown
+  assert.equal(wall.plotH, 900); assert.equal(wall.hi - wall.lo, 44); assert.ok(wall.ve < 0.5);
 });

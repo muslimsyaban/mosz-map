@@ -100,6 +100,11 @@ async def run():
         await pg.wait_for_selector('#btn-section:not([disabled])')
         await pg.click('#btn-section')
         await pg.wait_for_selector('.sec-svg', timeout=30000)
+        # 1:1: one metre along the line is as many pixels as one metre up the Z axis
+        ppm = await pg.evaluate('''() => { const t = [...document.querySelectorAll('.sec-svg text')].filter((e) => /^\\d+$/.test(e.textContent) && e.getAttribute('text-anchor') === 'end');
+          const [a, b] = t.slice(-2); return { z: (+a.getAttribute('y') - +b.getAttribute('y')) / (+b.textContent - +a.textContent), label: document.querySelector('.sec-svg').textContent.includes('Skala 1:1') }; }''')
+        x0 = await pg.evaluate("(() => { const t = [...document.querySelectorAll('.sec-svg text')].filter((e) => e.getAttribute('text-anchor') === 'middle' && /^\\d+$/.test(e.textContent)); return (+t[1].getAttribute('x') - +t[0].getAttribute('x')) / (+t[1].textContent - +t[0].textContent); })()")
+        assert ppm['label'] and abs(ppm['z'] - x0) < 0.01, (ppm, x0)
         head = await pg.inner_text('#sec-head')
         assert head.startswith('150 m') and 'mini-eom' in head, head
         summ = await pg.inner_text('#sec-sum')
