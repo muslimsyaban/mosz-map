@@ -99,14 +99,22 @@ async function finish(ctx) {
   const canServer = (await ctx.types()).some((t) => t.code === 'track' && t.can_write);
   const pits = ctx.me.pits || PITS;
   const sh = $('sheet'); sh.hidden = false;
+  const d = new Date(rec.state.startedAt || Date.now()), p2 = (x) => String(x).padStart(2, '0');
   sh.innerHTML = `<div class="sheet-head"><b>Track selesai</b></div>
     <p class="mono">${km(s.distance)} · ${hms(s.movingMs)} bergerak · naik ${Math.round(s.ascent)} m</p>
     <div class="narrow" style="margin-top:12px">
+      <label class="field">Nama track<input id="tname" placeholder="Kosongkan untuk nama otomatis" data-auto="Track ${p2(d.getDate())}-${p2(d.getMonth() + 1)} ${p2(d.getHours())}.${p2(d.getMinutes())}" autocomplete="off"></label>
       ${canServer ? `<label class="field">Pit<select id="tpit">${pits.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>
       <button class="btn primary" data-act="save-server">Simpan ke server sebagai Track jalan</button>` : ''}
       <button class="btn" data-act="save-local">Simpan di HP saja</button>
     </div>`;
 }
+
+// tracks kept on this phone only, as map rows (UTM line) for the map and "Titik saya"
+export const localTracks = () => getJson(LOCAL, []).filter((t) => t.line?.length > 1).map((t) => ({
+  id: t.id, local: true, type_code: 'track', name: t.name || 'Track', pit: '', geom: { type: 'LineString', coordinates: t.line },
+  updated_at: new Date(t.startedAt || Date.now()).toISOString(), attrs: { jarak_m: Math.round(t.distance || 0) } }));
+export const deleteLocalTrack = (id) => localStorage.setItem(LOCAL, JSON.stringify(getJson(LOCAL, []).filter((t) => t.id !== id)));
 
 function done(ctx) { recorder.discard(rec.id); localStorage.removeItem(META); rec = null; ctx.back('#/peta'); }
 
@@ -137,7 +145,8 @@ export const trackActions = {
   async 'save-server'(ctx) {
     const s = trackStats(rec.state), line = trackLine(rec.state);
     if (line.length < 2) { toast('Track terlalu pendek untuk disimpan sebagai garis'); return; }
-    ctx.outbox.add({ type_code: 'track', pit: $('tpit').value, geom: { type: 'LineString', coordinates: line.map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]) },
+    const name = $('tname').value.trim();
+    ctx.outbox.add({ type_code: 'track', name, name_locked: Boolean(name), pit: $('tpit').value, geom: { type: 'LineString', coordinates: line.map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]) },
       attrs: { jarak_m: Math.round(s.distance), durasi_min: Math.round(s.movingMs / 60000), naik_m: Math.round(s.ascent), turun_m: Math.round(s.descent) }, note: '' });
     await ctx.sync();
     done(ctx);
@@ -145,7 +154,7 @@ export const trackActions = {
   'save-local'(ctx) {
     const s = trackStats(rec.state);
     const all = getJson(LOCAL, []);
-    all.push({ id: rec.id, startedAt: rec.state.startedAt, distance: s.distance, movingMs: s.movingMs, ascent: s.ascent, descent: s.descent, line: trackLine(rec.state) });
+    all.push({ id: rec.id, name: $('tname').value.trim() || $('tname').dataset.auto, startedAt: rec.state.startedAt, distance: s.distance, movingMs: s.movingMs, ascent: s.ascent, descent: s.descent, line: trackLine(rec.state) });
     localStorage.setItem(LOCAL, JSON.stringify(all));
     done(ctx);
   },

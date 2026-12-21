@@ -9,6 +9,7 @@ import { addDesignLayer, showDesign, removeDesignLayer, designReadout, zLine } f
 import { surfaceZ, forgetSurface, reliefTile, addReliefLayer, showRelief, removeReliefLayer } from '../surfacemap.js';
 import { readTile, renderTile, nativePdf, DETAIL_Z } from '../pdfrender.js';
 import { parseDxf, swatch } from '../dxf.js';
+import { localTracks, deleteLocalTrack } from './track.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
 
 const READONLY = ['tamu', 'kantor'];
@@ -225,7 +226,7 @@ export async function loadFeatures(ctx) {
   let sent = [];
   try { sent = await ctx.featureCache.all(); } catch { /* offline with no saved copy: draw the queue only */ }
   const ids = new Set(pending.map((f) => f.id));
-  const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending];
+  const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending, ...localTracks()];
   live.rows = rows; live.pendingIds = ids;
   const fc = featuresGeojson(rows, await ctx.types(), ids);
   live.map.getSource('features')?.setData(fc);
@@ -416,6 +417,10 @@ export const petaActions = {
   async 'del-pt'(ctx, el) {
     const f = live?.rows?.find((r) => r.id === el.dataset.id); if (!f || !confirm(`Hapus ${f.name}? Admin masih bisa memulihkannya.`)) return;
     ctx.outbox.add({ ...f, deleted: true }); await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx);
+  },
+  async 'del-local'(ctx, el) {
+    const t = localTracks().find((x) => x.id === el.dataset.id); if (!t || !confirm(`Hapus ${t.name} dari HP ini? Track ini tidak ada di server.`)) return;
+    deleteLocalTrack(t.id); await loadFeatures(ctx); await listSheet(ctx);
   },
   async 'list-flush'(ctx) { await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx); },
   'pdf-pick'(ctx) { if (nativePdf()) runImport(ctx, null); else $('pdf-file').click(); },
@@ -648,17 +653,17 @@ async function listSheet(ctx) {
   const ro = READONLY.includes(ctx.me.role), types = await ctx.types();
   const label = (c) => types.find((t) => t.code === c)?.label || c;
   const denied = new Set(ctx.outbox.denied().map((f) => f.id)), pending = live?.pendingIds || new Set();
-  const rows = (live?.rows || []).filter((f) => ro || f.created_by === ctx.me.member_id || pending.has(f.id) || denied.has(f.id))
+  const rows = (live?.rows || []).filter((f) => f.local || ro || f.created_by === ctx.me.member_id || pending.has(f.id) || denied.has(f.id))
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-  const status = (f) => (denied.has(f.id) ? 'Ditolak' : pending.has(f.id) ? 'Belum terkirim' : 'Terkirim');
-  const tag = { Terkirim: 'ok', Ditolak: 'bad', 'Belum terkirim': 'warn' };
+  const status = (f) => (f.local ? 'Di HP' : denied.has(f.id) ? 'Ditolak' : pending.has(f.id) ? 'Belum terkirim' : 'Terkirim');
+  const tag = { Terkirim: 'ok', Ditolak: 'bad', 'Belum terkirim': 'warn', 'Di HP': '' };
   sheet(`<div class="sheet-head"><b>${ro ? 'Semua titik' : 'Titik saya'} <small class="hint">${rows.length}</small></b>
       <div class="btns">${ro ? '' : '<button class="btn small" data-act="list-flush">Kirim sekarang</button>'}<button class="btn small" data-act="close">Tutup</button></div></div>
     <input id="list-q" class="search" type="search" placeholder="Cari nama, jenis, atau pit" aria-label="Cari titik">
     <ul id="list" class="list plist">${rows.map((f) => { const st = status(f); return `<li data-act="fly" data-id="${f.id}" data-text="${esc(`${f.name || ''} ${label(f.type_code)} ${f.pit || ''}`.toLowerCase())}">
       <span class="dot" style="background:${esc(TYPE_COLORS[f.type_code] || '#6b7280')}"></span>
       <div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}</small></div>
-      <span class="tag ${tag[st]}">${st}</span>${!ro && st === 'Terkirim' ? `<button class="btn small danger" data-act="del-pt" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`; }).join('') || '<li class="empty">Belum ada titik</li>'}</ul>`);
+      <span class="tag ${tag[st]}">${st}</span>${!ro && st === 'Terkirim' ? `<button class="btn small danger" data-act="del-pt" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}${f.local ? `<button class="btn small danger" data-act="del-local" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`; }).join('') || '<li class="empty">Belum ada titik</li>'}</ul>`);
   $('list-q').addEventListener('input', (ev) => {
     const q = ev.target.value.trim().toLowerCase();
     document.querySelectorAll('#list li[data-id]').forEach((li) => { li.hidden = !!q && !li.dataset.text.includes(q); });

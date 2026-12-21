@@ -55,6 +55,28 @@ async def run():
         await pg.wait_for_selector('text=TR-01')
         assert 'Track jalan' in await pg.inner_text('#list')
 
+        # a second track, named by hand and kept on the phone only: it shows on the map and in Titik saya
+        await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=add-track]')
+        await pg.click('[data-act=start]'); await pg.wait_for_selector('#t-dist')
+        for i in range(1, 4):
+            await ctx.set_geolocation({'latitude': LAT0 + 0.002 + i * DLAT, 'longitude': LON0, 'accuracy': 4}); await pg.wait_for_timeout(1300)
+        box = await pg.locator('[data-act=finish]').bounding_box()
+        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_timeout(1700); await pg.mouse.up()
+        await pg.wait_for_selector('#tname')
+        await pg.fill('#tname', 'Jalan ke disposal')
+        await pg.click('[data-act=save-local]')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.click('[data-act=list]')
+        await pg.wait_for_selector('#sheet >> text=Jalan ke disposal')
+        row = pg.locator('#list li', has_text='Jalan ke disposal')
+        assert 'Di HP' in await row.inner_text()
+        await row.click()  # flies there and keeps it on the map
+        await pg.wait_for_timeout(800)
+        names = await pg.evaluate("window.__map.querySourceFeatures('features').map(f => f.properties.name)")
+        assert 'Jalan ke disposal' in names, names
+
         # location refused: clear message, nothing recorded
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915})
         pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))
