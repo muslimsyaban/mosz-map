@@ -258,7 +258,10 @@ await js(`(() => { const p = window.__fromUtm(577000, 129300); window.__map.jump
 await sleep(2000);
 const mk = await js(`(() => { const p = window.__fromUtm(577000, 129300), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()`);
 console.log('  crack meter on screen at', JSON.stringify(mk), await js("typeof window.__fromUtm + ' ' + !!window.__map"));
+console.log('  at that spot:', await js(`(() => { const el = document.elementFromPoint(${mk?.x}, ${mk?.y}); const b = document.querySelector('#map').getBoundingClientRect(); const f = window.__map.queryRenderedFeatures([${mk?.x} - b.left, ${mk?.y} - b.top], { layers: ['inst'] }); return (el?.id || el?.className || el?.tagName) + ' | inst under it: ' + f.length + ' | sheet hidden ' + document.querySelector('#sheet').hidden; })()`));
 if (mk) await tapAt(mk.x, mk.y);
+await sleep(1500);
+console.log('  after tap:', await js("location.hash + ' sheet: ' + (document.querySelector('#sheet').hidden ? 'hidden' : document.querySelector('#sheet').textContent.slice(0, 80))"));
 await until("!!document.querySelector('#sheet form.reading')", 15000);
 check(true, 'tapped the crack meter on the map: its reading form opened');
 await js("(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; set('rd-date', '2026-10-10'); set('rd-h', '20'); set('rd-v', '20.5'); })()");
