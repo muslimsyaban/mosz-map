@@ -48,3 +48,9 @@ export function zLine(designZ, eomZ) {
   if (designZ != null && eomZ != null) { const d = (Math.round(eomZ * 10) - Math.round(designZ * 10)) / 10; parts.push(`EOM−desain ${d >= 0.05 ? '+' : d <= -0.05 ? '−' : ''}${z1(Math.abs(d))}`); }
   return parts.join(' · ');
 }
+
+// design Z of the first design (of those given) that has a surface here, or null
+export function designZAt(recs, e, n) {
+  for (const rec of recs) { const z = index(rec).zAt(e, n); if (z != null) return z; }
+  return null;
+}

@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { samplePoints, buildProfile, summarize, toCsv } from '../web/js/section.js';
+
+test('A to A\u2032 sampled every metre, both ends included', () => {
+  const s = samplePoints([0, 0], [3, 4], 1);
+  assert.deepEqual(s.map((p) => p.d), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual([s[5].e, s[5].n], [3, 4]);
+  assert.equal(samplePoints([0, 0], [0, 2.5], 1).at(-1).d, 2.5);
+});
+
+// a 45-degree face 10 m high: EOM 2 m above design at the top half (not dug yet), 1 m below at the bottom half (over-dig)
+const rows = () => {
+  const s = samplePoints([0, 0], [10, 0], 1);
+  const design = s.map((p) => 100 - p.d);
+  const eom = s.map((p) => 100 - p.d + (p.d < 5 ? 2 : p.d > 5 ? -1 : 0));
+  return buildProfile(s, eom, design, s.map(() => null));
+};
+
+test('difference is EOM minus design at every metre; gaps stay empty', () => {
+  const r = rows();
+  assert.equal(r[0].diff, 2); assert.equal(r[8].diff, -1); assert.equal(r[5].diff, 0);
+  const g = buildProfile(samplePoints([0, 0], [2, 0]), [1, null, 3], [0, 0, null], [null, null, null]);
+  assert.deepEqual(g.map((x) => x.diff), [1, null, null]);
+});
+
+test('summary: overall angle of the actual ground, the largest under- and over-dig, their areas', () => {
+  const s = summarize(rows());
+  assert.equal(s.length, 10);
+  assert.ok(Math.abs(s.overall.deg - Math.atan2(13, 10) * 180 / Math.PI) < 1e-9, `${s.overall.deg}`); // 102 at d=0 down to 89 at d=10
+  assert.deepEqual([s.under.d, s.under.diff], [0, 2]);
+  assert.deepEqual([s.over.d, s.over.diff], [6, -1]);
+  assert.ok(Math.abs(s.areaUnder - 9) < 1e-9, `under ${s.areaUnder}`); // 2 m over 0..4 plus the half-metre ramps to 0 at 5
+  assert.ok(Math.abs(s.areaOver - 4.5) < 1e-9, `over ${s.areaOver}`);
+});
+
+test('CSV has one row per metre with every surface', () => {
+  const csv = toCsv(rows()).split('\n');
+  assert.equal(csv[0], 'Jarak (m),Easting,Northing,Z EOM,Z desain,Z EOM sebelumnya,EOM - desain');
+  assert.equal(csv[1], '0,0.0,0.0,102.00,100.00,,2.00');
+  assert.equal(csv.length, 12);
+});
+
+test('flat ground reads 0 degrees', () => {
+  const s = samplePoints([0, 0], [4, 0]);
+  assert.equal(summarize(buildProfile(s, s.map(() => 117), s.map(() => null), s.map(() => null))).overall.deg, 0);
+});

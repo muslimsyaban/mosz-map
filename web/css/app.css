@@ -173,3 +173,7 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 details.rain { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 details.rain summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .trend { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+
+/* cross-section A-A' */
+.sec-chart svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 10px; touch-action: none; }
+.sec-sum { max-width: 520px; margin: 12px 0; }

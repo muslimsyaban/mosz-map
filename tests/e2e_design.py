@@ -93,6 +93,31 @@ async def run():
         await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0'")
         await centre_at(pg, 576800, 129330)  # pit floor, 140 m from any design line: EOM only
         await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'EOM 115,0'")
+        # cross-section A-A' from the measure tool: north-south through the benches at E 577000
+        await pg.goto(URL + '#/garis?ukur'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        for nn in (129050, 129200):
+            await centre_at(pg, 577000, nn); await pg.click('[data-act=vertex]')
+        await pg.wait_for_selector('#btn-section:not([disabled])')
+        await pg.click('#btn-section')
+        await pg.wait_for_selector('.sec-svg', timeout=30000)
+        head = await pg.inner_text('#sec-head')
+        assert head.startswith('150 m') and 'mini-eom' in head, head
+        summ = await pg.inner_text('#sec-sum')
+        assert 'Luas belum tergali' in summ and 'm²' in summ, summ
+        box = await pg.locator('.sec-svg').bounding_box()  # touch the chart at 60 m: crest 120 to toe 110 midway, EOM 117
+        await pg.mouse.click(box['x'] + box['width'] * (52 + (60 / 150) * (900 - 52 - 14)) / 900, box['y'] + box['height'] / 2)
+        read = await pg.inner_text('#sec-read')
+        assert read.startswith('60 m') and 'EOM 117,00' in read and 'desain 115,00' in read and 'belum tergali 2,00 m' in read, read
+        async with pg.expect_download() as dl:
+            await pg.click('[data-act=sec-csv]')
+        rows = open(await (await dl.value).path()).read().splitlines()
+        assert len(rows) == 152 and rows[61].startswith('60,577000.0,129110.0,117.00,115.00'), rows[61]
+        async with pg.expect_download() as dl2:
+            await pg.click('[data-act=sec-png]')
+        assert (await dl2.value).suggested_filename.endswith('.png')
+        await pg.screenshot(path='/tmp/section.png')
+        await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+
         # relief: off by default, shades the ground where the EOM is when switched on
         await centre_at(pg, 576600, 129330)  # the EOM's west edge (E 576500) on screen
         before = await pixel(pg, 576700, 129320)
@@ -165,6 +190,11 @@ async def run():
                     t1 = time.time()
                     await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=60000); await pg.wait_for_timeout(800)
                     print(f'  relief drawn in {time.time() - t1:.1f} s')
+                    # section across that crest: 60 m each side, north-south
+                    await pg.goto(URL + f'#/penampang?a={e:.1f},{n - 60:.1f}&b={e:.1f},{n + 60:.1f}')
+                    await pg.wait_for_selector('.sec-svg', timeout=60000)
+                    print('  real section:', (await pg.inner_text('#sec-sum')).replace('\n', ' | '))
+                    await pg.screenshot(path='/tmp/section-real.png')
             await pg.screenshot(path='/tmp/design-real.png')
         await b.close()
     assert not errors, errors

@@ -272,6 +272,22 @@ check(mcol === '#dc2626' && saved === 3, `reading sent and the marker turned red
 sh('adb exec-out screencap -p > emu-instrument.png');
 await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(600);
 
+// 4g. cross-section A-A' from the measure tool, with the design and EOM imported above
+await js("location.hash = '#/garis?ukur'");
+await until("window.__map && window.__map.loaded() && !!document.querySelector('[data-act=vertex]')", 20000);
+for (const nn of [129050, 129200]) {
+  await js(`(() => { const p = window.__fromUtm(577000, ${nn}); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`); await sleep(800);
+  await tapEl('[data-act=vertex]'); await sleep(500);
+}
+check(await tapEl('#btn-section'), 'tapped Penampang after A and A\'');
+await until("!!document.querySelector('.sec-svg')", 60000);
+const secHead = await js("document.querySelector('#sec-head').textContent");
+check(/^150 m/.test(secHead) && /mini-eom/.test(secHead), `cross-section drawn (${secHead.slice(0, 90)})`);
+sh('adb exec-out screencap -p > emu-section.png');
+sh('adb shell input keyevent 4'); await sleep(1500);
+check((await js('location.hash')) === '#/garis?ukur', `Back key: section -> measure (${await js('location.hash')})`);
+sh('adb shell input keyevent 4'); await sleep(1500);
+
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));

@@ -20,6 +20,7 @@ function redraw() {
   const area = measuring() && p.length >= 3 ? polygonArea(p) : 0;
   $('line-stats').textContent = `${p.length} titik${s ? ` · ${Math.round(s.length)} m · arah ${s.bearing}°` : ''}${area ? ` · luas ${Math.round(area).toLocaleString('id-ID')} m² (${(area / 10000).toFixed(2).replace('.', ',')} ha)` : ''}${draft.walk ? ' · ikut GPS' : ''}`;
   if ($('btn-finish')) $('btn-finish').disabled = p.length < 2;
+  if ($('btn-section')) $('btn-section').disabled = p.length !== 2 || !!draft.walk;
   $('btn-undo').disabled = !p.length || !!draft.walk;
 }
 
@@ -36,9 +37,9 @@ export async function garisView(ctx) {
         <button class="btn primary" data-act="vertex">Tambah titik</button>
         <button id="btn-undo" class="btn" data-act="undo">Urungkan</button>
         <button id="btn-walk" class="btn" data-act="walk">Ikut GPS</button>
-        ${measuring() ? '' : '<button id="btn-finish" class="btn" data-act="finish">Selesai</button>'}
+        ${measuring() ? '<button id="btn-section" class="btn" data-act="section" disabled>Penampang</button>' : '<button id="btn-finish" class="btn" data-act="finish">Selesai</button>'}
       </div>
-      <p class="hint">Geser peta sampai tanda + tepat di titik, lalu Tambah titik. Atau Ikut GPS sambil berjalan.${measuring() ? ' Luas dihitung dari garis yang ditutup.' : ''}</p>
+      <p class="hint">Geser peta sampai tanda + tepat di titik, lalu Tambah titik. Atau Ikut GPS sambil berjalan.${measuring() ? ' Luas dihitung dari garis yang ditutup. Penampang: tepat 2 titik, A lalu A′.' : ''}</p>
     </div>
     <div id="sheet" class="sheet" hidden></div>
   </div>`;
@@ -51,6 +52,7 @@ export async function garisMounted(ctx) {
 }
 
 export const garisActions = {
+  section(ctx) { const [a, b] = pts(); ctx.go(`#/penampang?a=${a[0].toFixed(1)},${a[1].toFixed(1)}&b=${b[0].toFixed(1)},${b[1].toFixed(1)}`); },
   vertex() {
     if (draft.walk) return toast('Matikan Ikut GPS dulu');
     const { e, n } = mapCentreEN(); draft.pts.push([e, n]); redraw();
