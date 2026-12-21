@@ -183,7 +183,7 @@ grant select on workspace, member, access_code, device to authenticated;
 create table if not exists feature_type (
   code text primary key,
   label text not null,
-  kind text not null check (kind in ('titik','garis')),
+  kind text not null,
   category text not null check (category in ('dasar','khusus')),
   prefix text not null,
   fields jsonb not null default '[]',
@@ -486,3 +486,121 @@ create policy surfaces_insert on storage.objects for insert to authenticated
 drop policy if exists surfaces_delete on storage.objects;
 create policy surfaces_delete on storage.objects for delete to authenticated
   using (bucket_id = 'surfaces' and is_admin() and (storage.foldername(name))[1] = (current_member()).workspace_id::text);
+
+-- Tahap 3a: instruments (GWL piezometer, drainhole, crack meter). Special types; readings one per instrument per day.
+alter table feature_type drop constraint if exists feature_type_kind_check;
+alter table feature_type add constraint feature_type_kind_check check (kind in ('titik','garis','instrumen'));
+insert into feature_type(code, label, kind, category, prefix, sort, fields) values
+ ('gwl','GWL piezometer','instrumen','khusus','NGP',20,'[]'),
+ ('drainhole','Debit drainhole','instrumen','khusus','NGD',21,'[]'),
+ ('crack','Crack meter','instrumen','khusus','CM',22,'[]')
+on conflict (code) do nothing;
+
+create table if not exists instrument (
+  workspace_id uuid not null references workspace(id) on delete cascade,
+  id text not null,                     -- the owner's ID, e.g. NGP_25_07
+  kind text not null check (kind in ('gwl','drainhole','crack')),
+  pit text, e double precision, n double precision, z double precision,
+  location text,
+  active boolean not null default true,
+  limits jsonb not null default '{}',   -- crack: {"rate":[waspada,siaga,awas] cm/day, "total":[...] cm}
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, id)
+);
+create table if not exists reading (
+  workspace_id uuid not null,
+  instrument_id text not null,
+  date date not null,
+  vals jsonb not null default '{}',     -- gwl {depth}, drainhole {debit}, crack {h, v}
+  member_id uuid references member(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, instrument_id, date),
+  foreign key (workspace_id, instrument_id) references instrument(workspace_id, id) on delete cascade on update cascade
+);
+create table if not exists rainfall (
+  workspace_id uuid not null references workspace(id) on delete cascade,
+  pit text not null,
+  date date not null,
+  mm double precision, hours double precision,
+  member_id uuid references member(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, pit, date)
+);
+
+create or replace function pit_ok(p_pit text) returns boolean language sql stable as
+  $$ select (current_member()).pits is null or p_pit = any((current_member()).pits) $$;
+
+alter table instrument enable row level security;
+alter table reading enable row level security;
+alter table rainfall enable row level security;
+drop policy if exists instrument_read on instrument;
+create policy instrument_read on instrument for select to authenticated
+  using (workspace_id = (current_member()).workspace_id and can_view(kind) and pit_ok(pit));
+drop policy if exists reading_read on reading;
+create policy reading_read on reading for select to authenticated
+  using (exists (select 1 from instrument i where i.workspace_id = reading.workspace_id and i.id = reading.instrument_id
+                 and i.workspace_id = (current_member()).workspace_id and can_view(i.kind) and pit_ok(i.pit)));
+drop policy if exists rainfall_read on rainfall;
+create policy rainfall_read on rainfall for select to authenticated
+  using (workspace_id = (current_member()).workspace_id and (can_view('gwl') or can_view('drainhole')) and pit_ok(pit));
+grant select on instrument, reading, rainfall to authenticated;
+
+create or replace function save_instrument(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  insert into instrument(workspace_id, id, kind, pit, e, n, z, location, active, limits, updated_at)
+  values ((current_member()).workspace_id, p->>'id', p->>'kind', p->>'pit', (p->>'e')::float8, (p->>'n')::float8, (p->>'z')::float8,
+          p->>'location', coalesce((p->>'active')::boolean, true), coalesce(p->'limits', '{}'), now())
+  on conflict (workspace_id, id) do update set kind = excluded.kind, pit = excluded.pit, e = excluded.e, n = excluded.n, z = excluded.z,
+    location = excluded.location, active = excluded.active, limits = excluded.limits, updated_at = now();
+end $$;
+create or replace function delete_instrument(p_id text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  delete from instrument where workspace_id = (current_member()).workspace_id and id = p_id;
+end $$;
+
+-- readings from the phone or an import: [{instrument_id, date, vals, updated_at}]; newer copy of a day wins
+create or replace function save_readings(p_rows jsonb) returns int
+language plpgsql security definer set search_path = public as $$
+declare r jsonb; i instrument; n int := 0;
+begin
+  for r in select * from jsonb_array_elements(p_rows) loop
+    select * into i from instrument where workspace_id = (current_member()).workspace_id and id = r->>'instrument_id';
+    if i.id is null or not can_write(i.kind) or not pit_ok(i.pit) then
+      raise exception 'Anda tidak boleh mengisi instrumen %', r->>'instrument_id';
+    end if;
+    insert into reading(workspace_id, instrument_id, date, vals, member_id, updated_at)
+    values (i.workspace_id, i.id, (r->>'date')::date, coalesce(r->'vals', '{}'), (current_member()).id, coalesce((r->>'updated_at')::timestamptz, now()))
+    on conflict (workspace_id, instrument_id, date) do update set vals = excluded.vals, member_id = excluded.member_id, updated_at = excluded.updated_at
+      where reading.updated_at <= excluded.updated_at;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+create or replace function delete_reading(p_instrument text, p_date date) returns void
+language plpgsql security definer set search_path = public as $$
+declare i instrument;
+begin
+  select * into i from instrument where workspace_id = (current_member()).workspace_id and id = p_instrument;
+  if i.id is null or not can_write(i.kind) or not pit_ok(i.pit) then raise exception 'Anda tidak boleh mengubah instrumen %', p_instrument; end if;
+  delete from reading where workspace_id = i.workspace_id and instrument_id = i.id and date = p_date;
+end $$;
+create or replace function save_rainfall(p_rows jsonb) returns int
+language plpgsql security definer set search_path = public as $$
+declare r jsonb; n int := 0;
+begin
+  for r in select * from jsonb_array_elements(p_rows) loop
+    if not (can_write('gwl') or can_write('drainhole')) or not pit_ok(r->>'pit') then raise exception 'Anda tidak boleh mengisi curah hujan'; end if;
+    insert into rainfall(workspace_id, pit, date, mm, hours, member_id, updated_at)
+    values ((current_member()).workspace_id, r->>'pit', (r->>'date')::date, (r->>'mm')::float8, (r->>'hours')::float8, (current_member()).id,
+            coalesce((r->>'updated_at')::timestamptz, now()))
+    on conflict (workspace_id, pit, date) do update set mm = excluded.mm, hours = excluded.hours, member_id = excluded.member_id, updated_at = excluded.updated_at
+      where rainfall.updated_at <= excluded.updated_at;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+grant execute on function pit_ok(text), save_instrument(jsonb), delete_instrument(text), save_readings(jsonb), delete_reading(text, date), save_rainfall(jsonb) to authenticated;

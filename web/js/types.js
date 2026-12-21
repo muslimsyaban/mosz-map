@@ -306,5 +306,32 @@ export const TYPES = [
     "type": "text"
    }
   ]
+ },
+ {
+  "code": "gwl",
+  "label": "GWL piezometer",
+  "kind": "instrumen",
+  "category": "khusus",
+  "prefix": "NGP",
+  "sort": 20,
+  "fields": []
+ },
+{
+  "code": "drainhole",
+  "label": "Debit drainhole",
+  "kind": "instrumen",
+  "category": "khusus",
+  "prefix": "NGD",
+  "sort": 21,
+  "fields": []
+ },
+{
+  "code": "crack",
+  "label": "Crack meter",
+  "kind": "instrumen",
+  "category": "khusus",
+  "prefix": "CM",
+  "sort": 22,
+  "fields": []
  }
 ];
