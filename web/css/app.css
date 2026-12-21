@@ -167,3 +167,9 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .rm-wrap { height: 100%; display: flex; flex-direction: column; }
 .rm-wrap .msg:empty { display: none; }
 .rm-wrap iframe { flex: 1; width: 100%; border: 0; min-height: 0; background: #fff; }
+
+/* instruments: small trend line, rain form, Data page trend */
+.spark { display: block; margin: 6px 0 10px; color: var(--accent, #1f5ed8); }
+details.rain { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.rain summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.trend { display: flex; align-items: center; gap: 12px; margin: 8px 0; }

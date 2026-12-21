@@ -1,0 +1,102 @@
+"""E2E: admin imports instruments from the owner's Excel layouts and sets crack limits; a member reads them on the map,
+gets the crack warning, saves offline and online; the Data page shows and exports them (demo api)."""
+import asyncio, os, subprocess, sys, time
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = 8827
+URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
+GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+FIX = os.path.join(ROOT, 'tests', 'fixtures')
+
+
+async def run():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=GL); errors = []
+        ctx = await b.new_context(viewport={'width': 1100, 'height': 1000}, accept_downloads=True)
+        await ctx.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js'))
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+        pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await pg.goto(URL + '#/masuk-admin')
+        await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
+        await pg.wait_for_function("location.hash === '#/admin'")
+        await pg.click('text=Instrumen')
+        await pg.wait_for_selector('text=Belum ada instrumen')
+
+        # import: a wrong file is refused; the crack and GWL files land with their history
+        await pg.set_input_files('#imp-file', os.path.join(FIX, 'mini-design.dxf'))
+        await pg.wait_for_selector('#imp-sum .msg')
+        for f, expect in [('mini-crack.xlsx', 'Crack meter: 1 instrumen (CM_P6_01), 2 bacaan'), ('mini-gwl.xlsx', 'GWL piezometer: 1 instrumen (NGP_25_07), 2 bacaan, 1 hari curah hujan')]:
+            await pg.set_input_files('#imp-file', os.path.join(FIX, f))
+            await pg.wait_for_selector(f'#imp-sum >> text={expect}')
+            await pg.click('[data-act=inst-import]')
+            await pg.wait_for_selector(f'th >> text={f.split("-")[1] == "crack.xlsx" and "CM_P6_01" or "NGP_25_07"}')
+        # crack limits: waspada, siaga, awas
+        await pg.fill('[data-lim=rate][data-id=CM_P6_01]', '1, 2, 5'); await pg.fill('[data-lim=total][data-id=CM_P6_01]', '10, 20, 30')
+        await pg.click('[data-act=inst-lim][data-id=CM_P6_01]')
+        await pg.wait_for_selector('#toast >> text=Batas CM_P6_01 disimpan')
+        # the member may read and fill both
+        await pg.evaluate("""(async () => { const api = window.__memoryApi; const m = (await api.codes()).find(c => c.code === 'GAM-7K3P-Q9XD').member_id;
+          for (const t of ['crack', 'gwl']) await api.setPermission(m, t, true, true); })()""")
+        await pg.click('[data-act=logout]'); await pg.wait_for_selector('#code')
+        await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getSource('inst')")
+        assert await pg.evaluate("window.__map.getSource('inst').getData().then(d => d.features.length)") == 2
+
+        # tap the crack meter: last reading, then a new one that crosses "Awas" (laju 9,5 cm/hari)
+        await pg.evaluate("new Promise(r => { const p = window.__fromUtm(577000, 129300); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
+        await pg.wait_for_timeout(500)
+        xy = await pg.evaluate("(() => { const p = window.__fromUtm(577000, 129300), s = window.__map.project([p.lon, p.lat]), r = document.querySelector('#map').getBoundingClientRect(); return [r.left + s.x, r.top + s.y]; })()")
+        await pg.mouse.click(xy[0], xy[1])
+        await pg.wait_for_selector('#sheet >> text=2026-10-09: H 13,9, V 13,2 cm')
+        await pg.fill('#rd-date', '2026-10-10'); await pg.fill('#rd-h', '20'); await pg.fill('#rd-v', '20.5')
+        await pg.wait_for_selector('#rd-calc >> text=Awas')
+        await pg.evaluate("window.__toasts = []; new MutationObserver(() => window.__toasts.push(document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), { childList: true, characterData: true, subtree: true })")
+        await pg.click('[data-act=rd-save]')
+        await pg.wait_for_function("window.__toasts.includes('CM_P6_01: Awas')", timeout=10000)
+        color = await pg.evaluate("window.__map.getSource('inst').getData().then(d => d.features.find(f => f.properties.iid === 'CM_P6_01').properties.color)")
+        assert color == '#dc2626', color
+
+        # offline: the GWL reading waits on the phone, then reaches the server
+        await pg.click('#sheet [data-act=close]'); await pg.wait_for_timeout(400)
+        await pg.evaluate("window.__memoryApi.offline = true")
+        await pg.evaluate("new Promise(r => { const p = window.__fromUtm(576800, 129200); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
+        await pg.wait_for_timeout(500)
+        xy = await pg.evaluate("(() => { const p = window.__fromUtm(576800, 129200), s = window.__map.project([p.lon, p.lat]), r = document.querySelector('#map').getBoundingClientRect(); return [r.left + s.x, r.top + s.y]; })()")
+        await pg.mouse.click(xy[0], xy[1])
+        await pg.wait_for_selector('#sheet >> text=NGP_25_07')
+        await pg.fill('#rd-date', '2025-05-30'); await pg.fill('#rd-depth', '24.79')
+        await pg.wait_for_selector('#rd-calc >> text=Muka air 109,90 mdpl')
+        await pg.click('[data-act=rd-save]')
+        await pg.wait_for_function("window.__toasts.some(t => t.includes('dikirim saat ada sinyal'))", timeout=10000)
+        assert await pg.evaluate("JSON.parse(localStorage.getItem('gp_readq')).length") == 1
+        await pg.evaluate("window.__memoryApi.offline = false")
+        await pg.evaluate("window.dispatchEvent(new Event('online'))")
+        await pg.wait_for_function("JSON.parse(localStorage.getItem('gp_readq') || '[]').length === 0", timeout=10000)
+        server = await pg.evaluate("window.__memoryApi.readings().then(rs => rs.filter(r => r.instrument_id === 'NGP_25_07').map(r => r.date))")
+        assert server == ['2025-05-28', '2025-05-29', '2025-05-30'], server
+
+        # Data page: crack tab, filter by ID, export in the owner's layout
+        await pg.goto(URL + '#/data')
+        await pg.click('[data-act=tab][data-tab=crack]')
+        await pg.wait_for_selector('td >> text=Awas')
+        await pg.select_option('select[data-key=id]', 'CM_P6_01')
+        await pg.wait_for_selector('.trend svg')
+        async with pg.expect_download() as dl:
+            await pg.click('[data-act=xlsx]')
+        path = await (await dl.value).path()
+        names = await pg.evaluate("""async (b64) => { const wb = XLSX.read(Uint8Array.from(atob(b64), c => c.charCodeAt(0)), { type: 'array' });
+          return [wb.SheetNames, XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 })[6], XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 })[9][8]]; }""", __import__('base64').b64encode(open(path, 'rb').read()).decode())
+        assert names[0] == ['CM_P6_01'] and names[1][2] == 'Horizontal' and names[2] == 'Awas', names
+        await b.close()
+    assert not errors, errors
+    print('E2E INSTRUMEN PASS')
+
+
+if __name__ == '__main__':
+    srv = None
+    if 'E2E_URL' not in os.environ:
+        srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+    try: asyncio.run(run())
+    finally:
+        if srv: srv.terminate()

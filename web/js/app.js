@@ -11,7 +11,8 @@ import { dataView, dataActions, dataChanges } from './views/data.js';
 import { petaView, petaMounted, petaActions, unmountMap, closeSheet } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions } from './views/track.js';
-import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges } from './views/admin.js';
+import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges, instrumenView } from './views/admin.js';
+import { instrumenAdminActions, instrumenAdminChanges } from './views/instrumen.js';
 import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './views/rockmass.js';
 
 const api = makeApi(config);
@@ -41,7 +42,7 @@ const ctx = {
     else banner(api.demo ? 'Mode demo, belum terhubung ke server' : '');
     if (r.stale?.length) toast(`${r.stale.length} titik sudah diubah orang lain lebih baru, versi server dipakai`);
     if (r.denied?.length) toast(`${r.denied.length} titik ditolak server (tidak ada izin)`);
-    return r;
+    return { ...r, error: r.error || rq.error }; // readings still waiting count as offline too
   },
 };
 
@@ -58,6 +59,7 @@ addRoute(/^#\/admin$/, anggotaView, anggotaActions, null, anggotaChanges);
 addRoute(/^#\/admin\/jenis$/, jenisView, anggotaActions, null, jenisChanges);
 addRoute(/^#\/admin\/riwayat$/, riwayatView, { ...anggotaActions, ...riwayatActions });
 addRoute(/^#\/admin\/peta$/, petaAdminView, petaAdminActions, null, petaAdminChanges);
+addRoute(/^#\/admin\/instrumen$/, instrumenView, { ...anggotaActions, ...instrumenAdminActions }, null, instrumenAdminChanges);
 
 const home = () => (!me ? '#/kode' : me.role === 'admin' ? '#/admin' : ['kantor', 'tamu'].includes(me.role) ? '#/data' : '#/peta');
 const OPEN = ['#/kode', '#/masuk-admin'];

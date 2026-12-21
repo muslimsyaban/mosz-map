@@ -70,7 +70,7 @@ function addPdfLayer(map, m, st) {
 }
 function applyToggles(map, st) {
   map.setLayoutProperty('grid', 'visibility', st.grid ? 'visible' : 'none');
-  for (const l of ['pts', 'lines', 'labels', 'labels-line']) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+  for (const l of ['pts', 'lines', 'labels', 'labels-line', 'inst', 'inst-lbl']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
 }
 // a point's name as a small rounded tag, drawn at 2x for sharp screens
 function labelImage(text) {
@@ -178,7 +178,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   showCentre();
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
-    const hit = map.queryRenderedFeatures(box, { layers: ['pts', 'lines'] })[0];
+    const hit = map.queryRenderedFeatures(box, { layers: ['inst', 'pts', 'lines'].filter((l) => map.getLayer(l)) })[0];
     onTap(hit?.properties || null, e, hit);
   });
 
@@ -321,6 +321,7 @@ export async function petaMounted(ctx) {
   await mountMap($('map'), ctx, {
     onTap: (p, ev, hit) => {
       if (!p) return sheet('');
+      if (p.iid) return openInstrument(ctx, p.iid);
       live.tapped = { name: p.name || p.label, geom: hit?.geometry };
       sheet(`<div class="sheet-head"><div><b>${esc(p.name || 'Belum bernama')}</b> <span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.label)}</div><button class="btn small" data-act="close" aria-label="Tutup">Tutup</button></div>
         <p class="hint">${esc(p.pit)}${p.updated_at ? `, ${fmtTime(p.updated_at)}` : ''}${p.pending === true || p.pending === 'true' ? ', belum terkirim' : ''}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}
@@ -329,9 +330,36 @@ export async function petaMounted(ctx) {
     },
   });
   pullSurfaces(ctx);
+  showInstruments(ctx);
+}
+
+// instruments the member may see: GWL blue, drainhole teal, crack meter coloured by its warning level
+async function showInstruments(ctx) {
+  if (!(await ctx.types()).some((t) => t.kind === 'instrumen')) return;
+  const { instData, instGeojson } = await import('./instrumen.js');
+  const data = instGeojson(await instData(ctx), fromUtm50), map = live?.map;
+  if (!map) return;
+  if (map.getSource('inst')) return map.getSource('inst').setData(data);
+  map.addSource('inst', { type: 'geojson', data });
+  map.addLayer({ id: 'inst', type: 'circle', source: 'inst', paint: { 'circle-radius': 7, 'circle-color': ['get', 'color'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } }, 'labels');
+  map.addLayer({ id: 'inst-lbl', type: 'symbol', source: 'inst', minzoom: 13.5, layout: { 'icon-image': ['get', 'lbl'], 'icon-anchor': 'left', 'icon-offset': [9, 0], 'icon-padding': 1 } });
+  applyToggles(map, layerState());
+}
+async function openInstrument(ctx, id) {
+  const m = await import('./instrumen.js');
+  sheet(await m.instrumentSheetHtml(ctx, id));
+  const form = document.querySelector('#sheet form.reading'); if (!form) return;
+  const inst = (await m.instData(ctx)).instruments.find((x) => x.id === id);
+  const calc = () => { $('rd-calc').innerHTML = m.readingPreview(form, inst); };
+  form.addEventListener('input', calc); form.addEventListener('submit', (e) => e.preventDefault()); calc();
 }
 
 export const petaActions = {
+  async 'rd-save'(ctx) {
+    const form = document.querySelector('#sheet form.reading'), m = await import('./instrumen.js');
+    if (form && await m.saveReading(ctx, form)) { await showInstruments(ctx); openInstrument(ctx, form.dataset.iid); }
+  },
+  async 'rn-save'(ctx, el) { const m = await import('./instrumen.js'); if (await m.saveRain(ctx, el.dataset.pit)) sheet(''); },
   follow(ctx, el) {
     if (!live) return;
     live.following = !live.following; el.classList.toggle('on', live.following);
