@@ -261,8 +261,10 @@ console.log('  crack meter on screen at', JSON.stringify(mk), await js("typeof w
 console.log('  at that spot:', await js(`(() => { const el = document.elementFromPoint(${mk?.x}, ${mk?.y}); const b = document.querySelector('#map').getBoundingClientRect(); const f = window.__map.queryRenderedFeatures([${mk?.x} - b.left, ${mk?.y} - b.top], { layers: ['inst'] }); return (el?.id || el?.className || el?.tagName) + ' | inst under it: ' + f.length + ' | sheet hidden ' + document.querySelector('#sheet').hidden; })()`));
 await js("window.__ev = []; for (const t of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'click']) document.querySelector('#map').addEventListener(t, (e) => window.__ev.push(t + '@' + Math.round(e.clientX ?? e.changedTouches?.[0]?.clientX) + ',' + Math.round(e.clientY ?? e.changedTouches?.[0]?.clientY)), true); window.__map.on('click', () => window.__ev.push('MAP-CLICK')); 1");
 if (mk) await tapAt(mk.x, mk.y);
-await sleep(1500);
+await sleep(6000);
 console.log('  events:', await js('JSON.stringify(window.__ev)'));
+console.log('  sheet after 6 s:', await js("(document.querySelector('#sheet').hidden ? 'HIDDEN ' : '') + document.querySelector('#sheet').innerText.slice(0, 160)"));
+console.log('  direct:', await js("import('./js/views/instrumen.js').then(async (m) => (await m.instrumentSheetHtml({ api: window.__memoryApi, readq: { pending: () => [] }, types: () => window.__memoryApi.myTypes() }, 'CM_P6_01')).slice(0, 200)).catch((e) => 'THREW ' + e.message)"));
 console.log('  after tap:', await js("location.hash + ' sheet: ' + (document.querySelector('#sheet').hidden ? 'hidden' : document.querySelector('#sheet').textContent.slice(0, 80))"));
 await until("!!document.querySelector('#sheet form.reading')", 15000);
 check(true, 'tapped the crack meter on the map: its reading form opened');
