@@ -179,7 +179,7 @@ details.rain summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .sec-chart svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 10px; touch-action: none; }
 .sec-sum { max-width: 520px; margin: 12px 0; }
 .ltabs { margin: 10px 0 4px; align-self: stretch; }
-.ltabs .tab { flex: 1; }
+.ltabs .tab { flex: 1 1 auto; min-width: 0; padding-left: 6px; padding-right: 6px; }
 .ftab-head { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .ftab-head .search { flex: 1; margin: 0; }
 .plist li > input[type=checkbox] { width: 22px; height: 22px; flex: none; }

@@ -316,7 +316,8 @@ await sleep(800);
 const dms = await js("document.querySelector('#cc-en').textContent");
 check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordinate bar shows DMS (${dms})`);
 await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
-check((await js("document.querySelector('#cc-en').textContent")).startsWith('50N E '), 'back to UTM, zone named');
+const utm = await js("document.querySelector('#cc-en').textContent"); // the emulator's GPS is in California, zone 10N
+check(/^\d+[NS] E \d{6}  N \d+$/.test(utm), `back to UTM, zone named (${utm})`);
 
 // 4i. Ubah on a real point with finger taps: blue star; a phone-only track drawn thick and dashed (data-driven dash on this WebView)
 await js(`localStorage.setItem('gp_tracks_local', JSON.stringify([{ id: 'emu-track', name: 'Track emu', startedAt: Date.now(), distance: 100,
