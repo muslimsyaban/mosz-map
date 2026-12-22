@@ -616,7 +616,7 @@ async function runEomImport(ctx, file) {
 }
 
 let ltab = 'peta';
-async function layersSheet(ctx, msg = '', tab = ltab) {
+async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button and import messages always land on Peta
   ltab = tab;
   const head = `<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
     <div class="tabs ltabs" role="tablist">${[['peta', 'Peta'], ['garis', 'Garis'], ['titik', 'Titik']].map(([k, l]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-act="ltab" data-tab="${k}">${l}</button>`).join('')}</div>`;

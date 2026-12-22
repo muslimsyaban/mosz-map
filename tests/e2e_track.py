@@ -93,7 +93,8 @@ async def run():
         await row.locator('[data-act=feat-vis]').click()
         await pg.wait_for_function("window.__map.querySourceFeatures('features').some(f => f.properties.name === 'Jalan hauling baru')")
         await pg.click('[data-act=close]')
-
+        await pg.click('[data-act=layers]'); await pg.wait_for_selector('#sheet [data-act=pdf-pick]', timeout=8000)  # Lapisan opens on Peta, where imports are
+        await pg.click('[data-act=close]')
 
         # location refused: clear message, nothing recorded
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915})
