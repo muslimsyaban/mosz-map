@@ -27,3 +27,9 @@ test('backup zip has data.json and data.xlsx with the pinned sheets, and no full
   for (const secret of ['7K3P', 'Q9XD'.slice(0, 0) + '7K3PQ9XD', 'KNTR']) assert.ok(!all.includes(secret), secret);
   assert.ok(json.includes('GAM-****-Q9XD'));
 });
+
+test('the basemap key never travels in the backup', async () => {
+  const zip = await JSZip.loadAsync(await buildBackup({ workspace: { id: 'w', name: 'GAM Geotek', basemap_key: 'AAPTSECRET' } }));
+  const json = await zip.file('data.json').async('string');
+  assert.ok(json.includes('GAM Geotek') && !json.includes('AAPTSECRET') && !json.includes('basemap_key'));
+});

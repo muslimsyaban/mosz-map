@@ -58,6 +58,8 @@ export function makeSupabaseApi(url, key) {
       return all(() => { let q = sb.from('history').select('*').order('at', { ascending: false }); return featureId ? q.eq('feature_id', featureId) : q; });
     },
     restore: (id) => call('restore_feature', { p_id: id }),
+    basemapKey: async () => check(await sb.from('workspace').select('basemap_key').limit(1))?.[0]?.basemap_key || '',
+    setBasemapKey: (k) => call('set_basemap_key', { p_key: k }),
     // instruments (Tahap 3a): the server checks the type permission and pit access
     instruments: () => all(() => sb.from('instrument').select('*').order('id')),
     readings: () => all(() => sb.from('reading').select('instrument_id,date,vals,member_id,updated_at').order('date')),

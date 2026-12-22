@@ -141,7 +141,7 @@ const DXF_ROLES = 'gp_dxf_roles';
 let pendingDxf = null;
 export async function petaAdminView(ctx) {
   setBar('Admin');
-  const rows = await ctx.api.surfaces(true);
+  const rows = await ctx.api.surfaces(true), bkey = await ctx.api.basemapKey().catch(() => '');
   return shell('#/admin/peta', `<h1>EOM dan desain</h1>
     <p class="lead">Unggah sekali di sini. HP tim mengunduh EOM dan desain yang aktif saat peta dibuka dan menyimpannya untuk dipakai tanpa sinyal; yang baru menggantikan yang lama. Peta PDF diunduh anggota lewat tombol Unduh di Lapisan; server menyimpan 3 PDF terbaru.</p>
     <div class="row2" style="margin:12px 0">
@@ -155,7 +155,12 @@ export async function petaAdminView(ctx) {
     ${rows.map((r) => `<tr><td>${{ eom: 'EOM', design: 'Desain', pdf: 'Peta PDF' }[r.kind]}</td><td>${esc(r.name)}</td><td>${fmtTime(r.created_at)}</td><td>${r.meta?.bytes ? mbs(r.meta.bytes) : ''}</td>
       <td>${r.active ? '<span class="tag ok">Aktif</span>' : `<button class="btn small" data-act="surf-on" data-id="${r.id}">Aktifkan</button>`}</td>
       <td><button class="btn small danger" data-act="surf-del" data-id="${r.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Belum ada EOM atau desain</td></tr>'}
-    </tbody></table></div>`);
+    </tbody></table></div>
+    <h2 style="margin-top:28px">Basemap satelit (Esri)</h2>
+    <p class="lead">${bkey ? `Key tersimpan, berakhiran <b class="mono">${esc(bkey.slice(-4))}</b>. Tempel key baru untuk mengganti.` : 'Tempel API key ArcGIS Location Platform dengan izin Basemaps saja. Setelah itu anggota bisa memilih Satelit di Lapisan.'}</p>
+    <label class="field">API key<input id="bm-key" type="password" autocomplete="off" spellcheck="false"></label>
+    <div class="btns"><button class="btn primary" data-act="bm-save">Cek dan simpan</button>${bkey ? '<button class="btn danger" data-act="bm-del">Hapus key</button>' : ''}</div>
+    <p class="msg" id="bm-msg" role="status"></p>`);
 }
 const KEEP_PDFS = 3;
 export const petaAdminChanges = {
@@ -219,6 +224,20 @@ export const petaAdminActions = {
       await ctx.api.addSurface('design', name, { lines: design.lines.length, bytes: blob.size }, blob);
       pendingDxf = null; toast('Desain diunggah'); await ctx.render();
     } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
+  },
+  async 'bm-save'(ctx) {
+    const k = $('bm-key').value.trim(), out = $('bm-msg');
+    if (!k) { out.textContent = 'Tempel key dulu.'; return; }
+    out.textContent = 'Mengecek key ke Esri...';
+    try {
+      const { testKey } = await import('../basemap.js');
+      if (!(await testKey(k))) { out.textContent = 'Key ditolak Esri. Pastikan key masih berlaku dan izin Basemaps dicentang.'; return; }
+      await ctx.api.setBasemapKey(k); toast('Key basemap tersimpan'); await ctx.render();
+    } catch (e) { out.textContent = e instanceof TypeError ? 'Esri tidak bisa dihubungi. Cek sinyal, lalu pastikan key tersalin utuh.' : `Gagal menyimpan: ${e.message}`; }
+  },
+  async 'bm-del'(ctx) {
+    if (!confirm('Hapus key basemap? Satelit tidak tampil lagi di HP tim.')) return;
+    await ctx.api.setBasemapKey(''); toast('Key dihapus'); await ctx.render();
   },
   async 'surf-on'(ctx, el) { await ctx.api.activateSurface(el.dataset.id); toast('Diaktifkan'); await ctx.render(); },
   async 'surf-del'(ctx, el) {

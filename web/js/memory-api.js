@@ -173,6 +173,12 @@ export function makeMemoryApi({ store, session }) {
         && (!pit || f.pit === pit) && (!type || f.type_code === type)
         && (!from || f.created_at.slice(0, 10) >= from) && (!to || f.created_at.slice(0, 10) <= to));
     },
+    async basemapKey() { const d = db(); return meOf(d) ? d.workspace.basemap_key || '' : ''; },
+    async setBasemapKey(k) {
+      const d = db(); if (meOf(d)?.role !== 'admin') throw err('NOT_ADMIN', 'Hanya admin');
+      const v = String(k || '').trim(); if (v && !/^[A-Za-z0-9._-]{10,1000}$/.test(v)) throw err('BAD_KEY', 'Key tidak valid');
+      d.workspace.basemap_key = v || null; save(d);
+    },
     async members() { const d = db(); const me = meOf(d); return me ? d.members.filter((m) => m.workspace_id === me.workspace_id) : []; },
     async createMember(name, role, pits) {
       const d = db(); const me = admin(d);

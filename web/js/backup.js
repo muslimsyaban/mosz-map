@@ -5,9 +5,10 @@ import { TYPES } from './types.js';
 
 const maskCode = (c) => { const n = String(c || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); return `${n.slice(0, 3)}-****-${n.slice(7, 11)}`; };
 
-export async function buildBackup({ workspace, members = [], codes = [], permissions = [], features = [], history = [] }) {
+export async function buildBackup({ workspace: ws, members = [], codes = [], permissions = [], features = [], history = [] }) {
   const safeCodes = codes.map(({ code, code_norm, ...rest }) => ({ ...rest, code: maskCode(code || code_norm) }));
   const names = Object.fromEntries(members.map((m) => [m.id, m.name]));
+  const { basemap_key: _key, ...workspace } = ws || {}; // the map key stays on the server
   const json = { dibuat: new Date().toISOString(), workspace, members, codes: safeCodes, permissions, features, history };
   const wb = XLSX.utils.book_new();
   for (const [name, rows] of Object.entries(featureSheets(features, TYPES, names))) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), name);

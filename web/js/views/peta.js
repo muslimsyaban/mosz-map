@@ -1,5 +1,6 @@
 import { $, esc, setBar, fmtTime, toast } from '../ui.js';
 import { toUtm50, fromUtm50, toUtm, fromUtm, zoneOf, zoneName, parseZone } from '../utm.js';
+import { basemapKey, cachedKey, setBasemap } from '../basemap.js';
 import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coordfmt.js';
 import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS, STYLE, styleOf } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
@@ -230,6 +231,14 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   window.addEventListener('mosz-detail', live.onDetail);
   showWork();
   if (maps.some((m) => m.preMax && m.detail !== 'done')) import('../pdfrender.js').then(({ prepareDetail }) => maps.forEach((m) => prepareDetail(m))); // resume
+  map.on('error', (e) => { // satellite tiles refused (offline is normal: just no picture)
+    if (e.sourceId !== 'basemap' || !navigator.onLine || live?.map !== map || live.bmTold) return;
+    live.bmTold = true; toast('Satelit gagal dimuat. Cek sinyal, atau key basemap di admin.');
+  });
+  if (st.basemap === 'sat') {
+    const first = cachedKey(); setBasemap(map, first); // at once, then checked against the server
+    basemapKey(ctx.api).then((k) => { if (live?.map === map && layerState().basemap === 'sat' && k !== first) setBasemap(map, k); });
+  }
   for (const m of maps) addPdfLayer(map, m, st);
   applyOrder(map, maps, st);
   applyToggles(map, st);
@@ -652,7 +661,9 @@ async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button 
   const sizes = await Promise.all(maps.map(sizeOf)), designs = await listDesigns(), surfaces = await listSurfaces();
   adminPdfs = (await Promise.race([ctx.api.surfaces().catch(() => []), new Promise((r) => setTimeout(() => r([]), 4000))]))
     .filter((r) => r.kind === 'pdf' && !maps.some((m) => m.serverId === r.id)); // offline: just none offered
+  const bkey = await Promise.race([basemapKey(ctx.api), new Promise((r) => setTimeout(() => r(cachedKey()), 4000))]);
   sheet(`${head}
+    <label class="lrow bm-row"><b>Basemap</b><select id="bm-sel" aria-label="Basemap"><option value="">Kosong</option><option value="sat" ${st.basemap === 'sat' && bkey ? 'selected' : ''} ${bkey ? '' : 'disabled'}>Satelit${bkey ? '' : ' (belum diatur admin)'}</option></select></label>
     <ul class="layers">
       ${maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
         <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${m.serverId ? 'Dari admin, ' : ''}${mb(sizes[i])}</small></label>
@@ -680,6 +691,7 @@ async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button 
     <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server. Peta paling atas di daftar tampil paling atas.</p>
     <p class="hint">mosz map versi ${esc(VERSION)}</p>`);
   const s = $('sheet'), map = live?.map;
+  $('bm-sel').addEventListener('change', (ev) => { const st2 = layerState(); st2.basemap = ev.target.value; saveLayers(st2); if (live) live.bmTold = false; if (map) setBasemap(map, st2.basemap ? bkey : ''); });
   s.querySelectorAll('[data-map][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
     const st2 = layerState(); st2.maps[el.dataset.map] = { opacity: 1, ...st2.maps[el.dataset.map], on: el.checked }; saveLayers(st2);
     map?.setLayoutProperty(`pdf-${el.dataset.map}`, 'visibility', el.checked ? 'visible' : 'none');

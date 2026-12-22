@@ -159,7 +159,9 @@ async def run():
         await pg.wait_for_function("location.hash === '#/peta'")
         got = await pg.evaluate("import('./js/utm.js').then(async (u) => { const f = (await window.__memoryApi.features()).sort((a, b) => a.updated_at < b.updated_at ? 1 : -1)[0], p = u.fromUtm50(...f.geom.coordinates), z = u.toUtm(p.lat, p.lon, { zone: 48, south: true }); return z.e; })")
         assert abs(got - 333500) < 0.1, got
-        await pg.evaluate("window.__map.jumpTo({ zoom: 14 })")
+        await pg.wait_for_function("window.__map && window.__map.loaded()")
+        if await pg.evaluate("document.querySelector('#btn-follow').classList.contains('on')"): await pg.click('#btn-follow')  # GPS follow would pull the map away
+        await pg.evaluate("window.__map.getSource('features').getData().then((d) => window.__map.jumpTo({ zoom: 14, center: d.features.find((f) => f.geometry.type === 'Point').geometry.coordinates }))")
         await pg.wait_for_function("window.__map.querySourceFeatures('features').length >= 1")
         xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; window.__map.jumpTo({ center: f.geometry.coordinates }); const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x + 3, r.top + p.y + 3]; })()")
         await pg.wait_for_timeout(300)

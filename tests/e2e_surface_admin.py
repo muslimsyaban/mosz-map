@@ -56,6 +56,18 @@ async def run():
             await pg.wait_for_function(f"document.querySelectorAll('td').length && [...document.querySelectorAll('tr')].filter(r => r.textContent.includes('Peta PDF')).length === {min(i + 1, 3)}", timeout=20000)
         await pg.wait_for_selector('#toast >> text=1 peta terlama dihapus')
 
+        # satellite key: a refused key is not saved, a good one is; the page never shows it whole
+        PNG = open(os.path.join(ROOT, 'tests', 'tile.png'), 'rb').read()
+        asked = []
+        async def esri(route):
+            u = route.request.url; asked.append(u)
+            if 'GOODkey' in u: await route.fulfill(status=200, content_type='image/png', body=PNG, headers={'Access-Control-Allow-Origin': '*'})
+            else: await route.fulfill(status=200, content_type='application/json', body='{"error":{"code":498}}', headers={'Access-Control-Allow-Origin': '*'})
+        await ctx.route('**/ibasemaps-api.arcgis.com/**', esri)
+        await pg.fill('#bm-key', 'AAPTbadkey12345'); await pg.click('[data-act=bm-save]'); await pg.wait_for_selector('#bm-msg >> text=Key ditolak Esri')
+        await pg.fill('#bm-key', 'AAPTGOODkey.12-wxyz'); await pg.click('[data-act=bm-save]'); await pg.wait_for_selector('text=berakhiran wxyz')
+        assert 'AAPTGOOD' not in await pg.content()
+
         # a field phone (same demo server): the map pulls the active design and EOM
         await pg.click('[data-act=logout]')
         await pg.wait_for_selector('#code')
@@ -86,6 +98,19 @@ async def run():
         assert changed is True
         left = await pg.evaluate("import('./js/tilestore.js').then(async t => [(await t.listDesigns()).length, (await t.listSurfaces()).length, (await t.listMaps()).length])")
         assert left == [0, 0, 0], left
+
+        # satellite: picked here, drawn under everything else, credited, kept after a reload, switched off again
+        assert not any('/tile/1' in u for u in asked), 'no tiles before it is picked'
+        if not await pg.is_visible('#bm-sel'): await pg.click('[data-act=layers]')
+        await pg.select_option('#bm-sel', 'sat')
+        await pg.wait_for_function("window.__map.getStyle().layers[1].id === 'basemap' && window.__map.isSourceLoaded('basemap')", timeout=20000)
+        await pg.wait_for_selector('text=Powered by Esri')
+        assert all('GOODkey' in u for u in asked if '/tile/1' in u) and any('/tile/1' in u for u in asked)
+        await pg.click('#sheet [data-act=close]'); await pg.wait_for_timeout(500); await pg.screenshot(path='/tmp/sat.png')
+        await pg.reload(); await pg.wait_for_function("window.__map && window.__map.getLayer('basemap')", timeout=20000)
+        await pg.click('[data-act=layers]'); assert await pg.input_value('#bm-sel') == 'sat'
+        await pg.select_option('#bm-sel', ''); await pg.wait_for_function("!window.__map.getLayer('basemap')")
+        assert await pg.locator('text=Powered by Esri').count() == 0
         await b.close()
     assert not errors, errors
     print('E2E SURFACE ADMIN PASS')

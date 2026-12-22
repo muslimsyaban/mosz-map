@@ -247,6 +247,7 @@ const geoB64 = readFileSync('tests/fixtures/mini-geo.pdf').toString('base64');
 await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
   const bytes = Uint8Array.from(atob('${geoB64}'), (c) => c.charCodeAt(0));
   await api.addSurface('pdf', 'Peta Desember', { bytes: bytes.length }, new Blob([bytes]));
+  await api.setBasemapKey('AAPTnot-a-real-key');
   await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
 await js("document.querySelector('[data-act=layers]').click()");
 await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=pdf-get]')", 20000);
@@ -318,6 +319,14 @@ check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordin
 await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
 const utm = await js("document.querySelector('#cc-en').textContent"); // the emulator's GPS is in California, zone 10N
 check(/^\d+[NS] E \d{6}  N \d+$/.test(utm), `back to UTM, zone named (${utm})`);
+
+// 4j. satellite with a key Esri refuses (CI has no real one): the layer goes in at the bottom with its credit, the app says so and carries on
+await js("document.querySelector('[data-act=layers]').click()"); await until("!!document.querySelector('#bm-sel')", 15000);
+await js("(() => { window.__toasts = []; new MutationObserver(() => window.__toasts.push(document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), { childList: true, characterData: true, subtree: true }); const s = document.querySelector('#bm-sel'); s.value = 'sat'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
+await sleep(6000);
+check(await js("window.__map.getStyle().layers[1].id === 'basemap' && document.body.textContent.includes('Powered by Esri')"), 'satellite layer under everything, with its credit');
+check(await js("window.__toasts.some((t) => /Satelit gagal dimuat/.test(t))"), `a refused key is said out loud (${await js("window.__toasts.join(' / ')")})`);
+await js("(() => { const s = document.querySelector('#bm-sel'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#sheet [data-act=close]').click(); return 1; })()"); await sleep(800);
 
 // 4i. Ubah on a real point with finger taps: blue star; a phone-only track drawn thick and dashed (data-driven dash on this WebView)
 await js(`localStorage.setItem('gp_tracks_local', JSON.stringify([{ id: 'emu-track', name: 'Track emu', startedAt: Date.now(), distance: 100,

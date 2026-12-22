@@ -604,3 +604,16 @@ begin
   return n;
 end $$;
 grant execute on function pit_ok(text), save_instrument(jsonb), delete_instrument(text), save_readings(jsonb), delete_reading(text, date), save_rainfall(jsonb) to authenticated;
+
+-- Tahap 4: satellite basemap key (Esri). Members read it through ws_read; only the admin sets it. '' clears it.
+alter table workspace add column if not exists basemap_key text;
+create or replace function set_basemap_key(p_key text) returns void
+language plpgsql security definer set search_path = public as $$
+declare k text := nullif(btrim(coalesce(p_key, '')), '');
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  if k is not null and (k !~ '^[A-Za-z0-9._-]+$' or length(k) not between 10 and 1000) then raise exception 'Key tidak valid'; end if;
+  update workspace set basemap_key = k where id = (current_member()).workspace_id;
+end $$;
+revoke execute on function set_basemap_key(text) from public, anon;
+grant execute on function set_basemap_key(text) to authenticated;
