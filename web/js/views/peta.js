@@ -1,5 +1,6 @@
 import { $, esc, setBar, fmtTime, toast } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
+import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coordfmt.js';
 import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
@@ -91,6 +92,7 @@ export const freshFix = () => { const f = lastFix.value; return f && f.acc <= 30
 
 const ll = (e, n) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const fmt = (v) => Math.round(v).toString();
+const where = (lat, lon, e, n) => (coordFmt() === 'utm' ? `E ${fmt(e)}  N ${fmt(n)}` : fmtLatLon(lat, lon, coordFmt()));
 
 function accuracyRing(e, n, r) {
   const ring = [];
@@ -175,7 +177,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   map.on('moveend', () => { drawGrid(); showCentre(); showDesignInfo(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
   map.on('dragstart', () => { live && (live.following = false); $('btn-follow')?.classList.remove('on'); });
 
-  const showCentre = () => { const c = $('cc-en'); if (!c) return; const { e, n } = mapCentreEN(); c.textContent = `E ${fmt(e)}  N ${fmt(n)}`; };
+  const showCentre = () => { const c = $('cc-en'); if (!c) return; const m = map.getCenter(), { e, n } = toUtm50(m.lat, m.lng); c.textContent = where(m.lat, m.lng, e, n); };
   showCentre();
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
@@ -189,7 +191,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     map.getSource('gps')?.setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lon, f.lat] }, properties: {} });
     map.getSource('acc')?.setData(accuracyRing(e, n, f.acc));
     const chip = $('gps-chip');
-    if (chip) chip.innerHTML = `E ${fmt(e)}&nbsp; N ${fmt(n)}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
+    if (chip) chip.innerHTML = `${where(f.lat, f.lon, e, n).replace('  ', '&nbsp; ')}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
     if (live?.following) map.easeTo({ center: [f.lon, f.lat], duration: 400 });
     updateNav();
     onFix?.(lastFix.value);
@@ -284,7 +286,7 @@ export async function petaView(ctx) {
       <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
       <button class="fab" data-act="list" aria-label="${ro ? 'Semua titik' : 'Titik saya'}">${ICON.list}</button>
     </div>
-    <div id="center-chip" class="coordbar mono" aria-label="Koordinat tanda +"><span id="cc-en"></span><small id="cc-dsg" hidden></small><small id="cc-z" hidden></small></div>
+    <div id="center-chip" class="coordbar mono" data-act="coord-fmt" role="button" aria-label="Koordinat tanda +, sentuh untuk ganti format"><span id="cc-en"></span><small id="cc-dsg" hidden></small><small id="cc-z" hidden></small></div>
     <div id="render-chip" class="renderchip" hidden role="status">Menggambar peta...</div>
     ${ro ? '' : `<button class="fab pin" data-act="pin" aria-label="Titik di tanda +">${ICON.pin}</button>
     <button class="fab plus" data-act="plus" aria-label="Tambah titik, garis, atau track">+</button>`}
@@ -378,17 +380,30 @@ export const petaActions = {
   },
   close() { sheet(''); },
   ukur(ctx) { ctx.go('#/garis?ukur'); },
+  'coord-fmt'() {
+    const m = live.map.getCenter(), { e, n } = toUtm50(m.lat, m.lng), cur = coordFmt();
+    sheet(`<div class="sheet-head"><b>Format koordinat</b><button class="btn small" data-act="close">Tutup</button></div>
+      <div class="choices">${FORMATS.map(([k, name]) => `<button class="choice" data-act="coord-set" data-f="${k}" aria-pressed="${k === cur}"><b>${k === cur ? '● ' : ''}${name}</b><span class="mono">${esc(k === 'utm' ? `E ${fmt(e)}  N ${fmt(n)}` : fmtLatLon(m.lat, m.lng, k))}</span></button>`).join('')}</div>`);
+  },
+  'coord-set'(ctx, el) { setCoordFmt(el.dataset.f); sheet(''); live.map.fire('moveend'); },
   goto() {
-    const { e, n } = mapCentreEN();
-    sheet(`<div class="sheet-head"><b>Ke koordinat (UTM 50N)</b><button class="btn small" data-act="close">Tutup</button></div>
-      <div class="row2" style="margin-top:12px"><label class="field">Easting<input id="goto-e" inputmode="decimal" class="mono" value="${Math.round(e)}"></label>
-      <label class="field">Northing<input id="goto-n" inputmode="decimal" class="mono" value="${Math.round(n)}"></label></div>
+    const m = live.map.getCenter(), { e, n } = toUtm50(m.lat, m.lng), utm = coordFmt() === 'utm';
+    sheet(`<div class="sheet-head"><b>Ke koordinat${utm ? ' (UTM 50N)' : ''}</b><button class="btn small" data-act="close">Tutup</button></div>
+      ${utm ? `<div class="row2" style="margin-top:12px"><label class="field">Easting<input id="goto-e" inputmode="decimal" class="mono" value="${Math.round(e)}"></label>
+      <label class="field">Northing<input id="goto-n" inputmode="decimal" class="mono" value="${Math.round(n)}"></label></div>`
+      : `<label class="field" style="margin-top:12px">Lintang, bujur<input id="goto-ll" class="mono" value="${esc(fmtLatLon(m.lat, m.lng, coordFmt()))}"></label>
+      <p class="hint">Desimal, derajat menit detik, atau derajat menit; boleh pakai N/S/E/W.</p>`}
       <p class="msg bad" id="goto-msg" role="alert"></p>
       <button class="btn primary" data-act="goto-go" style="width:100%">Pergi dan navigasi</button>`);
   },
   'goto-go'() {
-    const e = Number($('goto-e').value.replace(',', '.')), n = Number($('goto-n').value.replace(',', '.'));
-    if (!(e > 100000 && e < 900000 && n > 0 && n < 10000000)) { $('goto-msg').textContent = 'Isi Easting dan Northing yang benar (UTM 50N, meter).'; return; }
+    let e, n;
+    if ($('goto-ll')) {
+      const p = parseLatLon($('goto-ll').value);
+      if (!p) { $('goto-msg').textContent = 'Lintang dan bujur tidak terbaca. Contoh: 1.185056, 117.693194'; return; }
+      ({ e, n } = toUtm50(p.lat, p.lon));
+    } else { e = Number($('goto-e').value.replace(',', '.')); n = Number($('goto-n').value.replace(',', '.')); }
+    if (!(e > 100000 && e < 900000 && n > 0 && n < 10000000)) { $('goto-msg').textContent = $('goto-ll') ? 'Titik itu di luar zona UTM 50N.' : 'Isi Easting dan Northing yang benar (UTM 50N, meter).'; return; }
     live.following = false; $('btn-follow')?.classList.remove('on');
     live.map.jumpTo({ center: ll(e, n) });
     navigateTo({ e, n, name: `E ${Math.round(e)} N ${Math.round(n)}` });

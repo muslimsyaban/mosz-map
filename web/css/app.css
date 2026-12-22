@@ -110,6 +110,7 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 
 /* Avenza-style centre coordinates, pin button, softer motion */
 .coordbar { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); padding: 8px 14px; border-radius: 18px; background: rgba(255, 255, 255, .94); color: var(--ink); font-size: 13px; white-space: pre; box-shadow: 0 2px 8px rgba(0, 0, 0, .14); pointer-events: none; }
+#center-chip { pointer-events: auto; cursor: pointer; }
 .fab.pin { position: absolute; left: 16px; bottom: 24px; width: 64px; height: 64px; border-radius: 20px; }
 .fab, .btn, .choice { transition: transform .12s ease, background-color .15s ease, box-shadow .15s ease; }
 .fab:active, .btn:active, .choice:active { transform: scale(.95); }

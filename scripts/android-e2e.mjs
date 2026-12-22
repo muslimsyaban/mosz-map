@@ -288,6 +288,17 @@ sh('adb shell input keyevent 4'); await sleep(1500);
 check((await js('location.hash')) === '#/garis?ukur', `Back key: section -> measure (${await js('location.hash')})`);
 sh('adb shell input keyevent 4'); await sleep(1500);
 
+// 4h. coordinate format like Avenza: tap the coordinate bar, pick DMS, read it, back to UTM
+await until("!!document.querySelector('#center-chip')", 20000);
+check(await tapEl('#center-chip'), 'tapped the coordinate bar');
+await until("!!document.querySelector('#sheet [data-f=dms]')", 10000);
+check(await tapEl('#sheet [data-f=dms]'), 'picked derajat menit detik');
+await sleep(800);
+const dms = await js("document.querySelector('#cc-en').textContent");
+check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordinate bar shows DMS (${dms})`);
+await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
+check((await js("document.querySelector('#cc-en').textContent")).startsWith('E '), 'back to UTM');
+
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));
