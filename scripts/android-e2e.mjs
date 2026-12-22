@@ -66,6 +66,13 @@ async function pickInAndroid(fileName) {
   console.log('  on screen:', focused(), [...sh('adb shell cat /sdcard/ui.xml').matchAll(/text="([^"]+)"/g)].map((m) => m[1]).slice(0, 40).join(' | '));
   throw new Error(`could not pick ${fileName} in the Android file picker`);
 }
+// the WebView's place on screen; uiautomator cannot dump while something animates, so the last good read is kept
+let lastWv = null;
+function webViewBox() {
+  const m = sh('adb shell cat /sdcard/ui.xml').match(/<node[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  if (m) lastWv = m;
+  return m || lastWv;
+}
 // tap an element on the real screen, where a finger would: its page box x device pixels, offset by the WebView's place
 async function tapEl(sel) {
   // scroll only the panel the element sits in (as a thumb would), then make sure nothing covers it
@@ -78,7 +85,7 @@ async function tapEl(sel) {
     return { x, y, top: document.elementFromPoint(x, y)?.closest('${sel}') === el }; })()`);
   if (!again.top) { console.log(`  ${sel} is covered or off screen at ${again.x},${again.y}`); return false; }
   sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
-  const wv = sh('adb shell cat /sdcard/ui.xml').match(/<node[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  const wv = webViewBox();
   const left = wv ? +wv[1] : 0, top = wv ? +wv[2] : 0;
   const scale = wv ? (+wv[3] - +wv[1]) / r.w : r.d;
   const x = Math.round(left + again.x * scale), y = Math.round(top + again.y * scale);
@@ -90,7 +97,7 @@ async function tapEl(sel) {
 async function tapAt(cssX, cssY) {
   const r = await js('({ w: innerWidth })');
   sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
-  const wv = sh('adb shell cat /sdcard/ui.xml').match(/<node[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  const wv = webViewBox();
   const scale = wv ? (+wv[3] - +wv[1]) / r.w : 1;
   sh(`adb shell input tap ${Math.round((wv ? +wv[1] : 0) + cssX * scale)} ${Math.round((wv ? +wv[2] : 0) + cssY * scale)}`);
 }
