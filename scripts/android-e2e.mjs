@@ -310,11 +310,30 @@ check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordin
 await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
 check((await js("document.querySelector('#cc-en').textContent")).startsWith('E '), 'back to UTM');
 
-// 4i. points drawn as symbol icons on this WebView (not plain circles any more)
-await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); await sleep(1500);
-const syms = await js("window.__map.listImages().filter((i) => i.startsWith('sym:')).length");
-const ptsOnMap = await js("window.__map.querySourceFeatures('features').filter((f) => f.geometry.type === 'Point').length");
-check(ptsOnMap === 0 || syms > 0, `points drawn with symbol icons (${ptsOnMap} points, ${syms} icons)`);
+// 4i. Ubah on a real point with finger taps: blue star; a phone-only track drawn thick and dashed (data-driven dash on this WebView)
+await js(`localStorage.setItem('gp_tracks_local', JSON.stringify([{ id: 'emu-track', name: 'Track emu', startedAt: Date.now(), distance: 100,
+  line: [[576950, 129250], [577050, 129350]], style: { color: '#7c3aed', width: 6, dash: 'dash' } }]))`);
+await js("location.hash = '#/titik'"); await sleep(500); await js("location.hash = '#/peta'");
+await until('window.__map && window.__map.loaded()', 20000);
+await js("(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(1500);
+check(await tapEl('[data-act=layers]'), 'tapped Lapisan');
+await until("!!document.querySelector('#sheet [data-tab=titik]')", 10000); await sleep(500);
+check(await tapEl('#sheet [data-tab=titik]'), 'tapped the Titik tab');
+await until(`!!document.querySelector('#list li[data-id="${rmId}"] [data-act=feat-edit]')`, 10000);
+check(await tapEl(`#list li[data-id="${rmId}"] [data-act=feat-edit]`), 'tapped Ubah on our rock mass point');
+await until("!!document.querySelector('#fe-sym')", 10000);
+check(await tapEl('#sheet .sw input[value="#2563eb"]'), 'tapped the blue swatch');
+await js("(() => { const s = document.querySelector('#fe-sym'); s.value = 'star'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
+check(await tapEl('[data-act=feat-save]'), 'tapped Simpan');
+await until("document.querySelector('#sheet .tab.on')?.textContent === 'Titik'", 10000);
+await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(2500);
+const drawn = await js(`JSON.stringify({ star: window.__map.hasImage('sym:star:#2563eb:0') || window.__map.hasImage('sym:star:#2563eb:1'),
+  pts: window.__map.queryRenderedFeatures({ layers: ['pts'] }).filter((f) => f.properties.sym === 'star').length,
+  dashed: window.__map.queryRenderedFeatures({ layers: ['lines'] }).filter((f) => f.properties.dash === 'dash' && f.properties.w === 6).length })`);
+const dr = JSON.parse(drawn);
+check(dr.star && dr.pts > 0, `our point drawn as a blue star (${drawn})`);
+check(dr.dashed > 0, `phone-only track drawn thick and dashed (${drawn})`);
+sh('adb exec-out screencap -p > emu-style.png');
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
