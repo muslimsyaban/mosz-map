@@ -156,7 +156,8 @@ await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600
 sh('adb exec-out screencap -p > emu-map.png');
 
 // 4b. import a design DXF through the same picker, map its colours, read crest/toe/design Z at the crosshair
-await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=dxf-pick]')");
+await js("document.querySelector('#sheet [data-act=close]')?.click()"); await until("document.querySelector('#sheet').hidden", 5000); // a fresh panel, not the one still showing the last import
+await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=dxf-pick]')"); await sleep(800);
 await js("window.__clicks = []; document.addEventListener('click', (e) => window.__clicks.push(e.target.outerHTML.slice(0, 70)), true); document.getElementById('dxf-file').addEventListener('click', () => window.__clicks.push('input clicked'))");
 sh('adb logcat -c');
 check(await tapEl('[data-act=dxf-pick]'), 'tapped Impor desain (DXF) on the screen');
@@ -184,7 +185,8 @@ check(readout === 'Crest 10 m S · Toe 10 m U | Z desain 115,0', `crosshair read
 sh('adb exec-out screencap -p > emu-design.png');
 
 // 4c. EOM (XYZ) through the picker, built in a worker; Z under the crosshair 2 m above the design
-await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=eom-pick]')");
+await js("document.querySelector('#sheet [data-act=close]')?.click()"); await until("document.querySelector('#sheet').hidden", 5000);
+await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=eom-pick]')"); await sleep(800);
 check(await tapEl('[data-act=eom-pick]'), 'tapped Impor EOM (XYZ) on the screen');
 await pickInAndroid('mini-eom.xyz');
 await until("/siap dipakai|Gagal|Tidak|bukan|memori/.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
