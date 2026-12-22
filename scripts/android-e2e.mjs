@@ -326,7 +326,9 @@ check(await tapEl('#sheet .sw input[value="#2563eb"]'), 'tapped the blue swatch'
 await js("(() => { const s = document.querySelector('#fe-sym'); s.value = 'star'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
 check(await tapEl('[data-act=feat-save]'), 'tapped Simpan');
 await until("document.querySelector('#sheet .tab.on')?.textContent === 'Titik'", 10000);
-await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(2500);
+await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(800);
+if (await js("document.querySelector('#btn-follow')?.classList.contains('on')")) await tapEl('#btn-follow'); // GPS follow would pull the map back to the emulator's position
+await js("(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(2500);
 const drawn = await js(`JSON.stringify({ star: window.__map.hasImage('sym:star:#2563eb:0') || window.__map.hasImage('sym:star:#2563eb:1'),
   pts: window.__map.queryRenderedFeatures({ layers: ['pts'] }).filter((f) => f.properties.sym === 'star').length,
   dashed: window.__map.queryRenderedFeatures({ layers: ['lines'] }).filter((f) => f.properties.dash === 'dash' && f.properties.w === 6).length })`);
