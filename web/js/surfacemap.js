@@ -45,7 +45,8 @@ export async function reliefTile(surface, z, x, y) {
   for (let tx = Math.floor(e0 / span); tx <= Math.floor(e1 / span); tx++) for (let ty = Math.floor(n0 / span); ty <= Math.floor(n1 / span); ty++) keys.push([tx, ty]);
   if (keys.length > 16) return (blank ||= await png(new Uint8ClampedArray(4 * 256 * 256))); // zoomed far out: too coarse to be useful
   await Promise.all(keys.map(([tx, ty]) => load(surface.id, tx, ty)));
-  const get = (tx, ty) => cache.get(`${surface.id}/${tx}/${ty}`) || null;
+  const local = new Map(keys.map(([tx, ty]) => [tx * 100000 + ty, cache.get(`${surface.id}/${tx}/${ty}`) || null])); // number keys: no string per sample
+  const get = (tx, ty) => local.get(tx * 100000 + ty) || null;
   return png(shadeTile({ corners: { tl: c[0], tr: c[1], bl: c[2], br: c[3] }, size: 256, zAt: (e, n) => sampleZ(get, e, n) }));
 }
 async function png(rgba) {
@@ -60,7 +61,7 @@ export function addReliefLayer(map, s, on) {
   const id = `relief-${s.id}`;
   if (map.getSource(id)) return;
   const [w, so] = ll([s.bbox[0], s.bbox[1]]), [ea, no] = ll([s.bbox[2], s.bbox[3]]);
-  map.addSource(id, { type: 'raster', tiles: [`relief://${s.id}/{z}/{x}/{y}`], tileSize: 256, minzoom: 12, maxzoom: 18, bounds: [w, so, ea, no] });
+  map.addSource(id, { type: 'raster', tiles: [`relief://${s.id}/{z}/{x}/{y}`], tileSize: 256, minzoom: 12, maxzoom: 16, bounds: [w, so, ea, no] });
   map.addLayer({ id, type: 'raster', source: id, layout: { visibility: on ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 0 } }, 'grid');
 }
 export function showRelief(map, id, on) { if (map.getLayer(`relief-${id}`)) map.setLayoutProperty(`relief-${id}`, 'visibility', on ? 'visible' : 'none'); }

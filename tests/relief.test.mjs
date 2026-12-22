@@ -18,3 +18,13 @@ test('a slope facing the light (north-west) is brighter than one facing away', (
   const se = shadeTile({ corners, size: 4, zAt: (e, n) => -0.5 * e + 0.5 * n });
   assert.ok(px(nw, 1, 1)[0] > px(se, 1, 1)[0] + 60, `${px(nw, 1, 1)} vs ${px(se, 1, 1)}`);
 });
+
+test('a 256 px tile samples the EOM about once per pixel, not five times', () => {
+  let calls = 0;
+  const c = { tl: [0, 512], tr: [512, 512], bl: [0, 0], br: [512, 0] }; // 2 m per pixel
+  const img = shadeTile({ corners: c, size: 256, zAt: (e, n) => { calls++; return 0.3 * e + 0.1 * n; } });
+  assert.ok(calls < 70000, `${calls} samples`);
+  const a = img[(128 * 256 + 128) * 4];
+  assert.ok(img[3] > 0 && img[(255 * 256 + 255) * 4 + 3] > 0, 'corners shaded too');
+  assert.equal(img[(10 * 256 + 200) * 4], a, 'one even shade on a plane');
+});

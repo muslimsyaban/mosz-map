@@ -195,6 +195,7 @@ async def run():
                     t1 = time.time()
                     await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=60000); await pg.wait_for_timeout(800)
                     print(f'  relief drawn in {time.time() - t1:.1f} s')
+                    await pg.screenshot(path='/tmp/relief-real.png')
                     # section across that crest: 60 m each side, north-south
                     await pg.goto(URL + f'#/penampang?a={e:.1f},{n - 60:.1f}&b={e:.1f},{n + 60:.1f}')
                     await pg.wait_for_selector('.sec-svg', timeout=60000)

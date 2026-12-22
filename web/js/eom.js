@@ -91,10 +91,11 @@ export async function unpackTile(bytes) {
 export function sampleZ(getTile, e, n) {
   const u = e / CELL - 0.5, v = n / CELL - 0.5, c0 = Math.floor(u), r0 = Math.floor(v), fu = u - c0, fv = v - r0;
   let sum = 0, w = 0;
-  for (const [dc, dr, wt] of [[0, 0, (1 - fu) * (1 - fv)], [1, 0, fu * (1 - fv)], [0, 1, (1 - fu) * fv], [1, 1, fu * fv]]) {
+  for (let k = 0; k < 4; k++) { // no arrays per call: relief samples this ~65 000 times per map tile
+    const dc = k & 1, dr = k >> 1, wt = (dc ? fu : 1 - fu) * (dr ? fv : 1 - fv); if (wt <= 0) continue;
     const gc = c0 + dc, gr = r0 + dr, tx = Math.floor(gc / TILE), ty = Math.floor(gr / TILE);
     const t = getTile(tx, ty), z = t ? t[(gr - ty * TILE) * TILE + (gc - tx * TILE)] : NODATA;
-    if (z !== NODATA && wt > 0) { sum += z * wt; w += wt; }
+    if (z !== NODATA) { sum += z * wt; w += wt; }
   }
   return w > 1e-6 ? sum / w / 10 : null;
 }
