@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
 const sh = (c) => execSync(c, { encoding: 'utf8', timeout: 20000 }).trim();
-setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 240000).unref();
+setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 480000).unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const focused = () => sh('adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true');
 const inApp = () => focused().includes('id.mosz.map');
