@@ -1,5 +1,5 @@
 // Turn UTM rows into MapLibre GeoJSON (lon/lat). Pure, tested in node.
-import { fromUtm50 } from './utm.js';
+import { fromUtm50, localPts } from './utm.js';
 
 // Colours chosen to stay apart on a white grid and on a busy PDF map (2b); hazards warm, water blue.
 export const TYPE_COLORS = {
@@ -43,11 +43,11 @@ export function featuresGeojson(rows, types, pendingIds = new Set()) {
 }
 
 // UTM grid lines (in lon/lat) for the given UTM bbox; labels are whole metres
-export function utmGrid([e0, n0, e1, n1], step) {
+export function utmGrid([e0, n0, e1, n1], step, toLL = ll) {
   const features = [];
   const first = (v) => Math.ceil(v / step) * step;
-  for (let e = first(e0); e <= e1; e += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll([e, n0]), ll([e, n1])] }, properties: { axis: 'e', label: String(e) } });
-  for (let n = first(n0); n <= n1; n += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll([e0, n]), ll([e1, n])] }, properties: { axis: 'n', label: String(n) } });
+  for (let e = first(e0); e <= e1; e += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [toLL([e, n0]), toLL([e, n1])] }, properties: { axis: 'e', label: String(e) } });
+  for (let n = first(n0); n <= n1; n += step) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [toLL([e0, n]), toLL([e1, n])] }, properties: { axis: 'n', label: String(n) } });
   return { type: 'FeatureCollection', features };
 }
 
@@ -65,14 +65,15 @@ export function featuresBounds(fc) {
 const COMPASS = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL']; // Utara, Timur Laut, ... Barat Laut
 // straight-line distance (m) and grid bearing (°) from one UTM point to another
 export function navInfo(from, to) {
-  const de = to.e - from.e, dn = to.n - from.n;
+  const [a, b] = localPts([[from.e, from.n], [to.e, to.n]]), de = b[0] - a[0], dn = b[1] - a[1];
   const bearing = Math.round(((Math.atan2(de, dn) * 180) / Math.PI + 360) % 360) % 360;
   return { dist: Math.round(Math.hypot(de, dn)), bearing, compass: COMPASS[Math.round(bearing / 45) % 8] };
 }
 
 // shoelace area (m²) of a closed outline in UTM metres
-export function polygonArea(pts) {
-  if (pts.length < 3) return 0;
+export function polygonArea(stored) {
+  if (stored.length < 3) return 0;
+  const pts = localPts(stored);
   let a = 0;
   for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; }
   return Math.abs(a) / 2;

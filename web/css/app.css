@@ -191,3 +191,6 @@ details.rain summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .sw span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #cfd5dd; font: 700 13px Inter, system-ui, sans-serif; color: #fff; }
 .sw input:checked + span { outline: 3px solid var(--ink); outline-offset: 2px; }
 .sw input:focus-visible + span { outline: 3px solid #1f5ed8; outline-offset: 2px; }
+.inst-kind { margin-top: 14px; }
+.inst-kind small { margin-left: auto; }
+.plist li > .tag { margin-left: auto; }

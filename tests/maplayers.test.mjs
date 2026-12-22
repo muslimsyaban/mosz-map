@@ -65,7 +65,7 @@ test('distance and bearing to a target, with compass point', async () => {
 
 test('area of a closed outline in square metres', async () => {
   const { polygonArea } = await import('../web/js/maplayers.js');
-  assert.equal(polygonArea([[0, 0], [100, 0], [100, 50], [0, 50]]), 5000);
+  assert.equal(polygonArea([[577000, 129000], [577100, 129000], [577100, 129050], [577000, 129050]]), 5000);
   assert.equal(polygonArea([[0, 0], [10, 0]]), 0);
 });
 

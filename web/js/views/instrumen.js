@@ -36,6 +36,23 @@ export function instGeojson(d, fromUtm) {
   }) };
 }
 
+// Lapisan > Instrumen: only what this member may see, by kind; a kind can be switched off on this device
+export async function instrumentListHtml(ctx, off) {
+  const d = await instData(ctx), kinds = (await ctx.types()).filter((t) => t.kind === 'instrumen');
+  const row = (i) => {
+    const rs = d.readings.filter((r) => r.instrument_id === i.id).map((r) => r.date).sort(), lv = levelOf(d, i), at = i.e != null && i.n != null;
+    return `<li ${at ? `data-act="inst-fly" data-e="${i.e}" data-n="${i.n}"` : ''} data-id="${esc(i.id)}" data-text="${esc(`${i.id} ${KINDS[i.kind]} ${i.pit || ''} ${i.location || ''}`.toLowerCase())}">
+      <span class="dot" style="background:${i.kind === 'crack' ? LEVELS[lv].color : KIND_COLOR[i.kind]}"></span>
+      <div><b>${esc(i.id)}</b>${i.pit ? ` ${esc(i.pit)}` : ''}<br><small>${rs.length ? `Bacaan terakhir ${rs[rs.length - 1]}` : 'Belum ada bacaan'}${at ? '' : ', tanpa koordinat'}</small></div>
+      ${i.kind === 'crack' && rs.length ? `<span class="tag">${LEVELS[lv].label}</span>` : ''}<button class="btn small" data-act="inst-open" data-id="${esc(i.id)}">Bacaan</button></li>`;
+  };
+  return `<div class="ftab-head"><input id="list-q" class="search" type="search" placeholder="Cari ID, pit, atau lokasi" aria-label="Cari instrumen"></div>
+    ${kinds.map((k) => { const list = d.instruments.filter((i) => i.kind === k.code && i.active !== false).sort((a, b) => a.id.localeCompare(b.id, 'id', { numeric: true }));
+      return `<label class="lrow inst-kind"><input type="checkbox" data-act="inst-vis" data-kind="${k.code}" ${off[k.code] ? '' : 'checked'}><b>${esc(k.label)}</b><small>${list.length} alat</small></label>
+      <ul class="list plist">${list.map(row).join('') || '<li class="empty">Belum ada instrumen</li>'}</ul>`; }).join('')}
+    <p class="hint">Hanya terlihat oleh orang yang diberi izin admin.</p>`;
+}
+
 // ---------- the reading sheet (phone) ----------
 function spark(values) { // last readings as a small trend line
   const v = values.filter((x) => x != null).slice(-12); if (v.length < 2) return '';

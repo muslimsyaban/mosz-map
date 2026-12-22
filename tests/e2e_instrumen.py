@@ -43,6 +43,20 @@ async def run():
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getSource('inst')")
         assert await pg.evaluate("window.__map.getSource('inst').getData().then(d => d.features.length)") == 2
 
+        # Lapisan > Instrumen: own tab, a kind switched off on its own, search, open and fly
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=inst]'); await pg.wait_for_selector('#sheet >> text=CM_P6_01')
+        assert await pg.locator('#sheet .inst-kind').count() == 2, 'only the kinds this member may see'
+        await pg.click('[data-act=inst-vis][data-kind=gwl]')
+        await pg.wait_for_function("JSON.stringify(window.__map.getFilter('inst')).includes('gwl')")
+        await pg.click('[data-act=inst-vis][data-kind=gwl]')
+        await pg.wait_for_function("!JSON.stringify(window.__map.getFilter('inst')).includes('gwl')")
+        await pg.fill('#list-q', 'cm_'); assert await pg.is_hidden('#sheet li[data-id=NGP_25_07]') and await pg.is_visible('#sheet li[data-id=CM_P6_01]')
+        await pg.screenshot(path='/tmp/inst-tab.png')
+        await pg.click('#sheet li[data-id=CM_P6_01] [data-act=inst-open]'); await pg.wait_for_selector('#sheet form.reading'); await pg.click('[data-act=close]')
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=inst]'); await pg.click('#sheet li[data-id=CM_P6_01] b')
+        await pg.wait_for_function("(() => { const p = window.__fromUtm(577000, 129300), c = window.__map.getCenter(); return Math.abs(c.lng - p.lon) < 1e-4 && Math.abs(c.lat - p.lat) < 1e-4; })()")
+        await pg.wait_for_timeout(800)
+
         # tap the crack meter: last reading, then a new one that crosses "Awas" (laju 9,5 cm/hari)
         await pg.evaluate("new Promise(r => { const p = window.__fromUtm(577000, 129300); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
         await pg.wait_for_timeout(500)

@@ -55,7 +55,7 @@ async def run():
         await pg.wait_for_function("location.hash.startsWith('#/catat')")
         await pg.wait_for_function("document.querySelector('#e')?.value")
         e_val, n_val = await pg.input_value('#e'), await pg.input_value('#n')
-        assert abs(float(e_val) - float(centre[1])) <= 1 and abs(float(n_val) - float(centre[3])) <= 1, (centre, e_val, n_val)
+        assert abs(float(e_val) - float(centre[2])) <= 1 and abs(float(n_val) - float(centre[4])) <= 1, (centre, e_val, n_val)
 
         # point names are drawn on the map
         await pg.click('#back'); await pg.wait_for_function("location.hash === '#/peta'")
@@ -144,7 +144,21 @@ async def run():
         await pg.fill('#goto-ll', '577200 129500'); await pg.click('[data-act=goto-go]')
         await pg.wait_for_selector('text=Lintang dan bujur tidak terbaca'); await pg.click('[data-act=close]')
         await pg.click('#center-chip'); await pg.click('#sheet [data-act=coord-set][data-f=utm]')
-        await pg.wait_for_function("document.querySelector('#cc-en').textContent.startsWith('E 576766')")
+        await pg.wait_for_function("document.querySelector('#cc-en').textContent.startsWith('50N E 576766')")
+        # another zone by its own numbers: Banjarbaru, 50S; Lahat, 48S by lat/lon, a point there is kept in local numbers
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
+        await pg.fill('#goto-z', '50S'); await pg.fill('#goto-e', '258908'); await pg.fill('#goto-n', '9619498'); await pg.click('[data-act=goto-go]')
+        await pg.wait_for_function("document.querySelector('#cc-en').textContent === '50S E 258908  N 9619498'")
+        await pg.click('[data-act=nav-stop]')
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
+        await pg.fill('#goto-z', '48S'); await pg.fill('#goto-e', '333422'); await pg.fill('#goto-n', '9579820'); await pg.click('[data-act=goto-go]')
+        await pg.wait_for_function("document.querySelector('#cc-en').textContent === '48S E 333422  N 9579820'")
+        await pg.click('[data-act=nav-stop]'); await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
+        assert (await pg.input_value('#e'))[:6] in ('333421', '333422') and await pg.inner_text('.zone >> nth=0') == '48S', await pg.input_value('#e')
+        await pg.fill('#e', '333500'); await pg.select_option('#type', 'pengamatan'); await pg.click('[data-act=save]')
+        await pg.wait_for_function("location.hash === '#/peta'")
+        got = await pg.evaluate("import('./js/utm.js').then(async (u) => { const f = (await window.__memoryApi.features()).sort((a, b) => a.updated_at < b.updated_at ? 1 : -1)[0], p = u.fromUtm50(...f.geom.coordinates), z = u.toUtm(p.lat, p.lon, { zone: 48, south: true }); return z.e; })")
+        assert abs(got - 333500) < 0.1, got
         await pg.evaluate("window.__map.jumpTo({ zoom: 14 })")
         await pg.wait_for_function("window.__map.querySourceFeatures('features').length >= 1")
         xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; window.__map.jumpTo({ center: f.geometry.coordinates }); const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x + 3, r.top + p.y + 3]; })()")

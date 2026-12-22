@@ -1,5 +1,5 @@
 // Coordinate format the user picks by tapping the coordinate bar (like Avenza), kept on this device.
-export const FORMATS = [['utm', 'UTM 50N (meter)'], ['dd', 'Derajat desimal'], ['dms', 'Derajat menit detik'], ['ddm', 'Derajat menit desimal']];
+export const FORMATS = [['utm', 'UTM (zona otomatis)'], ['dd', 'Derajat desimal'], ['dms', 'Derajat menit detik'], ['ddm', 'Derajat menit desimal']];
 export const coordFmt = () => { try { return localStorage.getItem('gp_coordfmt') || 'utm'; } catch { return 'utm'; } };
 export const setCoordFmt = (f) => { try { localStorage.setItem('gp_coordfmt', f); } catch { /* private mode: this session only */ } };
 

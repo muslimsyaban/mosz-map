@@ -1,7 +1,8 @@
 // Exports for points and lines: Excel sheets (one per type), CSV, KML.
-import { fromUtm50 } from './utm.js';
+import { fromUtm50, toUtm, zoneOf, zoneName, localPts } from './utm.js';
 
-export function lineStats(coords) {
+export function lineStats(stored) {
+  const coords = localPts(stored);
   let length = 0;
   for (let i = 1; i < coords.length; i++) length += Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]);
   const [a, b] = [coords[0], coords[coords.length - 1]];
@@ -15,13 +16,14 @@ const r1 = (x) => (x == null ? '' : Math.round(x * 100) / 100);
 
 export function featureRow(f, type, names = {}) {
   const line = f.geom?.type === 'LineString';
-  const c = line ? f.geom.coordinates[0] : f.geom.coordinates;
-  const row = { Nama: f.name, Jenis: type?.label || f.type_code, Pit: f.pit || '', Easting: r1(c[0]), Northing: r1(c[1]), Z: r1(f.z),
+  const first = line ? f.geom.coordinates[0] : f.geom.coordinates, g = fromUtm50(first[0], first[1]), z = zoneOf(g.lat, g.lon), home = zoneName(z) === '50N';
+  const show = ([e, n]) => { if (home) return [e, n]; const p = fromUtm50(e, n), u = toUtm(p.lat, p.lon, z); return [u.e, u.n]; }, c = show(first);
+  const row = { Nama: f.name, Jenis: type?.label || f.type_code, Pit: f.pit || '', Easting: r1(c[0]), Northing: r1(c[1]), ...(home ? {} : { 'Zona UTM': zoneName(z) }), Z: r1(f.z),
     Tanggal: stamp(f.created_at), 'Dibuat oleh': names[f.created_by] || '', Catatan: f.note || '' };
   for (const fl of type?.fields || []) row[fl.unit ? `${fl.label} (${fl.unit})` : fl.label] = f.attrs?.[fl.key] ?? '';
   if (line) {
     const s = lineStats(f.geom.coordinates);
-    Object.assign(row, { 'Panjang (m)': s.length, 'Arah umum': s.bearing, Koordinat: f.geom.coordinates.map(([e, n]) => `${r1(e)} ${r1(n)}`).join('; ') });
+    Object.assign(row, { 'Panjang (m)': s.length, 'Arah umum': s.bearing, Koordinat: f.geom.coordinates.map(show).map(([e, n]) => `${r1(e)} ${r1(n)}`).join('; ') });
   }
   return row;
 }

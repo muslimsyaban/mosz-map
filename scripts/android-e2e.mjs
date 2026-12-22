@@ -280,11 +280,19 @@ await sleep(2500);
 const mcol = await js("window.__map.getSource('inst').getData().then((d) => d.features[0].properties.color)");
 const saved = await js("window.__memoryApi.readings().then((rs) => rs.length)");
 check(mcol === '#dc2626' && saved === 3, `reading sent and the marker turned red (${mcol}, ${saved} readings)`);
+await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(1000);
+check(await tapEl('[data-act=layers]'), 'tapped Lapisan'); await until("!!document.querySelector('#sheet [data-tab=inst]')", 15000); await sleep(800);
+check(await tapEl('#sheet [data-tab=inst]'), 'tapped the Instrumen tab'); await until("!!document.querySelector('#sheet [data-act=inst-vis]')", 15000);
+const tabsFit = await js("(() => { const r = document.querySelector('.ltabs'); return r.scrollWidth <= r.clientWidth + 1; })()");
+check(tabsFit, 'four tabs fit a 320 px screen');
+check(await tapEl('#sheet [data-act=inst-vis]'), 'tapped the first kind off');
+check(await js("!document.querySelector('#sheet [data-act=inst-vis]').checked && JSON.parse(localStorage.getItem('gp_layers')).instOff != null"), 'that kind is hidden');
+await tapEl('#sheet [data-act=inst-vis]'); await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(800);
 sh('adb exec-out screencap -p > emu-instrument.png');
 await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(600);
 
 // 4g. cross-section A-A' from the measure tool, with the design and EOM imported above
-await js("location.hash = '#/garis?ukur'");
+await js("location.hash = '#/garis?ukur&penampang'");
 await until("window.__map && window.__map.loaded() && !!document.querySelector('[data-act=vertex]')", 20000);
 for (const nn of [129050, 129200]) {
   await js(`(() => { const p = window.__fromUtm(577000, ${nn}); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`); await sleep(800);
@@ -296,7 +304,7 @@ const secHead = await js("document.querySelector('#sec-head').textContent");
 check(/^150 m/.test(secHead) && /mini-eom/.test(secHead), `cross-section drawn (${secHead.slice(0, 90)})`);
 sh('adb exec-out screencap -p > emu-section.png');
 sh('adb shell input keyevent 4'); await sleep(1500);
-check((await js('location.hash')) === '#/garis?ukur', `Back key: section -> measure (${await js('location.hash')})`);
+check((await js('location.hash')) === '#/garis?ukur&penampang', `Back key: section -> measure (${await js('location.hash')})`);
 sh('adb shell input keyevent 4'); await sleep(1500);
 
 // 4h. coordinate format like Avenza: tap the coordinate bar, pick DMS, read it, back to UTM
@@ -308,7 +316,7 @@ await sleep(800);
 const dms = await js("document.querySelector('#cc-en').textContent");
 check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordinate bar shows DMS (${dms})`);
 await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
-check((await js("document.querySelector('#cc-en').textContent")).startsWith('E '), 'back to UTM');
+check((await js("document.querySelector('#cc-en').textContent")).startsWith('50N E '), 'back to UTM, zone named');
 
 // 4i. Ubah on a real point with finger taps: blue star; a phone-only track drawn thick and dashed (data-driven dash on this WebView)
 await js(`localStorage.setItem('gp_tracks_local', JSON.stringify([{ id: 'emu-track', name: 'Track emu', startedAt: Date.now(), distance: 100,

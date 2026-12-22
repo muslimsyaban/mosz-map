@@ -16,10 +16,10 @@ test('one sheet per type with the pinned column order', () => {
 });
 
 test('lines carry length, bearing and coordinates', () => {
-  assert.deepEqual(lineStats([[0, 0], [30, 40]]), { length: 50, bearing: 37 });
-  const s = featureSheets([f({ name: 'LC-01', type_code: 'line_crack', geom: { type: 'LineString', coordinates: [[0, 0], [30, 40]] }, attrs: {} })], TYPES);
+  assert.deepEqual(lineStats([[577000, 129000], [577030, 129040]]), { length: 50, bearing: 37 });
+  const s = featureSheets([f({ name: 'LC-01', type_code: 'line_crack', geom: { type: 'LineString', coordinates: [[577000, 129000], [577030, 129040]] }, attrs: {} })], TYPES);
   const r = s['Line crack'][0];
-  assert.equal(r['Panjang (m)'], 50); assert.equal(r['Arah umum'], 37); assert.equal(r.Koordinat, '0 0; 30 40');
+  assert.equal(r['Panjang (m)'], 50); assert.equal(r['Arah umum'], 37); assert.equal(r.Koordinat, '577000 129000; 577030 129040');
 });
 
 test('csv quotes commas and starts with a BOM', () => {

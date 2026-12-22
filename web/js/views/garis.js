@@ -7,6 +7,7 @@ import { mountMap, mapCentreEN, liveMap, freshFix, closeSheet } from './peta.js'
 
 let draft = null; // { pts: [[e, n]], walk: track state or null }
 const measuring = () => location.hash.includes('ukur'); // same screen, used as a ruler: nothing is saved
+const sectioning = () => location.hash.includes('penampang'); // opened from + > Penampang: the ruler with the section button first
 
 const ll = ([e, n]) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const pts = () => (draft.walk ? trackLine(draft.walk) : draft.pts);
@@ -25,7 +26,7 @@ function redraw() {
 }
 
 export async function garisView(ctx) {
-  setBar(measuring() ? 'Ukur' : 'Gambar garis', '#/peta', measuring() ? '‹ Peta' : 'Batal');
+  setBar(sectioning() ? 'Penampang' : measuring() ? 'Ukur' : 'Gambar garis', '#/peta', measuring() ? '‹ Peta' : 'Batal');
   document.body.classList.add('fullmap');
   return `<div class="mapwrap">
     <div id="map"></div>
@@ -37,9 +38,9 @@ export async function garisView(ctx) {
         <button class="btn primary" data-act="vertex">Tambah titik</button>
         <button id="btn-undo" class="btn" data-act="undo">Urungkan</button>
         <button id="btn-walk" class="btn" data-act="walk">Ikut GPS</button>
-        ${measuring() ? '<button id="btn-section" class="btn" data-act="section" disabled>Penampang</button>' : '<button id="btn-finish" class="btn" data-act="finish">Selesai</button>'}
+        ${measuring() ? `<button id="btn-section" class="btn${sectioning() ? ' primary' : ''}" data-act="section" disabled>Penampang</button>` : '<button id="btn-finish" class="btn" data-act="finish">Selesai</button>'}
       </div>
-      <p class="hint">Geser peta sampai tanda + tepat di titik, lalu Tambah titik. Atau Ikut GPS sambil berjalan.${measuring() ? ' Luas dihitung dari garis yang ditutup. Penampang: tepat 2 titik, A lalu A′.' : ''}</p>
+      <p class="hint">${sectioning() ? 'Taruh titik A, geser peta, taruh titik A′, lalu tekan Penampang. ' : ''}Geser peta sampai tanda + tepat di titik, lalu Tambah titik. Atau Ikut GPS sambil berjalan.${measuring() ? ' Luas dihitung dari garis yang ditutup. Penampang: tepat 2 titik, A lalu A′.' : ''}</p>
     </div>
     <div id="sheet" class="sheet" hidden></div>
   </div>`;

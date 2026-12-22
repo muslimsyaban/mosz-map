@@ -1,5 +1,5 @@
 // Track maths: GPS fixes in, distance / moving time / climb out. Pure, so it runs in node tests and in the app.
-import { toUtm50 } from './utm.js';
+import { toUtm50, localPts } from './utm.js';
 
 const MAX_ACC = 30;      // m: worse fixes are ignored
 const MIN_MOVE = 3;      // m: closer than this (or acc/2) to the last kept fix is jitter
@@ -17,7 +17,7 @@ export function addFix(s, { t, lat, lon, acc, alt }) {
   const { e, n } = toUtm50(lat, lon);
   const last = s.pts[s.pts.length - 1];
   if (last) {
-    const d = Math.hypot(e - last.e, n - last.n);
+    const [a, b] = localPts([[last.e, last.n], [e, n]]), d = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (d < Math.max(MIN_MOVE, acc / 2)) return false;
     const dt = t - last.t;
     if (dt > 0 && dt <= MAX_GAP && d / (dt / 1000) >= MIN_SPEED) s.movingMs += dt;

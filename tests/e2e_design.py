@@ -94,7 +94,7 @@ async def run():
         await centre_at(pg, 576800, 129330)  # pit floor, 140 m from any design line: EOM only
         await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'EOM 115,0'")
         # cross-section A-A' from the measure tool: north-south through the benches at E 577000
-        await pg.goto(URL + '#/garis?ukur'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=plus]'); await pg.click('[data-act=plus]'); await pg.click('#sheet [data-act=penampang]'); await pg.wait_for_selector('#btn-section'); await pg.wait_for_function("window.__map && window.__map.loaded()")
         for nn in (129050, 129200):
             await centre_at(pg, 577000, nn); await pg.click('[data-act=vertex]')
         await pg.wait_for_selector('#btn-section:not([disabled])')

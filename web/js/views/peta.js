@@ -1,5 +1,5 @@
 import { $, esc, setBar, fmtTime, toast } from '../ui.js';
-import { toUtm50, fromUtm50 } from '../utm.js';
+import { toUtm50, fromUtm50, toUtm, fromUtm, zoneOf, zoneName, parseZone } from '../utm.js';
 import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coordfmt.js';
 import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS, STYLE, styleOf } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
@@ -72,7 +72,9 @@ function addPdfLayer(map, m, st) {
 }
 function applyToggles(map, st) {
   map.setLayoutProperty('grid', 'visibility', st.grid ? 'visible' : 'none');
-  for (const l of ['pts', 'lines', 'labels', 'labels-line', 'inst', 'inst-lbl']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+  for (const l of ['pts', 'lines', 'labels', 'labels-line']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+  const off = Object.keys(st.instOff || {});
+  for (const l of ['inst', 'inst-lbl']) if (map.getLayer(l)) map.setFilter(l, ['!', ['in', ['get', 'kind'], ['literal', off]]]);
 }
 // a point's name as a small rounded tag, drawn at 2x for sharp screens
 function labelImage(text) {
@@ -106,7 +108,8 @@ export const freshFix = () => { const f = lastFix.value; return f && f.acc <= 30
 
 const ll = (e, n) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const fmt = (v) => Math.round(v).toString();
-const where = (lat, lon, e, n) => (coordFmt() === 'utm' ? `E ${fmt(e)}  N ${fmt(n)}` : fmtLatLon(lat, lon, coordFmt()));
+const utmText = (lat, lon) => { const z = zoneOf(lat, lon), u = toUtm(lat, lon, z); return `${zoneName(z)} E ${fmt(u.e)}  N ${fmt(u.n)}`; };
+const where = (lat, lon) => (coordFmt() === 'utm' ? utmText(lat, lon) : fmtLatLon(lat, lon, coordFmt()));
 
 function accuracyRing(e, n, r) {
   const ring = [];
@@ -152,11 +155,11 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   const empty = { type: 'FeatureCollection', features: [] };
 
   const drawGrid = () => {
-    const b = map.getBounds(), sw = toUtm50(b.getSouth(), b.getWest()), ne = toUtm50(b.getNorth(), b.getEast());
+    const b = map.getBounds(), c = map.getCenter().wrap(), z = zoneOf(c.lat, c.lng), sw = toUtm(b.getSouth(), b.getWest(), z), ne = toUtm(b.getNorth(), b.getEast(), z);
     const span = Math.max(ne.e - sw.e, ne.n - sw.n);
     sw.e -= span; sw.n -= span; ne.e += span; ne.n += span; // one screen of margin each side
     const step = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => span / s <= 12) || 10000; // about 5-12 lines across the screen
-    map.getSource('grid')?.setData(utmGrid([sw.e, sw.n, ne.e, ne.n], step));
+    map.getSource('grid')?.setData(utmGrid([sw.e, sw.n, ne.e, ne.n], step, ([e, n]) => { const p = fromUtm(e, n, z); return [p.lon, p.lat]; }));
   };
 
   await new Promise((ok) => map.on('load', ok));
@@ -195,7 +198,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   map.on('moveend', () => { drawGrid(); showCentre(); showDesignInfo(); localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); });
   map.on('dragstart', () => { live && (live.following = false); $('btn-follow')?.classList.remove('on'); });
 
-  const showCentre = () => { const c = $('cc-en'); if (!c) return; const m = map.getCenter(), { e, n } = toUtm50(m.lat, m.lng); c.textContent = where(m.lat, m.lng, e, n); };
+  const showCentre = () => { const c = $('cc-en'); if (!c) return; const m = map.getCenter().wrap(); c.textContent = where(m.lat, m.lng); };
   showCentre();
   if (onTap) map.on('click', (e) => {
     const box = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
@@ -209,7 +212,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
     map.getSource('gps')?.setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lon, f.lat] }, properties: {} });
     map.getSource('acc')?.setData(accuracyRing(e, n, f.acc));
     const chip = $('gps-chip');
-    if (chip) chip.innerHTML = `${where(f.lat, f.lon, e, n).replace('  ', '&nbsp; ')}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
+    if (chip) chip.innerHTML = `${where(f.lat, f.lon).replace('  ', '&nbsp; ')}&nbsp; <span>±${Math.round(f.acc)} m</span>${f.alt != null ? `<small>Z GPS ${Math.round(f.alt)} m</small>` : ''}`;
     if (live?.following) map.easeTo({ center: [f.lon, f.lat], duration: 400 });
     updateNav();
     onFix?.(lastFix.value);
@@ -392,38 +395,47 @@ export const petaActions = {
         <button class="choice" data-act="add-garis"><b>Garis</b><span>Line crack, batas, jalan: tap di peta atau jalan kaki</span></button>
         <button class="choice" data-act="add-track"><b>Rekam track</b><span>Tetap merekam saat layar mati</span></button>
         <button class="choice" data-act="ukur"><b>Ukur jarak dan luas</b><span>Tidak disimpan</span></button>
+        <button class="choice" data-act="penampang"><b>Penampang</b><span>EOM dan desain di sepanjang garis A–A′</span></button>
         <button class="choice" data-act="goto"><b>Ke koordinat</b><span>Ketik E dan N, lalu navigasi ke sana</span></button>
       </div>`);
   },
   close() { sheet(''); },
   ukur(ctx) { ctx.go('#/garis?ukur'); },
+  penampang(ctx) { ctx.go('#/garis?ukur&penampang'); },
   'coord-fmt'() {
-    const m = live.map.getCenter(), { e, n } = toUtm50(m.lat, m.lng), cur = coordFmt();
+    const m = live.map.getCenter().wrap(), cur = coordFmt();
     sheet(`<div class="sheet-head"><b>Format koordinat</b><button class="btn small" data-act="close">Tutup</button></div>
-      <div class="choices">${FORMATS.map(([k, name]) => `<button class="choice" data-act="coord-set" data-f="${k}" aria-pressed="${k === cur}"><b>${k === cur ? '● ' : ''}${name}</b><span class="mono">${esc(k === 'utm' ? `E ${fmt(e)}  N ${fmt(n)}` : fmtLatLon(m.lat, m.lng, k))}</span></button>`).join('')}</div>`);
+      <div class="choices">${FORMATS.map(([k, name]) => `<button class="choice" data-act="coord-set" data-f="${k}" aria-pressed="${k === cur}"><b>${k === cur ? '● ' : ''}${name}</b><span class="mono">${esc(k === 'utm' ? utmText(m.lat, m.lng) : fmtLatLon(m.lat, m.lng, k))}</span></button>`).join('')}</div>`);
   },
   'coord-set'(ctx, el) { setCoordFmt(el.dataset.f); sheet(''); live.map.fire('moveend'); },
   goto() {
-    const m = live.map.getCenter(), { e, n } = toUtm50(m.lat, m.lng), utm = coordFmt() === 'utm';
-    sheet(`<div class="sheet-head"><b>Ke koordinat${utm ? ' (UTM 50N)' : ''}</b><button class="btn small" data-act="close">Tutup</button></div>
+    const m = live.map.getCenter().wrap(), z = zoneOf(m.lat, m.lng), { e, n } = toUtm(m.lat, m.lng, z), utm = coordFmt() === 'utm';
+    sheet(`<div class="sheet-head"><b>Ke koordinat${utm ? ' (UTM)' : ''}</b><button class="btn small" data-act="close">Tutup</button></div>
       ${utm ? `<div class="row2" style="margin-top:12px"><label class="field">Easting<input id="goto-e" inputmode="decimal" class="mono" value="${Math.round(e)}"></label>
-      <label class="field">Northing<input id="goto-n" inputmode="decimal" class="mono" value="${Math.round(n)}"></label></div>`
+      <label class="field">Northing<input id="goto-n" inputmode="decimal" class="mono" value="${Math.round(n)}"></label></div>
+      <label class="field">Zona<input id="goto-z" class="mono" maxlength="4" value="${zoneName(z)}"></label>`
       : `<label class="field" style="margin-top:12px">Lintang, bujur<input id="goto-ll" class="mono" value="${esc(fmtLatLon(m.lat, m.lng, coordFmt()))}"></label>
       <p class="hint">Desimal, derajat menit detik, atau derajat menit; boleh pakai N/S/E/W.</p>`}
       <p class="msg bad" id="goto-msg" role="alert"></p>
       <button class="btn primary" data-act="goto-go" style="width:100%">Pergi dan navigasi</button>`);
   },
   'goto-go'() {
-    let e, n;
+    let p;
     if ($('goto-ll')) {
-      const p = parseLatLon($('goto-ll').value);
+      p = parseLatLon($('goto-ll').value);
       if (!p) { $('goto-msg').textContent = 'Lintang dan bujur tidak terbaca. Contoh: 1.185056, 117.693194'; return; }
-      ({ e, n } = toUtm50(p.lat, p.lon));
-    } else { e = Number($('goto-e').value.replace(',', '.')); n = Number($('goto-n').value.replace(',', '.')); }
-    if (!(e > 100000 && e < 900000 && n > 0 && n < 10000000)) { $('goto-msg').textContent = $('goto-ll') ? 'Titik itu di luar zona UTM 50N.' : 'Isi Easting dan Northing yang benar (UTM 50N, meter).'; return; }
+    } else {
+      const E = Number($('goto-e').value.replace(',', '.')), N = Number($('goto-n').value.replace(',', '.')), z = parseZone($('goto-z').value);
+      if (!z) { $('goto-msg').textContent = 'Zona ditulis seperti 50N atau 51S.'; return; }
+      if (!(E > 100000 && E < 900000 && N > 0 && N < 10000000)) { $('goto-msg').textContent = 'Isi Easting dan Northing yang benar (meter).'; return; }
+      p = fromUtm(E, N, z);
+    }
+    // shortcut: positions are stored as 50N metres, exact within 30 degrees of 117 E (all Indonesia); store lat/lon before going further
+    if (Math.abs(p.lon - 117) > 30 || Math.abs(p.lat) > 60) { $('goto-msg').textContent = 'Titik itu terlalu jauh dari Indonesia.'; return; }
+    const { e, n } = toUtm50(p.lat, p.lon);
     live.following = false; $('btn-follow')?.classList.remove('on');
     live.map.jumpTo({ center: ll(e, n) });
-    navigateTo({ e, n, name: `E ${Math.round(e)} N ${Math.round(n)}` });
+    navigateTo({ e, n, name: utmText(p.lat, p.lon).replace('  ', ' ') });
     sheet('');
   },
   nav() {
@@ -440,6 +452,17 @@ export const petaActions = {
   async layers(ctx) { await layersSheet(ctx); },
   async list(ctx) { await layersSheet(ctx, '', 'titik'); },
   ltab(ctx, el) { layersSheet(ctx, '', el.dataset.tab); },
+  'inst-vis'(ctx, el) {
+    const st = layerState(); st.instOff = { ...st.instOff };
+    if (el.checked) delete st.instOff[el.dataset.kind]; else st.instOff[el.dataset.kind] = true;
+    saveLayers(st); if (live?.map) applyToggles(live.map, st);
+  },
+  'inst-open'(ctx, el) { openInstrument(ctx, el.dataset.id); },
+  'inst-fly'(ctx, el) {
+    live.following = false; $('btn-follow')?.classList.remove('on');
+    live.map.flyTo({ center: ll(Number(el.dataset.e), Number(el.dataset.n)), zoom: Math.max(live.map.getZoom(), 17), duration: 600 });
+    sheet('');
+  },
   'feat-vis'(ctx, el) {
     const st = layerState(); st.hidden = { ...st.hidden };
     if (el.checked) delete st.hidden[el.dataset.id]; else st.hidden[el.dataset.id] = true;
@@ -619,7 +642,11 @@ let ltab = 'peta';
 async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button and import messages always land on Peta
   ltab = tab;
   const head = `<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
-    <div class="tabs ltabs" role="tablist">${[['peta', 'Peta'], ['garis', 'Garis'], ['titik', 'Titik']].map(([k, l]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-act="ltab" data-tab="${k}">${l}</button>`).join('')}</div>`;
+    <div class="tabs ltabs" role="tablist">${[['peta', 'Peta'], ['garis', 'Garis'], ['titik', 'Titik'], ...((await ctx.types()).some((t) => t.kind === 'instrumen') ? [['inst', 'Instrumen']] : [])].map(([k, l]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-act="ltab" data-tab="${k}">${l}</button>`).join('')}</div>`;
+  if (tab === 'inst') {
+    const html = await (await import('./instrumen.js')).instrumentListHtml(ctx, layerState().instOff || {});
+    sheet(head + html); filterList(); return;
+  }
   if (tab !== 'peta') return featureTab(ctx, tab, head);
   const st = layerState(), maps = ordered(await listMaps(), st);
   const sizes = await Promise.all(maps.map(sizeOf)), designs = await listDesigns(), surfaces = await listSurfaces();
@@ -718,9 +745,12 @@ async function featureTab(ctx, tab, head) {
       <input type="checkbox" data-act="feat-vis" data-id="${f.id}" ${hidden[f.id] ? '' : 'checked'} aria-label="Tampilkan ${esc(f.name || '')}">${swatch(f)}
       <div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}${f.pit ? `, ${esc(f.pit)}` : ''}<br><small>${fmtTime(f.updated_at)}</small></div>
       ${st ? `<span class="tag ${tag[st]}">${st}</span>` : ''}${canEdit(ctx, f) ? `<button class="btn small" data-act="feat-edit" data-id="${f.id}">Ubah</button>` : ''}${!ro && mine(f) && st === 'Terkirim' ? `<button class="btn small danger" data-act="del-pt" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}${f.local ? `<button class="btn small danger" data-act="del-local" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`; }).join('') || `<li class="empty">Belum ada ${pt ? 'titik' : 'garis'}</li>`}</ul>`);
-  $('list-q').addEventListener('input', (ev) => {
+  filterList();
+}
+function filterList() {
+  $('list-q')?.addEventListener('input', (ev) => {
     const q = ev.target.value.trim().toLowerCase();
-    document.querySelectorAll('#list li[data-id]').forEach((li) => { li.hidden = !!q && !li.dataset.text.includes(q); });
+    document.querySelectorAll('#sheet .plist li[data-id]').forEach((li) => { li.hidden = !!q && !li.dataset.text.includes(q); });
   });
 }
 function editSheet(ctx, f) {

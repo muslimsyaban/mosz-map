@@ -21,7 +21,7 @@ export async function dataView(ctx) {
   const opts = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const kindTypes = types.filter((t) => t.kind === state.tab);
   const rows = shown.map((f) => { const r = featureRow(f, types.find((t) => t.code === f.type_code), names);
-    return `<tr><th scope="row">${esc(r.Nama)}</th><td>${esc(r.Jenis)}</td><td>${esc(r.Pit)}</td><td class="num">${r.Easting}</td><td class="num">${r.Northing}</td><td>${esc(r.Tanggal)}</td><td>${esc(r['Dibuat oleh'])}</td><td>${esc(r.Catatan)}</td></tr>`; }).join('');
+    return `<tr><th scope="row">${esc(r.Nama)}</th><td>${esc(r.Jenis)}</td><td>${esc(r.Pit)}</td><td class="num">${r['Zona UTM'] ? `${r['Zona UTM']} ` : ''}${r.Easting}</td><td class="num">${r.Northing}</td><td>${esc(r.Tanggal)}</td><td>${esc(r['Dibuat oleh'])}</td><td>${esc(r.Catatan)}</td></tr>`; }).join('');
   return `<div class="wide">
     <div class="head"><div><h1>Data lapangan</h1><p class="lead">Langsung dari server, diperbarui setiap perangkat anggota sinkron.</p></div>
       <div class="btns"><button class="btn" data-act="kml">Unduh KML</button><button class="btn" data-act="csv">Unduh CSV</button><button class="btn primary" data-act="xlsx">Unduh Excel</button></div></div>

@@ -1,5 +1,5 @@
 import { $, esc, setBar, toast, PITS, fmtTime } from '../ui.js';
-import { toUtm50 } from '../utm.js';
+import { toUtm50, toUtm, fromUtm, fromUtm50, zoneOf, zoneName } from '../utm.js';
 import { watchPosition } from '../gps.js';
 
 const READONLY = ['tamu', 'kantor'];
@@ -20,8 +20,8 @@ export async function catatView(ctx) {
     <label class="field">Jenis<select id="type" data-change="type">${types.map((t) => `<option value="${t.code}">${esc(t.label)}</option>`).join('')}</select></label>
     <label class="field">Pit<select id="pit">${pits.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>
     <div class="row2">
-      <label class="field">Easting<input id="e" inputmode="decimal" class="mono"></label>
-      <label class="field">Northing<input id="n" inputmode="decimal" class="mono"></label>
+      <label class="field"><span>Easting <small class="zone">50N</small></span><input id="e" inputmode="decimal" class="mono"></label>
+      <label class="field"><span>Northing <small class="zone">50N</small></span><input id="n" inputmode="decimal" class="mono"></label>
     </div>
     <button class="btn" data-act="gps">Ambil lokasi</button>
     <p class="msg" id="gps-msg"></p>
@@ -32,10 +32,20 @@ export async function catatView(ctx) {
   </div>`;
 }
 
+// the form shows and takes the zone the position lies in; the server always gets 50N metres
+let zone = { zone: 50, south: false };
+function fillEN(e, n) {
+  const p = fromUtm50(e, n); zone = zoneOf(p.lat, p.lon);
+  const u = zoneName(zone) === '50N' ? { e, n } : toUtm(p.lat, p.lon, zone);
+  $('e').value = u.e.toFixed(1); $('n').value = u.n.toFixed(1);
+  document.querySelectorAll('.zone').forEach((el) => { el.textContent = zoneName(zone); });
+}
+
 export async function catatMounted(ctx) {
+  zone = { zone: 50, south: false };
   const sel = $('type'); if (!sel) return;
   const q = new URLSearchParams(location.hash.split('?')[1] || ''); // from the map: GPS or map centre
-  if (q.get('e') && q.get('n')) { $('e').value = q.get('e'); $('n').value = q.get('n'); }
+  if (q.get('e') && q.get('n')) fillEN(Number(q.get('e')), Number(q.get('n')));
   const draw = async () => { const t = (await ctx.types()).find((x) => x.code === sel.value); $('fields').innerHTML = (t?.fields || []).map(fieldInput).join(''); };
   sel.addEventListener('change', draw); await draw();
 }
@@ -47,15 +57,16 @@ export const catatActions = {
     const finish = (text) => { if (done) return; done = true; stop(); clearTimeout(timer); msg.textContent = text; };
     stop = watchPosition((f) => {
       const u = toUtm50(f.lat, f.lon);
-      $('e').value = u.e.toFixed(1); $('n').value = u.n.toFixed(1);
+      fillEN(u.e, u.n);
       finish(`Akurasi GPS ±${Math.round(f.acc)} m`);
     }, (err) => { if (err?.code !== 3) finish('GPS tidak tersedia, isi E dan N manual'); });
     if (done) stop(); // failed synchronously: stop() was not assigned yet inside finish
     else timer = setTimeout(() => finish('GPS tidak tersedia, isi E dan N manual'), 30000);
   },
   async save(ctx) {
-    const e = Number($('e').value.replace(',', '.')), n = Number($('n').value.replace(',', '.'));
+    let e = Number($('e').value.replace(',', '.')), n = Number($('n').value.replace(',', '.'));
     if (!$('e').value || !$('n').value || !Number.isFinite(e) || !Number.isFinite(n)) return toast('Isi Easting dan Northing');
+    if (zoneName(zone) !== '50N') { const p = fromUtm(e, n, zone), u = toUtm50(p.lat, p.lon); e = Math.round(u.e * 100) / 100; n = Math.round(u.n * 100) / 100; }
     const attrs = {};
     document.querySelectorAll('[data-attr]').forEach((el) => { if (el.value !== '') attrs[el.dataset.attr] = el.inputMode === 'decimal' ? Number(el.value.replace(',', '.')) : el.value; });
     ctx.outbox.add({ type_code: $('type').value, pit: $('pit').value, geom: { type: 'Point', coordinates: [e, n] }, attrs, note: $('note').value.trim() });
