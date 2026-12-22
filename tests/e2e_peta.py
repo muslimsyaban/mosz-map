@@ -62,7 +62,7 @@ async def run():
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.hasImage('lbl:P-01')", timeout=15000)
 
         # the point list is a panel over the map: no page change, searchable, flies to the point
-        await pg.click('[data-act=list]')
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=titik]')
         await pg.wait_for_selector('#sheet >> text=P-01')
         assert await pg.evaluate('location.hash') == '#/peta'
         assert 'Terkirim' in await pg.inner_text('#sheet')
@@ -71,10 +71,21 @@ async def run():
         await pg.evaluate("window.__map.jumpTo({ center: [117.8, 1.3], zoom: 12 })")
         await pg.click('#sheet li[data-id]')
         await pg.wait_for_function("window.__map.getZoom() >= 16.9 && Math.abs(window.__map.getCenter().lng - 117.69) < 0.01", timeout=5000)
-        await pg.click('[data-act=list]'); await pg.wait_for_selector('#sheet >> text=P-01')
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=titik]'); await pg.wait_for_selector('#sheet >> text=P-01')
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_selector('#sheet', state='hidden')
         assert await pg.evaluate('location.hash') == '#/peta'
+        # a point sent to the server: green triangle, kept after a reload (it went through the server)
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=titik]'); await pg.wait_for_selector('#list >> text=P-01')
+        await pg.locator('#list li', has_text='P-01').locator('[data-act=feat-edit]').click()
+        await pg.click('#sheet .sw:has(input[value="#16a34a"])'); await pg.select_option('#fe-sym', 'triangle')
+        await pg.click('[data-act=feat-save]'); await pg.wait_for_selector('#list >> text=P-01')
+        await pg.wait_for_function('''window.__map.querySourceFeatures('features').some(f => f.properties.name === 'P-01' && f.properties.sym === 'triangle' && f.properties.color === '#16a34a')''')
+        await pg.wait_for_function("window.__map.hasImage('sym:triangle:#16a34a:0')", timeout=10000)
+        await pg.screenshot(path='/tmp/style-map.png')
+        await pg.reload(); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.wait_for_function('''window.__map.querySourceFeatures('features').some(f => f.properties.name === 'P-01' && f.properties.sym === 'triangle')''', timeout=15000)
+        await pg.click('[data-act=close]') if await pg.is_visible('#sheet') else None
         await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
 
         # the top-left link always leads back to the map

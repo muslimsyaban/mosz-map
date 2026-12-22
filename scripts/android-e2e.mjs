@@ -111,10 +111,12 @@ console.log('logged in, on', await js('location.hash'), '| native:', await js('!
 const fit = await js("JSON.stringify({ wrap: Math.round(document.querySelector('.mapwrap').getBoundingClientRect().bottom), screen: innerHeight })");
 check(JSON.parse(fit).wrap <= JSON.parse(fit).screen + 1, `map fits the screen, nothing below the fold (${fit})`);
 // 1. list of points, then Back -> map
-await js("document.querySelector('[data-act=list]') ? document.querySelector('[data-act=list]').click() : document.querySelector('a[href=\"#/titik\"]').click()");
-await sleep(1500);
-const listOpen = await js("location.hash === '#/titik' || !document.querySelector('#sheet')?.hidden");
-check(listOpen, 'point list opens');
+check(await tapEl('[data-act=layers]'), 'tapped Lapisan');
+await until("!!document.querySelector('#sheet [data-tab=titik]')", 10000);
+check(await tapEl('#sheet [data-tab=titik]'), 'tapped the Titik tab');
+await until("!!document.querySelector('#sheet #list')", 10000);
+const listOpen = await js("location.hash === '#/peta' && !document.querySelector('#sheet')?.hidden && document.querySelector('#sheet .tab.on')?.textContent === 'Titik'");
+check(listOpen, 'point list opens as the Titik tab of Lapisan');
 await back();
 check(inApp(), 'Back from the point list stays in the app');
 check(await js("location.hash === '#/peta' && (document.querySelector('#sheet')?.hidden ?? true)"), `Back from the point list shows the map (hash ${await js('location.hash')})`);
@@ -298,6 +300,12 @@ const dms = await js("document.querySelector('#cc-en').textContent");
 check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordinate bar shows DMS (${dms})`);
 await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
 check((await js("document.querySelector('#cc-en').textContent")).startsWith('E '), 'back to UTM');
+
+// 4i. points drawn as symbol icons on this WebView (not plain circles any more)
+await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); await sleep(1500);
+const syms = await js("window.__map.listImages().filter((i) => i.startsWith('sym:')).length");
+const ptsOnMap = await js("window.__map.querySourceFeatures('features').filter((f) => f.geometry.type === 'Point').length");
+check(ptsOnMap === 0 || syms > 0, `points drawn with symbol icons (${ptsOnMap} points, ${syms} icons)`);
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);

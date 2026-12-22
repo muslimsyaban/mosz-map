@@ -8,6 +8,17 @@ export const TYPE_COLORS = {
   line_crack: '#dc2626', track: '#0f766e', batas: '#9333ea', garis_lain: '#6b7280',
 };
 const FALLBACK = '#6b7280';
+// Per-feature look (attrs.style), set by the user in "Ubah"; anything else from the server falls back to the type's look.
+export const STYLE = {
+  colors: ['#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0f766e', '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#111827', '#6b7280', '#ffffff'],
+  widths: { 2: 'Tipis', 3.5: 'Sedang', 6: 'Tebal' }, dashes: { solid: 'Penuh', dash: 'Putus-putus', dot: 'Titik-titik' },
+  symbols: { circle: 'Lingkaran', square: 'Kotak', triangle: 'Segitiga', diamond: 'Wajik', star: 'Bintang' },
+};
+export function styleOf(f) {
+  const st = f.attrs?.style || {}, c = String(st.color || '').toLowerCase();
+  return { color: /^#[0-9a-f]{6}$/.test(c) ? c : TYPE_COLORS[f.type_code] || FALLBACK, w: STYLE.widths[st.width] ? Number(st.width) : 3.5,
+    dash: STYLE.dashes[st.dash] ? st.dash : 'solid', sym: STYLE.symbols[st.symbol] ? st.symbol : 'circle' };
+}
 const ll = ([e, n]) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const okXY = (c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]);
 
@@ -23,7 +34,7 @@ export function featuresGeojson(rows, types, pendingIds = new Set()) {
     const t = byCode.get(f.type_code);
     features.push({ type: 'Feature', id: features.length, geometry, properties: {
       id: f.id, name: f.name || '', type_code: f.type_code, label: t?.label || f.type_code,
-      kind: t?.kind || (g.type === 'Point' ? 'titik' : 'garis'), color: TYPE_COLORS[f.type_code] || FALLBACK,
+      kind: t?.kind || (g.type === 'Point' ? 'titik' : 'garis'), ...styleOf(f),
       pending: pendingIds.has(f.id), pit: f.pit || '', note: f.note || '', updated_at: f.updated_at || '',
       lbl: f.name ? `lbl:${f.name}` : '', // name drawn on the map as an image made on demand (no font files needed offline)
     } });

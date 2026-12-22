@@ -178,3 +178,16 @@ details.rain summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 /* cross-section A-A' */
 .sec-chart svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 10px; touch-action: none; }
 .sec-sum { max-width: 520px; margin: 12px 0; }
+.ltabs { margin: 10px 0 4px; align-self: stretch; }
+.ltabs .tab { flex: 1; }
+.ftab-head { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.ftab-head .search { flex: 1; margin: 0; }
+.plist li > input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.lsw { display: inline-block; width: 22px; flex: none; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 12px 0; }
+.swatches legend { font-size: 13px; color: var(--sub); margin-bottom: 6px; }
+.sw { position: relative; }
+.sw input { position: absolute; opacity: 0; inset: 0; }
+.sw span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #cfd5dd; font: 700 13px Inter, system-ui, sans-serif; color: #fff; }
+.sw input:checked + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+.sw input:focus-visible + span { outline: 3px solid #1f5ed8; outline-offset: 2px; }

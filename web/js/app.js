@@ -89,7 +89,7 @@ function stepBack(fallback) {
 
 $('view').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
-  if (el && current?.actions[el.dataset.act]) { e.preventDefault(); current.actions[el.dataset.act](ctx, el); }
+  if (el && current?.actions[el.dataset.act]) { if (el.type !== 'checkbox') e.preventDefault(); current.actions[el.dataset.act](ctx, el); } // a checkbox must keep its new tick
 });
 $('view').addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');

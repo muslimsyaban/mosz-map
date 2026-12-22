@@ -68,3 +68,21 @@ test('area of a closed outline in square metres', async () => {
   assert.equal(polygonArea([[0, 0], [100, 0], [100, 50], [0, 50]]), 5000);
   assert.equal(polygonArea([[0, 0], [10, 0]]), 0);
 });
+
+test('a feature can carry its own colour, line width and dash, or point symbol; bad values fall back', () => {
+  const types = [{ code: 'track', label: 'Track', kind: 'garis' }, { code: 'failure', label: 'Failure', kind: 'titik' }];
+  const line = { id: 'l', type_code: 'track', geom: { type: 'LineString', coordinates: [[577000, 129000], [577100, 129000]] } };
+  const pt = { id: 'p', type_code: 'failure', geom: { type: 'Point', coordinates: [577000, 129000] } };
+  const fc = featuresGeojson([
+    { ...line, attrs: { style: { color: '#2563EB', width: 6, dash: 'dash' } } },
+    { ...pt, attrs: { style: { color: '#16a34a', symbol: 'triangle' } } },
+    line, pt,
+    { ...pt, id: 'x', attrs: { style: { color: 'red;background:url(x)', symbol: 'skull', width: 99, dash: 'zigzag' } } },
+  ], types);
+  const p = fc.features.map((f) => f.properties);
+  assert.deepEqual([p[0].color, p[0].w, p[0].dash], ['#2563eb', 6, 'dash']);
+  assert.deepEqual([p[1].color, p[1].sym], ['#16a34a', 'triangle']);
+  assert.deepEqual([p[2].color, p[2].w, p[2].dash], [TYPE_COLORS.track, 3.5, 'solid']);
+  assert.deepEqual([p[3].color, p[3].sym], [TYPE_COLORS.failure, 'circle']);
+  assert.deepEqual([p[4].color, p[4].sym, p[4].w, p[4].dash], [TYPE_COLORS.failure, 'circle', 3.5, 'solid']);
+});

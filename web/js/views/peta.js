@@ -1,7 +1,7 @@
 import { $, esc, setBar, fmtTime, toast } from '../ui.js';
 import { toUtm50, fromUtm50 } from '../utm.js';
 import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coordfmt.js';
-import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS } from '../maplayers.js';
+import { featuresGeojson, utmGrid, featuresBounds, navInfo, TYPE_COLORS, STYLE, styleOf } from '../maplayers.js';
 import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
@@ -10,7 +10,7 @@ import { addDesignLayer, showDesign, removeDesignLayer, designReadout, zLine } f
 import { surfaceZ, forgetSurface, reliefTile, addReliefLayer, showRelief, removeReliefLayer } from '../surfacemap.js';
 import { readTile, renderTile, nativePdf, DETAIL_Z } from '../pdfrender.js';
 import { parseDxf, swatch } from '../dxf.js';
-import { localTracks, deleteLocalTrack } from './track.js';
+import { localTracks, deleteLocalTrack, updateLocalTrack } from './track.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
 
 const READONLY = ['tamu', 'kantor'];
@@ -86,6 +86,20 @@ function labelImage(text) {
   x.fillStyle = '#111827'; x.textBaseline = 'middle'; x.fillText(text, 5 * pr, h / 2 + pr / 2);
   return x.getImageData(0, 0, w, h);
 }
+// a point's symbol in its colour (pending = hollow), drawn at 2x; id 'sym:<shape>:<#colour>:<0|1>'
+function symbolImage(id) {
+  const [, shape, color, pending] = id.split(':'), pr = 2, size = 22 * pr, r = 7.5 * pr, c = Object.assign(document.createElement('canvas'), { width: size, height: size }), x = c.getContext('2d');
+  const m = size / 2, pts = (n, rot, rr = () => r) => { x.beginPath(); for (let i = 0; i < n; i++) { const a = rot + (i * 2 * Math.PI) / n; x.lineTo(m + rr(i) * Math.cos(a), m + rr(i) * Math.sin(a)); } x.closePath(); };
+  if (shape === 'square') { x.beginPath(); x.rect(m - r * 0.85, m - r * 0.85, r * 1.7, r * 1.7); }
+  else if (shape === 'triangle') pts(3, -Math.PI / 2, () => r * 1.15);
+  else if (shape === 'diamond') pts(4, -Math.PI / 2, () => r * 1.1);
+  else if (shape === 'star') pts(10, -Math.PI / 2, (i) => (i % 2 ? r * 0.5 : r * 1.25));
+  else { x.beginPath(); x.arc(m, m, r, 0, 2 * Math.PI); }
+  const edge = color === '#ffffff' ? '#111827' : '#ffffff';
+  x.fillStyle = pending === '1' ? '#ffffff' : color; x.fill();
+  x.lineJoin = 'round'; x.lineWidth = 2.5 * pr; x.strokeStyle = pending === '1' ? color : edge; x.stroke();
+  return x.getImageData(0, 0, size, size);
+}
 export const lastFix = { value: null };
 // a fix good enough to record at: accurate and recent (the first dot may be the phone's last known position, hours old)
 export const freshFix = () => { const f = lastFix.value; return f && f.acc <= 30 && Date.now() - f.t < 60_000 ? f : null; };
@@ -156,17 +170,21 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   map.addLayer({ id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#1f5ed8', 'fill-opacity': 0.12 } });
   map.addLayer({ id: 'lines', type: 'line', source: 'features', filter: ['==', ['geometry-type'], 'LineString'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': 3.5, 'line-opacity': ['case', ['get', 'pending'], 0.55, 1] } });
+    paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-opacity': ['case', ['get', 'pending'], 0.55, 1],
+      'line-dasharray': ['match', ['get', 'dash'], 'dash', ['literal', [3, 2]], 'dot', ['literal', [0.1, 2]], ['literal', [1, 0]]] } });
   map.addLayer({ id: 'draft', type: 'line', source: 'draft', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111827', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
   map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#111827', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
-  map.addLayer({ id: 'pts', type: 'circle', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
-    paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'pending'], '#ffffff', ['get', 'color']],
-      'circle-stroke-color': ['case', ['get', 'pending'], ['get', 'color'], '#ffffff'], 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'pts', type: 'symbol', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
+    layout: { 'icon-image': ['concat', 'sym:', ['get', 'sym'], ':', ['get', 'color'], ':', ['case', ['get', 'pending'], '1', '0']], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'labels', type: 'symbol', source: 'features', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'lbl'], '']],
     layout: { 'icon-image': ['get', 'lbl'], 'icon-anchor': 'left', 'icon-offset': [7, 0], 'icon-padding': 1 } });
   map.addLayer({ id: 'labels-line', type: 'symbol', source: 'features', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'lbl'], '']],
     layout: { 'icon-image': ['get', 'lbl'], 'symbol-placement': 'line-center', 'icon-padding': 1 } });
-  map.on('styleimagemissing', (e) => { if (e.id.startsWith('lbl:') && !map.hasImage(e.id)) map.addImage(e.id, labelImage(e.id.slice(4)), { pixelRatio: 2 }); });
+  map.on('styleimagemissing', (e) => {
+    if (map.hasImage(e.id)) return;
+    if (e.id.startsWith('lbl:')) map.addImage(e.id, labelImage(e.id.slice(4)), { pixelRatio: 2 });
+    else if (e.id.startsWith('sym:')) map.addImage(e.id, symbolImage(e.id), { pixelRatio: 2 });
+  });
   map.addSource('nav', { type: 'geojson', data: empty });
   map.addLayer({ id: 'nav-line', type: 'line', source: 'nav', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#1f5ed8', 'line-width': 2.5, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'nav-target', type: 'circle', source: 'nav', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 11, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#1f5ed8', 'circle-stroke-width': 3 } });
@@ -230,7 +248,7 @@ export async function loadFeatures(ctx) {
   const ids = new Set(pending.map((f) => f.id));
   const rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...pending, ...localTracks()];
   live.rows = rows; live.pendingIds = ids;
-  const fc = featuresGeojson(rows, await ctx.types(), ids);
+  const hid = layerState().hidden || {}, fc = featuresGeojson(rows.filter((f) => !hid[f.id]), await ctx.types(), ids);
   live.map.getSource('features')?.setData(fc);
   // no GPS yet and nothing of ours on screen: show where the team's points are
   const b = featuresBounds(fc), view = live.map.getBounds();
@@ -284,7 +302,6 @@ export async function petaView(ctx) {
     <div class="mapbtns">
       <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
       <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
-      <button class="fab" data-act="list" aria-label="${ro ? 'Semua titik' : 'Titik saya'}">${ICON.list}</button>
     </div>
     <div id="center-chip" class="coordbar mono" data-act="coord-fmt" role="button" aria-label="Koordinat tanda +, sentuh untuk ganti format"><span id="cc-en"></span><small id="cc-dsg" hidden></small><small id="cc-z" hidden></small></div>
     <div id="render-chip" class="renderchip" hidden role="status">Menggambar peta...</div>
@@ -329,7 +346,7 @@ export async function petaMounted(ctx) {
       sheet(`<div class="sheet-head"><div><b>${esc(p.name || 'Belum bernama')}</b> <span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.label)}</div><button class="btn small" data-act="close" aria-label="Tutup">Tutup</button></div>
         <p class="hint">${esc(p.pit)}${p.updated_at ? `, ${fmtTime(p.updated_at)}` : ''}${p.pending === true || p.pending === 'true' ? ', belum terkirim' : ''}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}
         ${p.type_code === 'rockmass' ? `<button class="btn primary" data-act="rm-open" data-id="${esc(p.id)}" style="margin-top:10px">Buka rock mass</button>` : ''}
-        <button class="btn" data-act="nav" style="margin-top:10px">Navigasi ke sini</button>`);
+        <div class="btns" style="margin-top:10px"><button class="btn" data-act="nav">Navigasi ke sini</button>${canEdit(ctx, live.rows?.find((r) => r.id === p.id)) ? `<button class="btn" data-act="feat-edit" data-id="${esc(p.id)}">Ubah</button>` : ''}</div>`);
     },
   });
   pullSurfaces(ctx);
@@ -421,7 +438,23 @@ export const petaActions = {
   },
   'nav-stop'() { if (live) live.target = null; updateNav(); },
   async layers(ctx) { await layersSheet(ctx); },
-  async list(ctx) { await listSheet(ctx); },
+  async list(ctx) { await layersSheet(ctx, '', 'titik'); },
+  ltab(ctx, el) { layersSheet(ctx, '', el.dataset.tab); },
+  'feat-vis'(ctx, el) {
+    const st = layerState(); st.hidden = { ...st.hidden };
+    if (el.checked) delete st.hidden[el.dataset.id]; else st.hidden[el.dataset.id] = true;
+    saveLayers(st); loadFeatures(ctx);
+  },
+  'feat-edit'(ctx, el) { editSheet(ctx, live?.rows?.find((r) => r.id === el.dataset.id)); },
+  async 'feat-save'(ctx, el) {
+    const f = live?.rows?.find((r) => r.id === el.dataset.id); if (!f || !canEdit(ctx, f)) return;
+    const pt = f.geom.type === 'Point', name = $('fe-name').value.trim(), color = document.querySelector('#sheet [name=fe-color]:checked')?.value || '';
+    const style = { ...(color ? { color } : {}), ...(pt ? { symbol: $('fe-sym').value } : { width: Number($('fe-w').value), dash: $('fe-dash').value }) };
+    if (f.local) updateLocalTrack(f.id, { name: name || f.name, style });
+    else ctx.outbox.add({ ...f, name: name || f.name, name_locked: Boolean(name) || Boolean(f.name_locked), attrs: { ...f.attrs, style } });
+    await loadFeatures(ctx); toast(f.local ? 'Tersimpan di HP' : 'Tersimpan'); await layersSheet(ctx, '', pt ? 'titik' : 'garis');
+    if (!f.local) { await ctx.sync(true); await loadFeatures(ctx); }
+  },
   fly(ctx, el) {
     const f = live?.rows?.find((r) => r.id === el.dataset.id); if (!f) return;
     const c = f.geom.type === 'Point' ? f.geom.coordinates : f.geom.coordinates[Math.floor(f.geom.coordinates.length / 2)];
@@ -431,13 +464,13 @@ export const petaActions = {
   },
   async 'del-pt'(ctx, el) {
     const f = live?.rows?.find((r) => r.id === el.dataset.id); if (!f || !confirm(`Hapus ${f.name}? Admin masih bisa memulihkannya.`)) return;
-    ctx.outbox.add({ ...f, deleted: true }); await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx);
+    ctx.outbox.add({ ...f, deleted: true }); await ctx.sync(true); await loadFeatures(ctx); await layersSheet(ctx, '', ltab);
   },
   async 'del-local'(ctx, el) {
     const t = localTracks().find((x) => x.id === el.dataset.id); if (!t || !confirm(`Hapus ${t.name} dari HP ini? Track ini tidak ada di server.`)) return;
-    deleteLocalTrack(t.id); await loadFeatures(ctx); await listSheet(ctx);
+    deleteLocalTrack(t.id); await loadFeatures(ctx); await layersSheet(ctx, '', ltab);
   },
-  async 'list-flush'(ctx) { await ctx.sync(true); await loadFeatures(ctx); await listSheet(ctx); },
+  async 'list-flush'(ctx) { await ctx.sync(true); await loadFeatures(ctx); await layersSheet(ctx, '', ltab); },
   'pdf-pick'(ctx) { if (nativePdf()) runImport(ctx, null); else $('pdf-file').click(); },
   'import-cancel'() { importing?.abort(); },
   async 'pdf-get'(ctx, el) {
@@ -582,12 +615,17 @@ async function runEomImport(ctx, file) {
   } finally { importing = null; lock?.release().catch(() => {}); }
 }
 
-async function layersSheet(ctx, msg = '') {
+let ltab = 'peta';
+async function layersSheet(ctx, msg = '', tab = ltab) {
+  ltab = tab;
+  const head = `<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
+    <div class="tabs ltabs" role="tablist">${[['peta', 'Peta'], ['garis', 'Garis'], ['titik', 'Titik']].map(([k, l]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-act="ltab" data-tab="${k}">${l}</button>`).join('')}</div>`;
+  if (tab !== 'peta') return featureTab(ctx, tab, head);
   const st = layerState(), maps = ordered(await listMaps(), st);
   const sizes = await Promise.all(maps.map(sizeOf)), designs = await listDesigns(), surfaces = await listSurfaces();
   adminPdfs = (await Promise.race([ctx.api.surfaces().catch(() => []), new Promise((r) => setTimeout(() => r([]), 4000))]))
     .filter((r) => r.kind === 'pdf' && !maps.some((m) => m.serverId === r.id)); // offline: just none offered
-  sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
+  sheet(`${head}
     <ul class="layers">
       ${maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
         <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${m.serverId ? 'Dari admin, ' : ''}${mb(sizes[i])}</small></label>
@@ -663,24 +701,39 @@ async function dxfSheet(ctx, file) {
 }
 
 
-// "Titik saya" as a panel over the map: rows already loaded for the map, so it opens at once
-async function listSheet(ctx) {
-  const ro = READONLY.includes(ctx.me.role), types = await ctx.types();
+// Lapisan > Garis / Titik: every line or point on the map (the team's too); hide one, fly to it, change ours
+const canEdit = (ctx, f) => !!f && (f.local || (!READONLY.includes(ctx.me.role) && (f.created_by === ctx.me.member_id || !f.created_by || ['admin', 'supervisor'].includes(ctx.me.role))));
+async function featureTab(ctx, tab, head) {
+  const ro = READONLY.includes(ctx.me.role), types = await ctx.types(), pt = tab === 'titik', hidden = layerState().hidden || {};
   const label = (c) => types.find((t) => t.code === c)?.label || c;
   const denied = new Set(ctx.outbox.denied().map((f) => f.id)), pending = live?.pendingIds || new Set();
-  const rows = (live?.rows || []).filter((f) => f.local || ro || f.created_by === ctx.me.member_id || pending.has(f.id) || denied.has(f.id))
-    .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  const rows = (live?.rows || []).filter((f) => (f.geom?.type === 'Point') === pt).sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  const mine = (f) => f.local || f.created_by === ctx.me.member_id || pending.has(f.id) || denied.has(f.id);
   const status = (f) => (f.local ? 'Di HP' : denied.has(f.id) ? 'Ditolak' : pending.has(f.id) ? 'Belum terkirim' : 'Terkirim');
   const tag = { Terkirim: 'ok', Ditolak: 'bad', 'Belum terkirim': 'warn', 'Di HP': '' };
-  sheet(`<div class="sheet-head"><b>${ro ? 'Semua titik' : 'Titik saya'} <small class="hint">${rows.length}</small></b>
-      <div class="btns">${ro ? '' : '<button class="btn small" data-act="list-flush">Kirim sekarang</button>'}<button class="btn small" data-act="close">Tutup</button></div></div>
-    <input id="list-q" class="search" type="search" placeholder="Cari nama, jenis, atau pit" aria-label="Cari titik">
-    <ul id="list" class="list plist">${rows.map((f) => { const st = status(f); return `<li data-act="fly" data-id="${f.id}" data-text="${esc(`${f.name || ''} ${label(f.type_code)} ${f.pit || ''}`.toLowerCase())}">
-      <span class="dot" style="background:${esc(TYPE_COLORS[f.type_code] || '#6b7280')}"></span>
-      <div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}</small></div>
-      <span class="tag ${tag[st]}">${st}</span>${!ro && st === 'Terkirim' ? `<button class="btn small danger" data-act="del-pt" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}${f.local ? `<button class="btn small danger" data-act="del-local" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`; }).join('') || '<li class="empty">Belum ada titik</li>'}</ul>`);
+  const swatch = (f) => { const s = styleOf(f); return pt ? `<span class="dot" style="background:${s.color}"></span>` : `<span class="lsw" style="border-top:${Math.max(2, s.w)}px ${s.dash === 'dash' ? 'dashed' : s.dash === 'dot' ? 'dotted' : 'solid'} ${s.color}"></span>`; };
+  sheet(`${head}
+    <div class="ftab-head"><input id="list-q" class="search" type="search" placeholder="Cari nama, jenis, atau pit" aria-label="Cari ${pt ? 'titik' : 'garis'}">${ro ? '' : '<button class="btn small" data-act="list-flush">Kirim sekarang</button>'}</div>
+    <ul id="list" class="list plist">${rows.map((f) => { const st = mine(f) ? status(f) : ''; return `<li data-act="fly" data-id="${f.id}" data-text="${esc(`${f.name || ''} ${label(f.type_code)} ${f.pit || ''}`.toLowerCase())}">
+      <input type="checkbox" data-act="feat-vis" data-id="${f.id}" ${hidden[f.id] ? '' : 'checked'} aria-label="Tampilkan ${esc(f.name || '')}">${swatch(f)}
+      <div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}${f.pit ? `, ${esc(f.pit)}` : ''}<br><small>${fmtTime(f.updated_at)}</small></div>
+      ${st ? `<span class="tag ${tag[st]}">${st}</span>` : ''}${canEdit(ctx, f) ? `<button class="btn small" data-act="feat-edit" data-id="${f.id}">Ubah</button>` : ''}${!ro && mine(f) && st === 'Terkirim' ? `<button class="btn small danger" data-act="del-pt" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}${f.local ? `<button class="btn small danger" data-act="del-local" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`; }).join('') || `<li class="empty">Belum ada ${pt ? 'titik' : 'garis'}</li>`}</ul>`);
   $('list-q').addEventListener('input', (ev) => {
     const q = ev.target.value.trim().toLowerCase();
     document.querySelectorAll('#list li[data-id]').forEach((li) => { li.hidden = !!q && !li.dataset.text.includes(q); });
   });
+}
+function editSheet(ctx, f) {
+  if (!f || !canEdit(ctx, f)) return;
+  const pt = f.geom.type === 'Point', s = styleOf(f), own = f.attrs?.style?.color ? s.color : '';
+  const opt = (o, cur) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${String(k) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
+  sheet(`<div class="sheet-head"><b>Ubah ${esc(f.name || '')}</b><button class="btn small" data-act="ltab" data-tab="${pt ? 'titik' : 'garis'}">Batal</button></div>
+    <label class="field" style="margin-top:10px">Nama<input id="fe-name" maxlength="60" value="${esc(f.name || '')}"></label>
+    <fieldset class="swatches"><legend>Warna</legend>
+      <label class="sw" title="Warna bawaan jenis"><input type="radio" name="fe-color" value="" ${own ? '' : 'checked'} aria-label="Warna bawaan jenis"><span style="background:${TYPE_COLORS[f.type_code] || '#6b7280'}">B</span></label>
+      ${STYLE.colors.map((c) => `<label class="sw"><input type="radio" name="fe-color" value="${c}" ${c === own ? 'checked' : ''} aria-label="Warna ${c}"><span style="background:${c}"></span></label>`).join('')}</fieldset>
+    ${pt ? `<label class="field">Simbol<select id="fe-sym">${opt(STYLE.symbols, s.sym)}</select></label>`
+    : `<div class="row2"><label class="field">Tebal<select id="fe-w">${opt(STYLE.widths, s.w)}</select></label><label class="field">Garis<select id="fe-dash">${opt(STYLE.dashes, s.dash)}</select></label></div>`}
+    <button class="btn primary" data-act="feat-save" data-id="${f.id}" style="width:100%;margin-top:12px">Simpan</button>
+    <p class="hint">${f.local ? 'Track ini hanya di HP ini.' : 'Dikirim ke server: tim melihat nama, warna, dan simbol yang sama.'} B = warna bawaan jenis.</p>`);
 }

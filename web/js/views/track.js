@@ -113,7 +113,8 @@ async function finish(ctx) {
 // tracks kept on this phone only, as map rows (UTM line) for the map and "Titik saya"
 export const localTracks = () => getJson(LOCAL, []).filter((t) => t.line?.length > 1).map((t) => ({
   id: t.id, local: true, type_code: 'track', name: t.name || 'Track', pit: '', geom: { type: 'LineString', coordinates: t.line },
-  updated_at: new Date(t.startedAt || Date.now()).toISOString(), attrs: { jarak_m: Math.round(t.distance || 0) } }));
+  updated_at: new Date(t.startedAt || Date.now()).toISOString(), attrs: { jarak_m: Math.round(t.distance || 0), ...(t.style ? { style: t.style } : {}) } }));
+export const updateLocalTrack = (id, { name, style }) => localStorage.setItem(LOCAL, JSON.stringify(getJson(LOCAL, []).map((t) => (t.id === id ? { ...t, name, style } : t))));
 export const deleteLocalTrack = (id) => localStorage.setItem(LOCAL, JSON.stringify(getJson(LOCAL, []).filter((t) => t.id !== id)));
 
 function done(ctx) { recorder.discard(rec.id); localStorage.removeItem(META); rec = null; ctx.back('#/peta'); }

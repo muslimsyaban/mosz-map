@@ -68,14 +68,32 @@ async def run():
         await pg.click('[data-act=save-local]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.wait_for_function("window.__map && window.__map.loaded()")
-        await pg.click('[data-act=list]')
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=garis]')
         await pg.wait_for_selector('#sheet >> text=Jalan ke disposal')
+        assert 'P-01' not in await pg.inner_text('#list'), 'points stay in the Titik tab'
         row = pg.locator('#list li', has_text='Jalan ke disposal')
         assert 'Di HP' in await row.inner_text()
         await row.click()  # flies there and keeps it on the map
         await pg.wait_for_timeout(800)
         names = await pg.evaluate("window.__map.querySourceFeatures('features').map(f => f.properties.name)")
         assert 'Jalan ke disposal' in names, names
+
+        # rename and restyle the phone-only track: blue, thick, dashed
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=garis]')
+        await pg.locator('#list li', has_text='Jalan ke disposal').locator('[data-act=feat-edit]').click()
+        await pg.fill('#fe-name', 'Jalan hauling baru'); await pg.click('#sheet .sw:has(input[value="#2563eb"])')
+        await pg.select_option('#fe-w', '6'); await pg.select_option('#fe-dash', 'dash'); await pg.click('[data-act=feat-save]')
+        await pg.wait_for_selector('#list >> text=Jalan hauling baru')
+        await pg.wait_for_function('''window.__map.querySourceFeatures('features').some(f => f.properties.name === 'Jalan hauling baru' && f.properties.color === '#2563eb' && f.properties.w === 6 && f.properties.dash === 'dash')''')
+        # hide it, then show it again
+        row = pg.locator('#list li', has_text='Jalan hauling baru')
+        await row.locator('[data-act=feat-vis]').click()
+        await pg.wait_for_function("!window.__map.querySourceFeatures('features').some(f => f.properties.name === 'Jalan hauling baru')")
+        assert await pg.is_visible('#list >> text=Jalan hauling baru'), 'a hidden one stays in the list'
+        await row.locator('[data-act=feat-vis]').click()
+        await pg.wait_for_function("window.__map.querySourceFeatures('features').some(f => f.properties.name === 'Jalan hauling baru')")
+        await pg.click('[data-act=close]')
+
 
         # location refused: clear message, nothing recorded
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915})

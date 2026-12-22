@@ -58,7 +58,7 @@ async def run():
         await pg.wait_for_function("location.hash === '#/peta'")
         # Back must not depend on browser history: in the Huawei WebView it can be empty and history.back() does nothing
         await pg.evaluate('history.back = () => {}')
-        await pg.click('[data-act=list]'); await pg.wait_for_selector('#sheet >> text=TR-01')
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=garis]'); await pg.wait_for_selector('#sheet >> text=TR-01')
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_selector('#sheet', state='hidden')
         assert await pg.evaluate('location.hash') == '#/peta'
