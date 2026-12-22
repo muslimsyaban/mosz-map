@@ -6,6 +6,7 @@ export async function basemapKey(api) { // last known key when offline
 }
 export const tileUrl = (key) => `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${encodeURIComponent(key)}`;
 
+// Passing proves little: in Dec 2026 this service also served tiles for a made-up key. Failing does mean something is wrong.
 export async function testKey(key) { // one tile: Esri answers a refused key with an error, sometimes as JSON with status 200
   const r = await fetch(tileUrl(key).replace('{z}/{y}/{x}', '0/0/0'));
   return r.ok && (r.headers.get('content-type') || '').startsWith('image/');

@@ -159,7 +159,7 @@ export async function petaAdminView(ctx) {
     <h2 style="margin-top:28px">Basemap satelit (Esri)</h2>
     <p class="lead">${bkey ? `Key tersimpan, berakhiran <b class="mono">${esc(bkey.slice(-4))}</b>. Tempel key baru untuk mengganti.` : 'Tempel API key ArcGIS Location Platform dengan izin Basemaps saja. Setelah itu anggota bisa memilih Satelit di Lapisan.'}</p>
     <label class="field">API key<input id="bm-key" type="password" autocomplete="off" spellcheck="false"></label>
-    <div class="btns"><button class="btn primary" data-act="bm-save">Cek dan simpan</button>${bkey ? '<button class="btn danger" data-act="bm-del">Hapus key</button>' : ''}</div>
+    <div class="btns"><button class="btn primary" data-act="bm-save">Simpan key</button>${bkey ? '<button class="btn danger" data-act="bm-del">Hapus key</button>' : ''}</div>
     <p class="msg" id="bm-msg" role="status"></p>`);
 }
 const KEEP_PDFS = 3;
@@ -228,7 +228,7 @@ export const petaAdminActions = {
   async 'bm-save'(ctx) {
     const k = $('bm-key').value.trim(), out = $('bm-msg');
     if (!k) { out.textContent = 'Tempel key dulu.'; return; }
-    out.textContent = 'Mengecek key ke Esri...';
+    out.textContent = 'Menghubungi Esri...';
     try {
       const { testKey } = await import('../basemap.js');
       if (!(await testKey(k))) { out.textContent = 'Key ditolak Esri. Pastikan key masih berlaku dan izin Basemaps dicentang.'; return; }

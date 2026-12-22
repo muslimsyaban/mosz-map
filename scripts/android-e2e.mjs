@@ -320,13 +320,13 @@ await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data
 const utm = await js("document.querySelector('#cc-en').textContent"); // the emulator's GPS is in California, zone 10N
 check(/^\d+[NS] E \d{6}  N \d+$/.test(utm), `back to UTM, zone named (${utm})`);
 
-// 4j. satellite with a key Esri refuses (CI has no real one): the layer goes in at the bottom with its credit, the app says so and carries on
+// 4j. satellite on Chrome 91: the layer goes in at the bottom with its credit (Esri also serves tiles for this made-up key)
 await js("document.querySelector('[data-act=layers]').click()"); await until("!!document.querySelector('#bm-sel')", 15000);
-await js("(() => { window.__toasts = []; new MutationObserver(() => window.__toasts.push(document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), { childList: true, characterData: true, subtree: true }); const s = document.querySelector('#bm-sel'); s.value = 'sat'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
+await js("(() => { const s = document.querySelector('#bm-sel'); s.value = 'sat'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
 await sleep(6000);
 check(await js("window.__map.getStyle().layers[1].id === 'basemap' && document.body.textContent.includes('Powered by Esri')"), 'satellite layer under everything, with its credit');
-console.log('esri says', await js("(async () => { const u = (k, t) => 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/' + t + '?token=' + k; const out = [navigator.onLine]; for (const t of ['0/0/0', '16/25000/10500']) { try { const r = await fetch(u('AAPTnot-a-real-key', t)); out.push([t, r.status, r.headers.get('content-type'), r.headers.get('access-control-allow-origin'), (await r.blob()).size]); } catch (e) { out.push([t, String(e)]); } } return JSON.stringify(out); })()"));
-check(await js("window.__toasts.some((t) => /Satelit gagal dimuat/.test(t))"), `a refused key is said out loud (${await js("window.__toasts.join(' / ')")})`);
+check(await js("window.__map.isSourceLoaded('basemap')"), 'satellite tiles loaded over the real network');
+sh('adb exec-out screencap -p > emu-satellite.png');
 await js("(() => { const s = document.querySelector('#bm-sel'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#sheet [data-act=close]').click(); return 1; })()"); await sleep(800);
 
 // 4i. Ubah on a real point with finger taps: blue star; a phone-only track drawn thick and dashed (data-driven dash on this WebView)

@@ -58,10 +58,10 @@ async def run():
 
         # satellite key: a refused key is not saved, a good one is; the page never shows it whole
         PNG = open(os.path.join(ROOT, 'tests', 'tile.png'), 'rb').read()
-        asked = []
+        asked, refuse = [], [False]
         async def esri(route):
             u = route.request.url; asked.append(u)
-            if 'GOODkey' in u: await route.fulfill(status=200, content_type='image/png', body=PNG, headers={'Access-Control-Allow-Origin': '*'})
+            if 'GOODkey' in u and not refuse[0]: await route.fulfill(status=200, content_type='image/png', body=PNG, headers={'Access-Control-Allow-Origin': '*'})
             else: await route.fulfill(status=200, content_type='application/json', body='{"error":{"code":498}}', headers={'Access-Control-Allow-Origin': '*'})
         await ctx.route('**/ibasemaps-api.arcgis.com/**', esri)
         await pg.fill('#bm-key', 'AAPTbadkey12345'); await pg.click('[data-act=bm-save]'); await pg.wait_for_selector('#bm-msg >> text=Key ditolak Esri')
@@ -111,6 +111,9 @@ async def run():
         await pg.click('[data-act=layers]'); assert await pg.input_value('#bm-sel') == 'sat'
         await pg.select_option('#bm-sel', ''); await pg.wait_for_function("!window.__map.getLayer('basemap')")
         assert await pg.locator('text=Powered by Esri').count() == 0
+        refuse[0] = True # the key ran out: said once, the map carries on
+        await pg.evaluate("window.__map.jumpTo({ zoom: 12 })"); await pg.select_option('#bm-sel', 'sat')
+        await pg.wait_for_selector('#toast >> text=Satelit gagal dimuat', timeout=10000)
         await b.close()
     assert not errors, errors
     print('E2E SURFACE ADMIN PASS')
