@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GpsPlugin.class);
         registerPlugin(PdfTilesPlugin.class);
+        registerPlugin(UpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         // Back gestures that arrive without a key event
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

@@ -14,6 +14,7 @@ import { trackView, trackMounted, trackActions } from './views/track.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges, instrumenView } from './views/admin.js';
 import { instrumenAdminActions, instrumenAdminChanges } from './views/instrumen.js';
 import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './views/rockmass.js';
+import { pembaruanView, pembaruanActions, pembaruanMounted } from './views/pembaruan.js';
 import { penampangView, penampangActions, penampangMounted } from './views/penampang.js';
 
 const api = makeApi(config);
@@ -55,6 +56,7 @@ addRoute(/^#\/track$/, trackView, trackActions, trackMounted);
 addRoute(/^#\/titik$/, titikView, titikActions);
 addRoute(/^#\/rm\?id=[^&]+$/, rockmassView, rockmassActions, rockmassMounted);
 addRoute(/^#\/penampang\?.*$/, penampangView, penampangActions, penampangMounted);
+addRoute(/^#\/pembaruan$/, pembaruanView, pembaruanActions, pembaruanMounted);
 addRoute(/^#\/masuk-admin$/, masukView, masukActions);
 addRoute(/^#\/data$/, dataView, dataActions, null, dataChanges);
 addRoute(/^#\/admin$/, anggotaView, anggotaActions, null, anggotaChanges);
@@ -69,7 +71,7 @@ const OPEN = ['#/kode', '#/masuk-admin'];
 async function render() {
   const hash = location.hash || '#/';
   if (hash === '#/') return location.replace(home());
-  if (!me && !OPEN.includes(hash)) return location.replace('#/kode');
+  if (!me && !OPEN.includes(hash) && hash !== '#/pembaruan') return location.replace('#/kode');
   if (me && OPEN.includes(hash)) return location.replace(home()); // Back past the login page lands home
   if (hash !== trail[trail.length - 1]) trail.push(hash);
   const r = routes.find((x) => x.re.test(hash)) || routes[0];
@@ -104,7 +106,7 @@ window.__onBack = () => {
   if (sheet && !sheet.hidden) { closeSheet(sheet); return true; }
   const h = location.hash;
   if (h.startsWith('#/rm?')) return rockmassBack() || (stepBack(home()), true);
-  if (!me || h === home() || h === '#/' || h === '') return false;
+  if (h === home() || h === '#/' || h === '' || (!me && OPEN.includes(h))) return false;
   stepBack(home());
   return true;
 };

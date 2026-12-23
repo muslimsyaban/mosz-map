@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
 const sh = (c) => execSync(c, { encoding: 'utf8', timeout: 20000 }).trim();
-setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 480000).unref();
+setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 660000).unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const focused = () => sh('adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true');
 const inApp = () => focused().includes('id.mosz.map');
@@ -359,6 +359,23 @@ sh('adb exec-out screencap -p > emu-style.png');
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));
+// 4k. update from inside the app: the real latest release is downloaded and verified, Android asks its permission once, then its installer opens
+await js("location.hash = '#/pembaruan'"); await until("document.querySelector('#up-go') && !document.querySelector('#up-go').hidden", 30000);
+console.log('  update page:', await js("document.querySelector('#up-state').textContent"));
+check(await tapEl('#up-go'), 'tapped Perbarui sekarang');
+let settings = false; for (let i = 0; i < 60 && !settings; i++) { await sleep(1000); settings = /settings/i.test(focused()); }
+check(settings, `downloaded, then Android's permission page opens (${await js("document.querySelector('#up-msg').textContent")})`);
+sh('adb shell input keyevent 4'); await sleep(2000);
+check(await js("/belum mengizinkan/.test(document.querySelector('#up-msg').textContent)"), 'going back without the permission is explained');
+sh('adb shell appops set id.mosz.map REQUEST_INSTALL_PACKAGES allow'); await sleep(2000);
+check(inApp() && await js("location.hash") === '#/pembaruan', 'app still open after the permission is given');
+check(await tapEl('#up-go'), 'tapped Perbarui sekarang again');
+let installer = false; for (let i = 0; i < 30 && !installer; i++) { await sleep(1000); installer = /packageinstaller/i.test(focused()); }
+check(installer, `Android's installer opens on the downloaded APK (${focused().split('\n')[0]})`);
+sh('adb exec-out screencap -p > emu-update.png');
+sh('adb shell input keyevent 4'); await sleep(2000);
+await back(); check((await js('location.hash')) === '#/peta', `Back: update page -> map (${await js('location.hash')})`);
+
 // 5. Back on the map leaves the app
 await back();
 check(!inApp(), 'Back on the map leaves the app');

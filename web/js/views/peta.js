@@ -348,7 +348,7 @@ async function pullSurfaces(ctx) {
 export async function petaMounted(ctx) {
   if (window.Capacitor?.isNativePlatform?.()) checkUpdate({ version: VERSION, fetch: window.fetch.bind(window), storage: localStorage }).then((u) => {
     const a = $('update'); if (!u || !a) return;
-    a.href = u.url; a.textContent = `Versi baru tersedia (${u.tag}). Ketuk untuk mengunduh.`; a.hidden = false;
+    a.href = '#/pembaruan'; a.textContent = `Versi baru tersedia (${u.tag}). Ketuk untuk memperbarui.`; a.hidden = false;
   });
   await mountMap($('map'), ctx, {
     onTap: (p, ev, hit) => {
@@ -689,7 +689,7 @@ async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button 
     <button class="btn" id="import-cancel" data-act="import-cancel" hidden style="width:100%;margin-top:8px">Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
     <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server. Peta paling atas di daftar tampil paling atas.</p>
-    <p class="hint">mosz map versi ${esc(VERSION)}</p>`);
+    <p class="hint">mosz map versi ${esc(VERSION)}. <a class="link" href="#/pembaruan">Cek pembaruan</a></p>`);
   const s = $('sheet'), map = live?.map;
   $('bm-sel').addEventListener('change', (ev) => { const st2 = layerState(); st2.basemap = ev.target.value; saveLayers(st2); if (live) live.bmTold = false; if (map) setBasemap(map, st2.basemap ? bkey : ''); });
   s.querySelectorAll('[data-map][type=checkbox]').forEach((el) => el.addEventListener('change', () => {

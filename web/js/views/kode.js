@@ -10,6 +10,7 @@ export function kodeView(ctx) {
     <button class="btn primary" data-act="redeem">Hubungkan</button>
     <p class="msg" id="kode-msg"></p>
     <a class="link" href="#/masuk-admin">Masuk sebagai admin</a>
+    <a class="link" href="#/pembaruan">Cek pembaruan aplikasi</a>
   </div>`;
 }
 

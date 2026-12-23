@@ -7,7 +7,7 @@ const roleLabel = (r) => (r === 'admin' ? 'Admin' : ROLES.find((x) => x[0] === r
 const pitLabel = (p) => (p?.length ? p.join(', ') : 'Semua');
 
 function shell(active, body) {
-  const nav = [['#/admin', 'Anggota dan kode'], ['#/admin/jenis', 'Jenis titik dan garis'], ['#/admin/peta', 'EOM dan desain'], ['#/admin/instrumen', 'Instrumen'], ['#/admin/riwayat', 'Riwayat hapus'], ['#/data', 'Data lapangan']];
+  const nav = [['#/admin', 'Anggota dan kode'], ['#/admin/jenis', 'Jenis titik dan garis'], ['#/admin/peta', 'EOM dan desain'], ['#/admin/instrumen', 'Instrumen'], ['#/admin/riwayat', 'Riwayat hapus'], ['#/data', 'Data lapangan'], ['#/pembaruan', 'Pembaruan aplikasi']];
   return `<div class="admin">
     <nav class="side">${nav.map(([h, t]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${t}</a>`).join('')}<button class="side-out" data-act="logout">Keluar</button></nav>
     <section class="admin-main">${body}</section></div>`;
