@@ -17,11 +17,13 @@ export function makeSupabaseApi(url, key) {
     const out = []; for (let i = 0; ; i += 1000) { const page = check(await q().range(i, i + 999)); out.push(...page); if (page.length < 1000) return out; }
   };
   return {
-    async redeem(code, deviceName) {
+    async redeem(code, deviceName, password) {
       const s = (await sb.auth.getSession()).data.session;
       if (s && !s.user.is_anonymous) await sb.auth.signOut(); // an admin login in this browser must not become the device
       if (!s || !s.user.is_anonymous) check(await sb.auth.signInAnonymously());
-      return call('redeem_code', { p_code: code, p_device_name: deviceName || '' });
+      const r = await call('redeem_code', { p_code: code, p_device_name: deviceName || '', ...(password ? { p_password: password } : {}) });
+      if (r?.error) throw Object.assign(new Error(r.error), { code: 'denied' });
+      return r;
     },
     async signInAdmin(email, password) { check(await sb.auth.signInWithPassword({ email, password })); return call('me'); },
     async createWorkspace(name, prefix) { await call('create_workspace', { p_name: name, p_prefix: prefix }); return call('me'); },
@@ -46,10 +48,11 @@ export function makeSupabaseApi(url, key) {
     createMember: (name, role, pits) => call('create_member', { p_name: name, p_role: role, p_pits: pits?.length ? pits : null }),
     updateMember: (id, { name, role, pits, active }) => call('update_member', { p_member: id, p_name: name, p_role: role, p_pits: pits?.length ? pits : null, p_active: active }),
     issueCode: (memberId, chosen) => call('issue_code', { p_member: memberId, p_code: chosen || null }),
+    setCodePassword: (code, pw) => call('set_code_password', { p_code: code, p_password: pw }),
     revokeCode: (code) => call('revoke_code', { p_code: code }),
     async codes() {
       const [codes, devices] = await Promise.all([all(() => sb.from('access_code').select('*')), all(() => sb.from('device').select('*'))]);
-      return codes.map((c) => ({ code: fmt(c.code_norm), member_id: c.member_id, active: c.active,
+      return codes.map((c) => ({ code: fmt(c.code_norm), member_id: c.member_id, active: c.active, has_password: !!c.has_password,
         devices: devices.filter((d) => d.code_norm === c.code_norm).map((d) => ({ name: d.name, last_seen: d.last_seen })) }));
     },
     permissions: () => all(() => sb.from('member_permission').select('*')),

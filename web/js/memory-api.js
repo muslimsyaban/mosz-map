@@ -100,7 +100,7 @@ export function makeMemoryApi({ store, session }) {
     },
     async activateSurface(id) {
       admin(db()); const r = surf.rows.find((x) => x.id === id); if (!r) throw err('denied', 'Tidak ditemukan');
-      if (r.kind === 'pdf' || r.kind === 'final') r.active = true; // these stay side by side
+      if (r.kind !== 'eom') r.active = true; // these stay side by side
       else for (const x of surf.rows) if (x.kind === r.kind) x.active = x.id === id;
     },
     async removeSurface(row) { admin(db()); surf.rows = surf.rows.filter((x) => x.id !== row.id); surf.files.delete(row.id); },
@@ -109,9 +109,11 @@ export function makeMemoryApi({ store, session }) {
       if (!meOf(db())) throw err('revoked', 'NOT_MEMBER');
       return surf.files.get(row.id).slice();
     },
-    async redeem(code, deviceName) {
+    async redeem(code, deviceName, password) {
       const d = db(); const c = d.codes.find((x) => x.code_norm === norm(code) && x.active);
       if (!c) throw err('denied', 'Kode tidak dikenal atau sudah dinonaktifkan');
+      if (c.pw && !password) throw err('denied', 'Username ini memakai password');
+      if (c.pw && c.pw !== password) throw err('denied', 'Password salah.');
       const s = JSON.parse(session.get('mem_user') || 'null');
       const id = s?.device_id || uuid();
       d.devices = [...d.devices.filter((x) => x.id !== id), { id, member_id: c.member_id, code_norm: c.code_norm, name: deviceName || '', last_seen: new Date().toISOString() }];
@@ -193,15 +195,18 @@ export function makeMemoryApi({ store, session }) {
       const d = db(); const me = admin(d); let n;
       if (chosen && chosen.trim()) {
         n = norm(chosen);
-        if (n.length < 8) throw err('denied', 'Kode minimal 8 huruf atau angka');
+        if (n.length < 3) throw err('denied', 'Username minimal 3 huruf atau angka');
+        d.devices = d.devices.filter((x) => !d.codes.some((c) => c.code_norm === n && !c.active) || x.code_norm !== n);
+        d.codes = d.codes.filter((c) => c.code_norm !== n || c.active); // a switched-off username can be given out again
         if (d.codes.some((c) => c.code_norm === n)) throw err('denied', 'Kode sudah dipakai');
       } else do { n = d.workspace.prefix; for (let i = 0; i < 8; i++) n += ALPH[crypto.getRandomValues(new Uint8Array(1))[0] % 32]; } while (d.codes.some((c) => c.code_norm === n));
       d.codes.push({ code_norm: n, workspace_id: me.workspace_id, member_id: memberId, active: true }); save(d); return fmt(n);
     },
+    async setCodePassword(code, pw) { const d = db(); admin(d); if (pw && pw.length < 4) throw err('denied', 'Password minimal 4 karakter'); const c = d.codes.find((x) => x.code_norm === norm(code)); if (c) c.pw = pw || null; save(d); },
     async revokeCode(code) { const d = db(); admin(d); const c = d.codes.find((x) => x.code_norm === norm(code)); if (c) c.active = false; save(d); },
     async codes() {
       const d = db(); admin(d);
-      return d.codes.map((c) => ({ code: fmt(c.code_norm), member_id: c.member_id, active: c.active,
+      return d.codes.map((c) => ({ code: fmt(c.code_norm), member_id: c.member_id, active: c.active, has_password: !!c.pw,
         devices: d.devices.filter((x) => x.code_norm === c.code_norm).map((x) => ({ name: x.name, last_seen: x.last_seen })) }));
     },
     async permissions() { const d = db(); admin(d); return d.perms; },

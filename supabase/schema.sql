@@ -99,7 +99,36 @@ begin
    where id = p_member and workspace_id = (current_member()).workspace_id and role <> 'admin';
 end $$;
 
--- p_code: an easy code the admin chooses (e.g. for a guest), at least 8 letters/digits; null = random GAM-XXXX-XXXX
+-- optional password on a code or username. The hash sits in its own table that nobody but these functions can read;
+-- it is not in the weekly backup, so after a restore a code with a password needs a new one.
+alter table access_code add column if not exists has_password boolean not null default false;
+create table if not exists code_password (
+  code_norm text primary key references access_code(code_norm) on delete cascade,
+  hash text not null,
+  fails int not null default 0,
+  locked_until timestamptz
+);
+alter table code_password enable row level security;
+revoke all on code_password from anon, authenticated;
+
+create or replace function set_code_password(p_code text, p_password text) returns void -- '' removes it
+language plpgsql security definer set search_path = public, extensions as $$
+declare v text;
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  select code_norm into v from access_code where code_norm = norm_code(p_code) and workspace_id = (current_member()).workspace_id;
+  if v is null then raise exception 'Kode tidak ditemukan'; end if;
+  delete from code_password where code_norm = v;
+  if coalesce(p_password, '') <> '' then
+    if length(p_password) < 4 then raise exception 'Password minimal 4 karakter'; end if;
+    insert into code_password(code_norm, hash) values (v, crypt(p_password, gen_salt('bf', 8)));
+  end if;
+  update access_code set has_password = coalesce(p_password, '') <> '' where code_norm = v;
+end $$;
+revoke execute on function set_code_password(text, text) from public, anon;
+grant execute on function set_code_password(text, text) to authenticated;
+
+-- p_code: a username the admin chooses, at least 3 letters/digits (short ones are guessable: the owner's choice); null = random GAM-XXXX-XXXX
 drop function if exists issue_code(uuid);
 create or replace function issue_code(p_member uuid, p_code text default null) returns text
 language plpgsql security definer set search_path = public, extensions as $$
@@ -113,7 +142,8 @@ begin
   if v_prefix is null then raise exception 'Anggota tidak ditemukan'; end if;
   if nullif(trim(p_code), '') is not null then
     v_norm := norm_code(p_code);
-    if length(v_norm) < 8 then raise exception 'Kode minimal 8 huruf atau angka'; end if;
+    if length(v_norm) < 3 then raise exception 'Username minimal 3 huruf atau angka'; end if;
+    delete from access_code where code_norm = v_norm and not active and workspace_id = (current_member()).workspace_id; -- a switched-off username can be given out again; its old devices go with it
     if exists (select 1 from access_code where code_norm = v_norm) then raise exception 'Kode sudah dipakai'; end if;
   else loop
     v_norm := v_prefix;
@@ -135,15 +165,28 @@ begin
    where code_norm = norm_code(p_code) and workspace_id = (current_member()).workspace_id;
 end $$;
 
-create or replace function redeem_code(p_code text, p_device_name text) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare c access_code; m member;
+drop function if exists redeem_code(text, text);
+create or replace function redeem_code(p_code text, p_device_name text, p_password text default null) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare c access_code; m member; w code_password;
 begin
   if auth.uid() is null then raise exception 'Belum masuk'; end if;
   select * into c from access_code where code_norm = norm_code(p_code) and active;
   if c is null then raise exception 'Kode tidak dikenal atau sudah dinonaktifkan'; end if;
   select * into m from member where id = c.member_id and active;
   if m is null then raise exception 'Anggota tidak aktif'; end if;
+  if c.has_password then
+    if coalesce(p_password, '') = '' then raise exception 'Username ini memakai password'; end if;
+    select * into w from code_password where code_norm = c.code_norm for update;
+    -- returned, not raised: an exception would undo the count of wrong tries
+    if w.locked_until > now() then return jsonb_build_object('error', 'Terlalu banyak salah password. Coba lagi 10 menit lagi.'); end if;
+    if crypt(p_password, w.hash) is distinct from w.hash or w.hash is null then
+      update code_password set fails = case when fails >= 4 then 0 else fails + 1 end,
+        locked_until = case when fails >= 4 then now() + interval '10 minutes' end where code_norm = c.code_norm;
+      return jsonb_build_object('error', 'Password salah.');
+    end if;
+    update code_password set fails = 0, locked_until = null where code_norm = c.code_norm;
+  end if;
   insert into device(user_id, member_id, code_norm, name, last_seen)
   values (auth.uid(), m.id, c.code_norm, coalesce(p_device_name, ''), now())
   on conflict (user_id) do update set member_id = excluded.member_id, code_norm = excluded.code_norm,
@@ -430,7 +473,7 @@ grant usage on schema public to authenticated, service_role;
 grant select on workspace, member, access_code, device, feature_type, member_permission, feature, history to service_role;
 grant execute on function current_member(), is_admin(), me(), norm_code(text), fmt_code(text),
   create_workspace(text, text), create_member(text, text, text[]), update_member(uuid, text, text, text[], boolean),
-  issue_code(uuid, text), revoke_code(text), redeem_code(text, text), default_perm(text, text, boolean), perm(text, boolean),
+  issue_code(uuid, text), revoke_code(text), redeem_code(text, text, text), default_perm(text, text, boolean), perm(text, boolean),
   can_view(text), can_write(text), set_permission(uuid, text, boolean, boolean), my_types(),
   next_name(uuid, text, text), upsert_features(jsonb), restore_feature(uuid), deleted_since(timestamptz) to authenticated;
 
@@ -471,7 +514,7 @@ begin
   if not is_admin() then raise exception 'Hanya admin'; end if;
   select * into r from surface where id = p_id and workspace_id = (current_member()).workspace_id;
   if r.id is null then raise exception 'Tidak ditemukan'; end if;
-  if r.kind in ('pdf', 'final') then update surface set active = true where id = p_id; -- several stay available (monthly maps; final designs per pit)
+  if r.kind <> 'eom' then update surface set active = true where id = p_id; -- several stay available (3 months of maps and designs, pruned by the admin page; final designs per pit)
   else update surface set active = (id = p_id) where workspace_id = r.workspace_id and kind = r.kind; end if;
 end $$;
 grant execute on function add_surface(text, text, jsonb), activate_surface(uuid) to authenticated;

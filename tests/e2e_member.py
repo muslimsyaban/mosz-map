@@ -15,7 +15,7 @@ async def run():
         ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation={'latitude': 0.85, 'longitude': 117.6, 'accuracy': 4}, permissions=['geolocation'])
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
         await pg.goto(URL)
-        await pg.wait_for_selector('text=Masuk dengan kode tim')
+        await pg.wait_for_selector('text=Masuk tim')
         await pg.fill('#code', 'GAM-AAAA-AAAA'); await pg.click('text=Hubungkan')
         await pg.wait_for_selector('text=Kode tidak dikenal')
         await pg.fill('#code', 'gam 7k3p q9xd'); await pg.fill('#devname', 'HP uji')

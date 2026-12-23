@@ -12,7 +12,7 @@ async def run():
         b = await p.chromium.launch(); errors = []
         pg = await (await b.new_context(viewport={'width': 1100, 'height': 900})).new_page()
         pg.on('pageerror', lambda e: errors.append(str(e)))
-        answers = ['test', 'tamu-sangku-26']  # first too short, then a good one
+        answers = ['ab', 'Tes', 'rahasia']  # first too short, then a short username, then its password
         pg.on('dialog', lambda d: asyncio.ensure_future(d.accept(answers.pop(0) if d.type == 'prompt' else None)))
         await pg.goto(URL + '#/masuk-admin')
         await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
@@ -20,12 +20,15 @@ async def run():
         await pg.fill('#new-name', 'Tamu Survey'); await pg.select_option('#new-role', 'tamu'); await pg.click('[data-act=add]')
         row = pg.locator('tr', has_text='Tamu Survey')
         await row.locator('[data-act=issue]').click()
-        await pg.wait_for_selector('#toast >> text=minimal 8')
+        await pg.wait_for_selector('#toast >> text=minimal 3')
         await row.locator('[data-act=issue]').click()
-        await pg.wait_for_selector('#toast >> text=Kode baru TAMUSANGKU26')
-        assert 'TAMUSANGKU26' in await row.inner_text()
+        await pg.wait_for_selector('#toast >> text=Kode baru TES')
+        assert 'TES' in await row.inner_text()
+        await row.locator('[data-act=code-pw]').click(); await row.locator('text=Ganti password').wait_for()
         await pg.click('[data-act=logout]'); await pg.wait_for_selector('#code')
-        await pg.fill('#code', 'tamu sangku 26'); await pg.click('text=Hubungkan')
+        await pg.fill('#code', 'tes'); await pg.click('text=Hubungkan'); await pg.wait_for_selector('#kode-msg >> text=memakai password')
+        await pg.fill('#codepw', 'salah'); await pg.click('text=Hubungkan'); await pg.wait_for_selector('#kode-msg >> text=Password salah')
+        await pg.fill('#codepw', 'rahasia'); await pg.click('text=Hubungkan')
         await pg.wait_for_function("location.hash !== '#/kode' && location.hash !== '#/'")
         assert (await pg.evaluate("window.__memoryApi.me().then(m => m.role)")) == 'tamu'
         await b.close()

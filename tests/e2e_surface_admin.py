@@ -36,17 +36,15 @@ async def run():
         await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz'))
         await pg.wait_for_selector('td >> text=mini-eom', timeout=60000)
         assert await pg.locator('.tag.ok', has_text='Aktif').count() == 2
-        # a second design replaces the first; the first can be switched back on
-        await pg.set_input_files('#adm-dxf', os.path.join(FIX, 'mini-design.dxf'))
-        await pg.wait_for_selector('#adm-work [data-colour="6"]')
-        assert await pg.eval_on_selector('[data-colour="6"]', 'el => el.value') == 'batas', 'colour choice remembered'
-        await pg.fill('#adm-dxf-name', 'Desain Jan')
-        await pg.click('[data-act=adm-dxf-up]')
-        await pg.wait_for_selector('td >> text=Desain Jan')
-        assert await pg.locator('[data-act=surf-on]').count() == 1
-        await pg.click('[data-act=surf-on]')
-        await pg.wait_for_function("[...document.querySelectorAll('tr')].some(r => r.textContent.includes('Desain Des') && r.textContent.includes('Aktif'))")
-        assert await pg.locator('[data-act=surf-on]').count() == 1  # now "Desain Jan" waits
+        # months stay side by side; the server keeps the newest 3 designs and 1 EOM
+        for name in ('Desain Jan', 'Desain Feb', 'Desain Mar'):
+            await pg.set_input_files('#adm-dxf', os.path.join(FIX, 'mini-design.dxf'))
+            await pg.wait_for_selector('#adm-work [data-colour="6"]')
+            assert await pg.eval_on_selector('[data-colour="6"]', 'el => el.value') == 'batas', 'colour choice remembered'
+            await pg.fill('#adm-dxf-name', name); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector(f'td >> text={name}')
+        await pg.wait_for_function("!document.querySelector('.admin-main').textContent.includes('Desain Des')")
+        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=1 yang lama dihapus', timeout=60000)
+        assert await pg.locator('td:text-is("mini-eom")').count() == 1 and await pg.locator('.tag.ok', has_text='Aktif').count() == 4
 
         # monthly PDF maps: a plain PDF is refused; the server keeps the 3 newest
         await pg.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-plain.pdf'))
@@ -54,7 +52,7 @@ async def run():
         for i in range(4):
             await pg.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-geo.pdf'))
             await pg.wait_for_function(f"document.querySelectorAll('td').length && [...document.querySelectorAll('tr')].filter(r => r.textContent.includes('Peta PDF')).length === {min(i + 1, 3)}", timeout=20000)
-        await pg.wait_for_selector('#toast >> text=1 peta terlama dihapus')
+        await pg.wait_for_selector('#toast >> text=1 yang lama dihapus')
 
         # satellite key: a refused key is not saved, a good one is; the page never shows it whole
         PNG = open(os.path.join(ROOT, 'tests', 'tile.png'), 'rb').read()
@@ -81,7 +79,10 @@ async def run():
         await pg.wait_for_selector('#sheet >> text=EOM dari admin')
         assert await pg.locator('#sheet [data-act=design-del]').count() == 0, 'admin items are not deleted on the phone'
         names = await pg.inner_text('#sheet .layers')
-        assert 'Desain Des' in names and 'Desain Jan' not in names, names
+        assert all(n in names for n in ('Desain Jan', 'Desain Feb', 'Desain Mar')) and 'Desain Des' not in names, names
+        on = await pg.evaluate("[...document.querySelectorAll('#sheet [data-design][type=checkbox]')].filter(c => c.checked).map(c => c.closest('li').querySelector('b').textContent)")
+        assert on == ['Desain Mar'], on  # only the newest month is drawn by itself
+        months = await pg.evaluate("(async () => { const h = location.hash; const m = await import('./js/tilestore.js'); return (await m.listDesigns()).length })()"); assert months == 3
         # the admin's PDF maps wait for a tap (they are big); one is downloaded and drawn
         assert await pg.locator('#sheet [data-act=pdf-get]').count() == 3
         await pg.locator('#sheet [data-act=pdf-get]').first.click()
@@ -89,6 +90,12 @@ async def run():
         assert await pg.locator('#sheet [data-act=pdf-get]').count() == 2
         await pg.wait_for_selector('#sheet >> text=Dari admin')
         assert await pg.evaluate("window.__map.getStyle().layers.some(l => l.id.startsWith('pdf-'))")
+
+        # section: one month at a time, chosen by name
+        await pg.evaluate("location.hash = '#/penampang?a=577000,129050&b=577000,129200'"); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
+        assert await pg.locator('#sec-against option').all_inner_texts() == ['Desain Mar', 'Desain Feb', 'Desain Jan']
+        await pg.select_option('#sec-against', label='Desain Jan'); assert 'Luas belum tergali' in await pg.inner_text('#sec-sum')
+        await pg.evaluate("location.hash = '#/peta'"); await pg.wait_for_function("window.__map && window.__map.loaded()")
 
         # admin retires everything: the phone drops its copies on the next pull
         await pg.evaluate("""(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');

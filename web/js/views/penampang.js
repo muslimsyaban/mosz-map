@@ -26,7 +26,7 @@ export function penampangView() {
   return `<div class="wide section-page">
     <h1>Penampang A–A′</h1>
     <p class="lead" id="sec-head">Menghitung...</p>
-    <label class="field" id="sec-vs" hidden>Bandingkan EOM dengan<select id="sec-against"><option value="design">Desain bulanan</option><option value="final">Desain final / tahunan</option></select></label>
+    <label class="field" id="sec-vs" hidden>Bandingkan EOM dengan<select id="sec-against"></select></label>
     <div id="sec-chart" class="sec-chart"></div>
     <p class="mono" id="sec-read" role="status">Sentuh grafik untuk membaca nilai.</p>
     <div class="btns sec-zoom"><button class="btn small" data-act="sec-in" aria-label="Perbesar">+</button><button class="btn small" data-act="sec-out" aria-label="Perkecil">−</button><button class="btn small" data-act="sec-all">Semua</button><small>Cubit untuk zoom, geser untuk pindah</small></div>
@@ -45,20 +45,27 @@ export async function penampangMounted() {
   if (a.length !== 2 || b.length !== 2 || a.some(isNaN) || b.some(isNaN)) { $('sec-head').textContent = 'Garis A–A′ tidak terbaca.'; return; }
   const [all, surfaces] = await Promise.all([listDesigns(), listSurfaces()]); // newest first
   const months = all.filter((d) => !d.final), finals = all.filter((d) => d.final);
-  const samples = samplePoints(a, b, 1), eom = [], design = [], prev = [], final = [];
+  const samples = samplePoints(a, b, 1), eom = [], prev = [], final = samples.map((p) => designZAt(finals, p.e, p.n));
   for (const p of samples) {
     eom.push(surfaces[0] ? await surfaceZ([surfaces[0]], p.e, p.n) : null);
     prev.push(surfaces[1] ? await surfaceZ([surfaces[1]], p.e, p.n) : null);
-    design.push(designZAt(months, p.e, p.n)); final.push(designZAt(finals, p.e, p.n));
   }
   const len = samples[samples.length - 1].d, fine = samplePoints(a, b, Math.max(0.25, len / 4000)); // designs have sharp crests: measured finer than the 2 m EOM
   const prof = (l) => (l.length ? fine.map((p) => ({ d: p.d, z: designZAt(l, p.e, p.n) })) : []);
-  const walls = { eom: slopeWalls(samples.map((p, i) => ({ d: p.d, z: eom[i] })), 0.75), design: slopeWalls(prof(months), 0.15), final: slopeWalls(prof(finals), 0.15) };
+  // each monthly design that this line crosses, newest first: one is compared at a time
+  const byMonth = months.map((m) => ({ id: m.id, name: m.name, z: samples.map((p) => designZAt([m], p.e, p.n)), walls: slopeWalls(prof([m]), 0.15) })).filter((m) => m.z.some((v) => v != null));
+  const design = byMonth[0]?.z || samples.map(() => null);
+  const walls = { eom: slopeWalls(samples.map((p, i) => ({ d: p.d, z: eom[i] })), 0.75), design: byMonth[0]?.walls || [], final: slopeWalls(prof(finals), 0.15) };
   if (!$('sec-chart')) return; // left meanwhile
   const has = (z) => z.some((v) => v != null);
   cur = { walls, samples, eom, design, final, prev, prevName: surfaces[1]?.name, against: has(final) && !has(design) ? 'final' : 'design', win: null, read: null };
-  $('sec-vs').hidden = !(has(final) && has(design));
-  $('sec-against').addEventListener('change', (e) => { cur.against = e.target.value; compare(); });
+  $('sec-vs').hidden = byMonth.length + (has(final) ? 1 : 0) < 2;
+  $('sec-against').innerHTML = byMonth.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('') + (has(final) ? '<option value="final">Desain final / tahunan</option>' : '');
+  $('sec-against').addEventListener('change', (e) => {
+    const m = byMonth.find((x) => x.id === e.target.value); cur.against = m ? 'design' : 'final';
+    if (m) { cur.design = m.z; cur.walls.design = m.walls; } // the green line follows; against the final it stays the month last chosen
+    geoTable(); compare();
+  });
   const names = (l) => (l.length ? esc(l.map((d) => d.name).join(', ')) : 'tidak ada');
   $('sec-head').innerHTML = `${Math.round(samples[samples.length - 1].d)} m, dari E ${a[0].toFixed(0)} N ${a[1].toFixed(0)} ke E ${b[0].toFixed(0)} N ${b[1].toFixed(0)}. `
     + `EOM: ${surfaces[0] ? esc(surfaces[0].name) : 'tidak ada'}; desain: ${names(months)}${finals.length ? `; final: ${names(finals)}` : ''}.`;

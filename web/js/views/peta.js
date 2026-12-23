@@ -28,7 +28,8 @@ let live = null; // { map, stopGps } of the map on screen
 // layer switches, per device: { maps: { id: { on, opacity } }, team, grid }
 const LAYERS = 'gp_layers'; // + order: map ids, top first
 const layerState = () => { try { return { maps: {}, designs: {}, surfaces: {}, team: true, grid: true, order: [], ...JSON.parse(localStorage.getItem(LAYERS)) }; } catch { return { maps: {}, designs: {}, surfaces: {}, team: true, grid: true, order: [] }; } };
-const designOn = (st, id) => st.designs?.[id]?.on !== false;
+// of the admin's monthly designs only the newest shows by itself; the older months are a tick away in Lapisan
+const designOn = (st, d, all) => st.designs?.[d.id]?.on ?? !(d.server && !d.final && all.some((x) => x.server && !x.final && x.created > d.created));
 const surfaceOn = (st, id) => st.surfaces?.[id]?.on !== false;
 const reliefOn = (st, id) => st.surfaces?.[id]?.relief === true;
 // maps top first: the saved order, then any newer map on top
@@ -123,7 +124,7 @@ let infoSeq = 0;
 async function showDesignInfo() {
   if (!$('cc-dsg') || !live) return;
   const seq = ++infoSeq, st = layerState(), { e, n } = mapCentreEN();
-  const designs = (live.designs || []).filter((d) => !d.final && designOn(st, d.id)), surfaces = (live.surfaces || []).filter((s) => surfaceOn(st, s.id));
+  const designs = (live.designs || []).filter((d) => !d.final && designOn(st, d, live.designs)), surfaces = (live.surfaces || []).filter((s) => surfaceOn(st, s.id));
   const d = designs.length ? designReadout(designs, e, n) : { near: '', z: null };
   let eom = null;
   try { eom = surfaces.length ? await surfaceZ(surfaces, e, n) : null; } catch { /* storage busy: shown on the next move */ }
@@ -247,7 +248,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   live.designs = designs; live.surfaces = surfaces;
   showDesignPoints(map, !!st.vertex);
   for (const x of surfaces) addReliefLayer(map, x, reliefOn(st, x.id));
-  for (const d of live.designs) addDesignLayer(map, d, designOn(st, d.id));
+  for (const d of designs) addDesignLayer(map, d, designOn(st, d, designs));
   showDesignInfo();
   await loadFeatures(ctx);
   return map;
@@ -337,7 +338,7 @@ async function pullSurfaces(ctx) {
   if (!live?.map) return;
   const st = layerState();
   for (const d of live.designs || []) if (!designs.some((x) => x.id === d.id)) removeDesignLayer(live.map, d.id);
-  for (const d of designs) addDesignLayer(live.map, d, designOn(st, d.id));
+  for (const d of designs) { addDesignLayer(live.map, d, designOn(st, d, designs)); showDesign(live.map, d.id, designOn(st, d, designs)); } // last month's steps back when a new one arrives
   for (const x of live.surfaces || []) if (!surfaces.some((y) => y.id === x.id)) { forgetSurface(x.id); removeReliefLayer(live.map, x.id); }
   const kept = new Set((await listMaps()).map((m) => `pdf-${m.id}`)); // the admin retired a monthly map: its layer goes too
   for (const l of live.map.getStyle().layers.filter((x) => x.id.startsWith('pdf-') && !kept.has(x.id))) { live.map.removeLayer(l.id); live.map.removeSource(l.id); }
@@ -653,7 +654,7 @@ let lseq = 0;
 async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button and import messages always land on Peta
   ltab = tab;
   const box = $('sheet'); if (!box) return;
-  const seq = ++lseq, still = () => seq === lseq && !box.hidden && !box.classList.contains('closing') && !!box.querySelector('.ltabs');
+  const seq = ++lseq, still = () => seq === lseq && box.isConnected && !box.hidden && !box.classList.contains('closing') && !!box.querySelector('.ltabs');
   if (box.hidden || box.classList.contains('closing') || box.querySelector('.tab.on')?.dataset.tab !== tab) {
     sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
       <div class="tabs ltabs"><button class="tab on" data-tab="${tab}">${{ peta: 'Peta', garis: 'Garis', titik: 'Titik', inst: 'Instrumen' }[tab]}</button></div><p class="loading" role="status">Memuat lapisan...</p>`);
@@ -678,7 +679,7 @@ async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button 
         <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
           <button class="btn small icon" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan">▲</button><button class="btn small icon" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''} aria-label="Turunkan">▼</button></div>
         <div class="lctl"><button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small" data-act="map-rename" data-map="${m.id}">Ganti nama</button><button class="btn small" data-act="map-clear" data-map="${m.id}">Hapus detail</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
-      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>${d.final ? 'Desain final' : 'Desain'}${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis</small></label>
+      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d, designs) ? 'checked' : ''}><b>${esc(d.name)}</b><small>${d.final ? 'Desain final' : 'Desain'}${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis</small></label>
         <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button>${d.server ? '' : `<button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button>`}</div></li>`).join('')}
       ${surfaces.map((x) => `<li><label class="lrow"><input type="checkbox" data-surface="${x.id}" ${surfaceOn(st, x.id) ? 'checked' : ''}><b>${esc(x.name)}</b><small>EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}</small></label>
         <div class="lctl"><label class="lrow"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}>Relief</label><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button>${x.server ? '' : `<button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button>`}</div></li>`).join('')}

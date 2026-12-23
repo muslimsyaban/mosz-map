@@ -54,12 +54,12 @@ export async function anggotaView(ctx) {
       <th scope="row"><b>${esc(m.name)}</b>${m.active ? '' : ' <span class="tag bad">Tidak aktif</span>'}</th>
       <td><select data-change="role" data-id="${m.id}" aria-label="Peran ${esc(m.name)}">${ROLES.map(([v, t]) => `<option value="${v}"${v === m.role ? ' selected' : ''}>${t}</option>`).join('')}</select></td>
       <td><select data-change="pit" data-id="${m.id}" aria-label="Akses pit ${esc(m.name)}">${['Semua', ...PITS].map((p) => `<option${pitLabel(m.pits) === p ? ' selected' : ''}>${p}</option>`).join('')}</select></td>
-      <td>${mc.map((c) => `<div class="code-line"><span class="mono${c.active ? '' : ' off'}">${c.code}</span> ${c.active ? `<span class="tag ok">Aktif</span> <button class="btn small" data-act="revoke" data-code="${c.code}">Nonaktifkan</button>` : '<span class="tag bad">Nonaktif</span>'}</div>`).join('') || '<span class="hint">Belum ada kode</span>'}</td>
+      <td>${mc.map((c) => `<div class="code-line"><span class="mono${c.active ? '' : ' off'}">${c.code}</span> ${c.active ? `<span class="tag ok">Aktif</span> <button class="btn small" data-act="revoke" data-code="${c.code}">Nonaktifkan</button> <button class="btn small" data-act="code-pw" data-code="${c.code}">${c.has_password ? 'Ganti password' : 'Beri password'}</button>` : '<span class="tag bad">Nonaktif</span>'}</div>`).join('') || '<span class="hint">Belum ada kode</span>'}</td>
       <td>${devs.length ? `${devs.length} perangkat<br><small>${fmtTime(last)}</small>` : '-'}</td>
       <td>${mc.some((c) => c.active) ? `<button class="btn small" data-act="replace" data-id="${m.id}">Ganti kode</button>` : `<button class="btn small" data-act="issue" data-id="${m.id}">Buat kode</button>`}</td></tr>`;
   }).join('');
   return shell('#/admin', `<h1>Anggota dan kode</h1>
-    <p class="lead">Kode diberikan ke anggota untuk dimasukkan sekali di perangkatnya. Tamu hanya bisa melihat, Kantor bisa melihat dan mengekspor.</p>
+    <p class="lead">Username atau kode diberikan ke anggota untuk dimasukkan sekali di perangkatnya. Tamu hanya bisa melihat, Kantor bisa melihat dan mengekspor.</p>
     <div class="btns"><button class="btn" data-act="backup">Unduh cadangan</button></div>
     <div class="addrow"><input id="new-name" placeholder="Nama anggota" aria-label="Nama anggota baru">
       <select id="new-role" aria-label="Peran">${ROLES.map(([v, t]) => `<option value="${v}"${v === 'anggota' ? ' selected' : ''}>${t}</option>`).join('')}</select>
@@ -70,7 +70,7 @@ export async function anggotaView(ctx) {
 }
 const pitsOf = (v) => (v === 'Semua' ? null : [v]);
 // '' = random code, null = cancelled
-const askCode = () => prompt('Kode sendiri yang mudah diingat, mis. untuk tamu (minimal 8 huruf/angka).\nKosongkan untuk kode acak.', '');
+const askCode = () => prompt('Username bebas (minimal 3 huruf/angka). Yang pendek mudah ditebak: beri password kalau perlu.\nKosongkan untuk kode acak.', '');
 export const anggotaActions = {
   async add(ctx) {
     const name = $('new-name').value.trim(); if (!name) return toast('Isi nama anggota');
@@ -87,6 +87,10 @@ export const anggotaActions = {
     let c; try { c = await ctx.api.issueCode(el.dataset.id, chosen); } catch (e) { return toast(e.message); } // the old code stays if the new one is refused
     for (const o of old) await ctx.api.revokeCode(o.code);
     toast(`Kode baru ${c}`); ctx.render();
+  },
+  async 'code-pw'(ctx, el) {
+    const pw = prompt(`Password untuk ${el.dataset.code} (minimal 4 karakter). Kosongkan untuk tanpa password.\nHP yang sudah masuk tidak terpengaruh.`, ''); if (pw === null) return;
+    try { await ctx.api.setCodePassword(el.dataset.code, pw); toast(pw ? 'Password disimpan' : 'Tanpa password'); ctx.render(); } catch (e) { toast(e.message); }
   },
   async revoke(ctx, el) { if (!confirm(`Nonaktifkan kode ${el.dataset.code}? Perangkat yang memakai kode ini berhenti sinkron.`)) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
   async backup(ctx) {
@@ -143,7 +147,7 @@ export async function petaAdminView(ctx) {
   setBar('Admin');
   const rows = await ctx.api.surfaces(true), bkey = await ctx.api.basemapKey().catch(() => '');
   return shell('#/admin/peta', `<h1>EOM dan desain</h1>
-    <p class="lead">Unggah sekali di sini. HP tim mengunduh EOM dan desain yang aktif saat peta dibuka dan menyimpannya untuk dipakai tanpa sinyal; EOM dan desain bulanan yang baru menggantikan yang lama, sedangkan desain final tetap ada sampai dihapus. Peta PDF diunduh anggota lewat tombol Unduh di Lapisan; server menyimpan 3 PDF terbaru.</p>
+    <p class="lead">Unggah sekali di sini. HP tim mengunduh EOM dan desain yang aktif saat peta dibuka dan menyimpannya untuk dipakai tanpa sinyal; Server menyimpan 3 desain bulanan dan 1 EOM terbaru; yang lebih lama <b>terhapus otomatis</b> saat mengunggah yang baru, jadi simpan file aslinya. Desain final tetap ada sampai dihapus. Peta PDF diunduh anggota lewat tombol Unduh di Lapisan; server menyimpan 3 PDF terbaru.</p>
     <div class="row2" style="margin:12px 0">
       <label class="btn primary">Unggah desain (DXF)<input type="file" id="adm-dxf" data-change="adm-dxf" hidden></label>
       <label class="btn primary">Unggah EOM (XYZ dari MineScape)<input type="file" id="adm-eom" data-change="adm-eom" hidden></label>
@@ -162,7 +166,13 @@ export async function petaAdminView(ctx) {
     <div class="btns"><button class="btn primary" data-act="bm-save">Simpan key</button>${bkey ? '<button class="btn danger" data-act="bm-del">Hapus key</button>' : ''}</div>
     <p class="msg" id="bm-msg" role="status"></p>`);
 }
-const KEEP_PDFS = 3;
+// newest kept on the server per kind; older ones go when a new one is up (final designs are never pruned)
+const KEEP = { pdf: 3, design: 3, eom: 1 };
+async function prune(ctx, kind) {
+  const old = KEEP[kind] ? (await ctx.api.surfaces(true)).filter((r) => r.kind === kind).slice(KEEP[kind]) : []; // newest first
+  for (const r of old) await ctx.api.removeSurface(r);
+  return old.length ? `; ${old.length} yang lama dihapus` : '';
+}
 export const petaAdminChanges = {
   async 'adm-pdf'(ctx, el) {
     const file = el.files[0]; el.value = ''; if (!file) return;
@@ -173,9 +183,7 @@ export const petaAdminChanges = {
       if (file.size > 50 * 1048576) throw new Error(`PDF ${mbs(file.size)}, batas server 50 MB. Sederhanakan geometri saat ekspor dari QGIS.`);
       out.textContent = `Mengunggah ${mbs(file.size)}...`;
       await ctx.api.addSurface('pdf', file.name.replace(/\.pdf$/i, ''), { bytes: file.size }, file);
-      const old = (await ctx.api.surfaces(true)).filter((r) => r.kind === 'pdf').slice(KEEP_PDFS); // newest first
-      for (const r of old) await ctx.api.removeSurface(r);
-      toast(old.length ? `Peta diunggah; ${old.length} peta terlama dihapus` : 'Peta diunggah'); await ctx.render();
+      toast(`Peta diunggah${await prune(ctx, 'pdf')}`); await ctx.render();
     } catch (e) { out.textContent = e.message || 'Gagal mengunggah peta'; }
   },
   async 'adm-dxf'(ctx, el) {
@@ -205,7 +213,7 @@ export const petaAdminChanges = {
       const blob = packEom(meta, tiles);
       out.textContent = `Mengunggah ${mbs(blob.size)}...`;
       await ctx.api.addSurface('eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
-      toast('EOM diunggah'); await ctx.render();
+      toast(`EOM diunggah${await prune(ctx, 'eom')}`); await ctx.render();
     } catch (e) { $('adm-work').innerHTML = ''; out.textContent = e.message || 'Gagal mengunggah EOM'; }
   },
 };
@@ -222,8 +230,8 @@ export const petaAdminActions = {
     try {
       const blob = await packDesign({ roles, design });
       $('adm-msg').textContent = `Mengunggah ${mbs(blob.size)}...`;
-      await ctx.api.addSurface($('adm-dxf-kind').value, name, { lines: design.lines.length, bytes: blob.size }, blob);
-      pendingDxf = null; toast('Desain diunggah'); await ctx.render();
+      const kind = $('adm-dxf-kind').value; await ctx.api.addSurface(kind, name, { lines: design.lines.length, bytes: blob.size }, blob);
+      pendingDxf = null; toast(`Desain diunggah${await prune(ctx, kind)}`); await ctx.render();
     } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
   },
   async 'bm-save'(ctx) {
