@@ -7,21 +7,23 @@ export function samplePoints([e0, n0], [e1, n1], step = 1) {
   return out;
 }
 
-// diff = EOM - design: positive = not dug down to design yet, negative = over-dig
-export function buildProfile(samples, eom, design, prev) {
-  return samples.map((p, i) => ({ ...p, eom: eom[i], design: design[i], prev: prev[i], diff: eom[i] != null && design[i] != null ? eom[i] - design[i] : null }));
+// ref = the design compared with (monthly, or the final/yearly one); diff = EOM - ref: positive = not dug down to design yet, negative = over-dig
+export function buildProfile(samples, eom, design, prev, final = [], against = 'design') {
+  const ref = against === 'final' ? final : design;
+  return samples.map((p, i) => ({ ...p, eom: eom[i], design: design[i], prev: prev[i], final: final[i], ref: ref[i], diff: less(eom[i], ref[i]) }));
+}
+
+const less = (a, b) => (a != null && b != null ? a - b : null);
+
+// the part of the line on screen, kept on the line and at least 10 m long; null = all of it
+export function clampWin([a, b], L) {
+  const w = Math.max(b - a, 10); if (w >= L) return null;
+  const from = Math.min(Math.max((a + b - w) / 2, 0), L - w);
+  return [from, from + w];
 }
 
 export function summarize(rows) {
   const length = rows.length ? rows[rows.length - 1].d : 0;
-  const g = rows.filter((r) => r.eom != null);
-  let overall = null;
-  if (g.length >= 2) {
-    const hi = g.reduce((a, r) => (r.eom > a.eom ? r : a)), lo = g.reduce((a, r) => (r.eom < a.eom ? r : a));
-    const dd = Math.abs(lo.d - hi.d);
-    if (hi.eom === lo.eom) overall = { deg: 0, from: g[0].d, to: g[g.length - 1].d }; // flat ground
-    else if (dd > 0) overall = { deg: (Math.atan2(hi.eom - lo.eom, dd) * 180) / Math.PI, from: Math.min(hi.d, lo.d), to: Math.max(hi.d, lo.d) };
-  }
   let under = null, over = null, areaUnder = 0, areaOver = 0;
   for (const r of rows) {
     if (r.diff == null) continue;
@@ -37,13 +39,14 @@ export function summarize(rows) {
     else { const t = a.diff / (a.diff - b.diff); const [p, q] = [(a.diff * t * dx) / 2, (b.diff * (1 - t) * dx) / 2];
       if (a.diff > 0) { areaUnder += p; areaOver -= q; } else { areaOver -= p; areaUnder += q; } }
   }
-  return { length, overall, under, over, areaUnder, areaOver };
+  return { length, under, over, areaUnder, areaOver };
 }
 
 const f = (v, d) => (v == null ? '' : v.toFixed(d));
 export function toCsv(rows) {
-  return ['Jarak (m),Easting,Northing,Z EOM,Z desain,Z EOM sebelumnya,EOM - desain',
-    ...rows.map((r) => [Math.round(r.d * 1000) / 1000, f(r.e, 1), f(r.n, 1), f(r.eom, 2), f(r.design, 2), f(r.prev, 2), f(r.diff, 2)].join(','))].join('\n');
+  const fin = rows.some((r) => r.final != null);
+  return [`Jarak (m),Easting,Northing,Z EOM,Z desain,Z EOM sebelumnya,EOM - desain${fin ? ',Z desain final,EOM - final' : ''}`,
+    ...rows.map((r) => [Math.round(r.d * 1000) / 1000, f(r.e, 1), f(r.n, 1), f(r.eom, 2), f(r.design, 2), f(r.prev, 2), f(less(r.eom, r.design), 2), ...(fin ? [f(r.final, 2), f(less(r.eom, r.final), 2)] : [])].join(','))].join('\n');
 }
 
 // Chart at 1:1 (vertical scale = horizontal): grow the plot height up to maxH, else widen the Z range around the data.

@@ -446,7 +446,7 @@ create table if not exists surface (
   created_at timestamptz not null default now()
 );
 alter table surface drop constraint if exists surface_kind_check;
-alter table surface add constraint surface_kind_check check (kind in ('eom', 'design', 'pdf')); -- pdf: monthly map, the admin keeps the latest 3
+alter table surface add constraint surface_kind_check check (kind in ('eom', 'design', 'pdf', 'final')); -- pdf: monthly map, the admin keeps the latest 3; final: final or yearly design
 alter table surface enable row level security;
 drop policy if exists surface_read on surface;
 create policy surface_read on surface for select to authenticated using (workspace_id = (current_member()).workspace_id);
@@ -471,7 +471,7 @@ begin
   if not is_admin() then raise exception 'Hanya admin'; end if;
   select * into r from surface where id = p_id and workspace_id = (current_member()).workspace_id;
   if r.id is null then raise exception 'Tidak ditemukan'; end if;
-  if r.kind = 'pdf' then update surface set active = true where id = p_id; -- several monthly maps stay available
+  if r.kind in ('pdf', 'final') then update surface set active = true where id = p_id; -- several stay available (monthly maps; final designs per pit)
   else update surface set active = (id = p_id) where workspace_id = r.workspace_id and kind = r.kind; end if;
 end $$;
 grant execute on function add_surface(text, text, jsonb), activate_surface(uuid) to authenticated;

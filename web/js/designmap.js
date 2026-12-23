@@ -3,19 +3,31 @@ import { designGeojson, makeDesignIndex } from './design.js';
 
 const indexes = new Map(); // design id -> index, built once per session
 
+// the design's own points clutter the map: off unless switched on in Lapisan
+let pointsOn = false;
+export function showDesignPoints(map, on) {
+  pointsOn = on;
+  for (const l of map?.getStyle().layers || []) if (/^dsg-.*-pt$/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', on && map.getLayoutProperty(l.id.slice(0, -3), 'visibility') !== 'none' ? 'visible' : 'none');
+}
+
 export function addDesignLayer(map, rec, on = true) {
   const id = `dsg-${rec.id}`;
   if (map.getSource(id)) return;
   map.addSource(id, { type: 'geojson', data: designGeojson(rec.design) });
+  if (rec.final) { // final or yearly limit: one colour, dashed, apart from the monthly crest and toe
+    map.addLayer({ id, type: 'line', source: id, filter: ['==', ['geometry-type'], 'LineString'], layout: { visibility: on ? 'visible' : 'none', 'line-join': 'round' },
+      paint: { 'line-color': '#c026d3', 'line-width': ['match', ['get', 'role'], ['crest', 'toe'], 2.5, 1.3], 'line-dasharray': [3, 1.5] } }, 'acc');
+    return;
+  }
   const vis = { visibility: on ? 'visible' : 'none' };
   // above the PDF maps and the grid, under the team's points and lines
   map.addLayer({ id, type: 'line', source: id, filter: ['==', ['geometry-type'], 'LineString'], layout: { ...vis, 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['match', ['get', 'role'], ['crest', 'toe'], 2, 1.3] } }, 'acc');
-  map.addLayer({ id: `${id}-pt`, type: 'circle', source: id, minzoom: 15, filter: ['==', ['geometry-type'], 'Point'], layout: vis,
+  map.addLayer({ id: `${id}-pt`, type: 'circle', source: id, minzoom: 15, filter: ['==', ['geometry-type'], 'Point'], layout: { visibility: on && pointsOn ? 'visible' : 'none' },
     paint: { 'circle-radius': 2, 'circle-color': ['get', 'color'] } }, 'acc');
 }
 export function showDesign(map, id, on) {
-  for (const l of [`dsg-${id}`, `dsg-${id}-pt`]) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none');
+  for (const [l, v] of [[`dsg-${id}`, on], [`dsg-${id}-pt`, on && pointsOn]]) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', v ? 'visible' : 'none');
 }
 export function removeDesignLayer(map, id) {
   for (const l of [`dsg-${id}-pt`, `dsg-${id}`]) if (map?.getLayer(l)) map.removeLayer(l);

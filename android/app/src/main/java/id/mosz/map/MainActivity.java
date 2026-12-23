@@ -1,9 +1,14 @@
 package id.mosz.map;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.View;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -15,6 +20,15 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PdfTilesPlugin.class);
         registerPlugin(UpdaterPlugin.class);
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 35) { // Android 15 draws the app under the clock and the keyboard: keep clear of both
+            View root = findViewById(android.R.id.content);
+            root.setBackgroundColor(0xFF15181D);
+            ViewCompat.setOnApplyWindowInsetsListener(root, (v, in) -> {
+                Insets i = in.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+        }
         // Back gestures that arrive without a key event
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override

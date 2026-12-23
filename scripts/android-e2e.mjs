@@ -303,6 +303,9 @@ check(await tapEl('#btn-section'), 'tapped Penampang after A and A\'');
 await until("!!document.querySelector('.sec-svg')", 60000);
 const secHead = await js("document.querySelector('#sec-head').textContent");
 check(/^150 m/.test(secHead) && /mini-eom/.test(secHead), `cross-section drawn (${secHead.slice(0, 90)})`);
+check(await js("/Overall/.test(document.querySelector('#geo-tbl').textContent) && document.querySelectorAll('.geo-l').length > 0"), 'slope geometry drawn and listed');
+await js("scrollTo(0, 0)"); check(await tapEl('[data-act=sec-in]'), 'tapped zoom in'); await sleep(800);
+check(!(await js("document.querySelector('.sec-svg').getAttribute('aria-label')")).includes('jarak 0 sampai 150'), `zoomed (${await js("document.querySelector('.sec-svg').getAttribute('aria-label')")})`);
 sh('adb exec-out screencap -p > emu-section.png');
 sh('adb shell input keyevent 4'); await sleep(1500);
 check((await js('location.hash')) === '#/garis?ukur&penampang', `Back key: section -> measure (${await js('location.hash')})`);
@@ -321,7 +324,7 @@ const utm = await js("document.querySelector('#cc-en').textContent"); // the emu
 check(/^\d+[NS] E \d{6}  N \d+$/.test(utm), `back to UTM, zone named (${utm})`);
 
 // 4j. satellite on Chrome 91: the layer goes in at the bottom with its credit (Esri also serves tiles for this made-up key)
-await js("document.querySelector('[data-act=layers]').click()"); await until("!!document.querySelector('#bm-sel')", 15000);
+await js("document.querySelector('[data-act=layers]').click()"); await until("document.querySelector('#bm-sel') && !document.querySelector('#bm-sel').options[1].disabled", 15000);
 await js("(() => { const s = document.querySelector('#bm-sel'); s.value = 'sat'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
 await sleep(6000);
 check(await js("window.__map.getStyle().layers[1].id === 'basemap' && document.body.textContent.includes('Powered by Esri')"), 'satellite layer under everything, with its credit');

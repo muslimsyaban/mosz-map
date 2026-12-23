@@ -84,3 +84,13 @@ test('monthly PDF maps: a new one does not retire the others', async () => {
   assert.deepEqual((await rows(db, "select name from surface where active and kind = 'pdf' order by name")).map((r) => r.name), ['Peta Nov', 'Peta Okt']);
   await assert.rejects(db.query("select add_surface('foto', 'X', '{}')"), /check/);
 });
+
+test('final designs stay side by side and do not retire the monthly one, nor the reverse', async () => {
+  const { db, ws } = await setup();
+  await actAs(db, uid(1));
+  for (const [kind, name] of [['design', 'Nov'], ['final', 'Final Utara'], ['final', 'Final Selatan'], ['design', 'Des']]) {
+    const r = await one(db, "select * from add_surface($1, $2, '{}')", [kind, name]);
+    await put(db, `${ws}/${r.id}.json`); await db.query('select activate_surface($1)', [r.id]);
+  }
+  assert.deepEqual((await rows(db, 'select name from surface where active order by name')).map((r) => r.name), ['Des', 'Final Selatan', 'Final Utara']);
+});

@@ -1,22 +1,40 @@
 // Cross-section A-A' (Tahap 3b): EOM vs design (and the previous EOM) every metre, from the measure tool.
 import { $, esc, setBar, toast } from '../ui.js';
-import { samplePoints, buildProfile, summarize, toCsv, oneToOne } from '../section.js';
+import { samplePoints, buildProfile, summarize, toCsv, oneToOne, clampWin } from '../section.js';
 import { listDesigns, listSurfaces } from '../tilestore.js';
+import { slopeWalls } from '../slopegeom.js';
 import { designZAt } from '../designmap.js';
 import { surfaceZ } from '../surfacemap.js';
 import { download } from '../export.js';
 
-let cur = null; // { rows, sum, a, b }
+let cur = null; // { samples, eom, design, final, prev, prevName, against, rows, sum, win, read }
 const n1 = (v, d = 1) => (v == null ? '–' : v.toFixed(d).replace('.', ','));
 const parse = (s) => (s || '').split(',').map(Number);
+const WORDS = {
+  design: { under: 'belum tergali', over: 'over-dig', rows: ['Belum tergali terbesar', 'Over-dig terbesar', 'Luas belum tergali', 'Luas over-dig'] },
+  final: { under: 'sisa ke final', over: 'lewat batas final', rows: ['Sisa ke final terbesar', 'Lewat batas final terbesar', 'Luas sisa ke final', 'Luas lewat batas final'] },
+};
+
+// geometry on the chart: which line, and which figures; the choice is kept on this phone
+const GEO = 'gp_sec_geo', SHOW = { all: 'Sudut overall', dim: 'Tinggi dan lebar overall', fdeg: 'Sudut jenjang', fh: 'Tinggi jenjang', bw: 'Lebar berm' };
+const LINES = { eom: 'EOM', design: 'Desain bulanan', final: 'Desain final' };
+const geoPref = () => { try { return { line: 'design', all: true, dim: true, ...JSON.parse(localStorage.getItem(GEO)) }; } catch { return { line: 'design', all: true, dim: true }; } };
+const deg = (v) => `${n1(v)}°`, met = (v) => `${n1(v)} m`;
 
 export function penampangView() {
   setBar('Penampang', '#/peta', '‹ Peta');
   return `<div class="wide section-page">
     <h1>Penampang A–A′</h1>
     <p class="lead" id="sec-head">Menghitung...</p>
+    <label class="field" id="sec-vs" hidden>Bandingkan EOM dengan<select id="sec-against"><option value="design">Desain bulanan</option><option value="final">Desain final / tahunan</option></select></label>
     <div id="sec-chart" class="sec-chart"></div>
     <p class="mono" id="sec-read" role="status">Sentuh grafik untuk membaca nilai.</p>
+    <div class="btns sec-zoom"><button class="btn small" data-act="sec-in" aria-label="Perbesar">+</button><button class="btn small" data-act="sec-out" aria-label="Perkecil">−</button><button class="btn small" data-act="sec-all">Semua</button><small>Cubit untuk zoom, geser untuk pindah</small></div>
+    <details class="card" id="sec-geo" open><summary><b>Geometri lereng</b></summary>
+      <label class="field">Ukur dari garis<select id="geo-line"></select></label>
+      <div class="geo-show">${Object.entries(SHOW).map(([k, t]) => `<label class="lrow"><input type="checkbox" data-geo="${k}" ${geoPref()[k] ? 'checked' : ''}>${t}</label>`).join('')}</div>
+      <div id="geo-tbl"></div>
+      <p class="hint">Sudut yang benar didapat kalau garis A–A′ tegak lurus lereng. Muka lebih landai dari 12° dihitung sebagai berm atau lantai.</p></details>
     <div id="sec-sum"></div>
     <div class="btns"><button class="btn" data-act="sec-png">Simpan gambar</button><button class="btn" data-act="sec-csv">Ekspor CSV</button></div>
   </div>`;
@@ -25,83 +43,170 @@ export function penampangView() {
 export async function penampangMounted() {
   const q = new URLSearchParams(location.hash.split('?')[1] || ''), a = parse(q.get('a')), b = parse(q.get('b'));
   if (a.length !== 2 || b.length !== 2 || a.some(isNaN) || b.some(isNaN)) { $('sec-head').textContent = 'Garis A–A′ tidak terbaca.'; return; }
-  const [designs, surfaces] = await Promise.all([listDesigns(), listSurfaces()]); // newest EOM first
-  const samples = samplePoints(a, b, 1), eom = [], design = [], prev = [];
+  const [all, surfaces] = await Promise.all([listDesigns(), listSurfaces()]); // newest first
+  const months = all.filter((d) => !d.final), finals = all.filter((d) => d.final);
+  const samples = samplePoints(a, b, 1), eom = [], design = [], prev = [], final = [];
   for (const p of samples) {
     eom.push(surfaces[0] ? await surfaceZ([surfaces[0]], p.e, p.n) : null);
     prev.push(surfaces[1] ? await surfaceZ([surfaces[1]], p.e, p.n) : null);
-    design.push(designZAt(designs, p.e, p.n));
+    design.push(designZAt(months, p.e, p.n)); final.push(designZAt(finals, p.e, p.n));
   }
+  const len = samples[samples.length - 1].d, fine = samplePoints(a, b, Math.max(0.25, len / 4000)); // designs have sharp crests: measured finer than the 2 m EOM
+  const prof = (l) => (l.length ? fine.map((p) => ({ d: p.d, z: designZAt(l, p.e, p.n) })) : []);
+  const walls = { eom: slopeWalls(samples.map((p, i) => ({ d: p.d, z: eom[i] })), 0.75), design: slopeWalls(prof(months), 0.15), final: slopeWalls(prof(finals), 0.15) };
   if (!$('sec-chart')) return; // left meanwhile
-  const rows = buildProfile(samples, eom, design, prev), sum = summarize(rows);
-  cur = { rows, sum, a, b };
-  $('sec-head').textContent = `${Math.round(sum.length)} m, dari E ${a[0].toFixed(0)} N ${a[1].toFixed(0)} ke E ${b[0].toFixed(0)} N ${b[1].toFixed(0)}. `
-    + `EOM: ${surfaces[0] ? esc(surfaces[0].name) : 'tidak ada'}; desain: ${designs.length ? esc(designs.map((d) => d.name).join(', ')) : 'tidak ada'}.`;
-  $('sec-chart').innerHTML = chartSvg(rows, surfaces[1]?.name);
-  $('sec-sum').innerHTML = `<table class="t sec-sum"><tbody>
-    <tr><th scope="row">Sudut overall EOM</th><td>${sum.overall ? `${n1(sum.overall.deg)}° (jarak ${n1(sum.overall.from, 0)}–${n1(sum.overall.to, 0)} m)` : '–'}</td></tr>
-    <tr><th scope="row">Belum tergali terbesar</th><td>${sum.under ? `${n1(sum.under.diff, 2)} m di jarak ${n1(sum.under.d, 0)} m` : '–'}</td></tr>
-    <tr><th scope="row">Over-dig terbesar</th><td>${sum.over ? `${n1(-sum.over.diff, 2)} m di jarak ${n1(sum.over.d, 0)} m` : '–'}</td></tr>
-    <tr><th scope="row">Luas belum tergali</th><td>${n1(sum.areaUnder)} m²</td></tr>
-    <tr><th scope="row">Luas over-dig</th><td>${n1(sum.areaOver)} m²</td></tr></tbody></table>`;
-  const svg = $('sec-chart').querySelector('svg');
-  const show = (ev) => { // nearest metre under the finger
-    const box = svg.getBoundingClientRect(), x = ((ev.clientX - box.left) / box.width) * W;
-    const d = ((x - PAD.l) / (W - PAD.l - PAD.r)) * sum.length, r = rows.reduce((p, c) => (Math.abs(c.d - d) < Math.abs(p.d - d) ? c : p));
-    svg.querySelector('#sec-cursor').setAttribute('x1', X(r.d)); svg.querySelector('#sec-cursor').setAttribute('x2', X(r.d));
-    svg.querySelector('#sec-cursor').style.display = '';
-    $('sec-read').textContent = `${n1(r.d, 0)} m · EOM ${n1(r.eom, 2)} · desain ${n1(r.design, 2)}${r.diff != null ? ` · ${r.diff > 0 ? 'belum tergali' : r.diff < 0 ? 'over-dig' : 'sesuai'} ${n1(Math.abs(r.diff), 2)} m` : ''}`;
-  };
-  svg.addEventListener('pointerdown', show); svg.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'mouse') show(e); });
+  const has = (z) => z.some((v) => v != null);
+  cur = { walls, samples, eom, design, final, prev, prevName: surfaces[1]?.name, against: has(final) && !has(design) ? 'final' : 'design', win: null, read: null };
+  $('sec-vs').hidden = !(has(final) && has(design));
+  $('sec-against').addEventListener('change', (e) => { cur.against = e.target.value; compare(); });
+  const names = (l) => (l.length ? esc(l.map((d) => d.name).join(', ')) : 'tidak ada');
+  $('sec-head').innerHTML = `${Math.round(samples[samples.length - 1].d)} m, dari E ${a[0].toFixed(0)} N ${a[1].toFixed(0)} ke E ${b[0].toFixed(0)} N ${b[1].toFixed(0)}. `
+    + `EOM: ${surfaces[0] ? esc(surfaces[0].name) : 'tidak ada'}; desain: ${names(months)}${finals.length ? `; final: ${names(finals)}` : ''}.`;
+  const lines = Object.keys(LINES).filter((k) => has({ eom, design, final }[k])), pref = geoPref();
+  cur.geoLine = lines.includes(pref.line) ? pref.line : lines[0];
+  $('geo-line').innerHTML = lines.map((k) => `<option value="${k}" ${k === cur.geoLine ? 'selected' : ''}>${LINES[k]}</option>`).join('');
+  $('sec-geo').addEventListener('change', (e) => {
+    const p = geoPref(); if (e.target.id === 'geo-line') p.line = cur.geoLine = e.target.value; else p[e.target.dataset.geo] = e.target.checked;
+    localStorage.setItem(GEO, JSON.stringify(p)); geoTable(); draw();
+  });
+  geoTable(); compare(); gestures($('sec-chart'));
+  const box = $('sec-chart'), onSize = () => { if (!box.isConnected) return window.removeEventListener('resize', onSize); draw(); }; // phone turned sideways
+  window.addEventListener('resize', onSize);
 }
 
-// ---- chart: actual (EOM) solid, design dashed green, previous EOM grey; red fill = not dug yet, blue = over-dig ----
-const W = 900, PAD = { l: 52, r: 14, t: 14, b: 34 };
-let H = 340, X = (d) => d, Y = (z) => z; // H follows the 1:1 fit of the last chart
-function chartSvg(rows, prevName) {
-  const zs = rows.flatMap((r) => [r.eom, r.design, r.prev]).filter((z) => z != null);
-  if (!zs.length) return '<p class="hint">Tidak ada EOM atau desain di sepanjang garis ini.</p>';
-  const L = rows[rows.length - 1].d || 1, fit = oneToOne(L, Math.min(...zs) - 2, Math.max(...zs) + 2, W - PAD.l - PAD.r), { lo, hi } = fit;
-  H = Math.round(fit.plotH) + PAD.t + PAD.b;
-  X = (d) => PAD.l + (d / L) * (W - PAD.l - PAD.r); Y = (z) => PAD.t + ((hi - z) / (hi - lo)) * (H - PAD.t - PAD.b);
+function compare() {
+  cur.rows = buildProfile(cur.samples, cur.eom, cur.design, cur.prev, cur.final, cur.against);
+  const sum = cur.sum = summarize(cur.rows), w = WORDS[cur.against].rows;
+  if (cur.read) cur.read = cur.rows.find((r) => r.d === cur.read.d);
+  $('sec-sum').innerHTML = `<table class="t sec-sum"><tbody>
+    <tr><th scope="row">${w[0]}</th><td>${sum.under ? `${n1(sum.under.diff, 2)} m di jarak ${n1(sum.under.d, 0)} m` : '–'}</td></tr>
+    <tr><th scope="row">${w[1]}</th><td>${sum.over ? `${n1(-sum.over.diff, 2)} m di jarak ${n1(sum.over.d, 0)} m` : '–'}</td></tr>
+    <tr><th scope="row">${w[2]}</th><td>${n1(sum.areaUnder)} m²</td></tr>
+    <tr><th scope="row">${w[3]}</th><td>${n1(sum.areaOver)} m²</td></tr></tbody></table>`;
+  draw();
+}
+
+function geoTable() {
+  const ws = cur.walls[cur.geoLine] || [], p = geoPref();
+  $('geo-tbl').innerHTML = !ws.length ? '<p class="hint">Tidak ada lereng yang terbaca di garis ini.</p>' : ws.map((w, i) => `<table class="t geo"><caption>Lereng ${i + 1}, jarak ${n1(w.from.d, 0)}–${n1(w.to.d, 0)} m</caption>
+    <tbody><tr><th scope="row">Overall</th><td>${[p.all && deg(w.deg), p.dim && `tinggi ${met(w.h)}`, p.dim && `lebar ${met(w.w)}`].filter(Boolean).join(', ') || '–'}</td></tr>
+    ${p.fdeg || p.fh || p.bw ? w.faces.map((f, k) => `<tr><th scope="row">Jenjang ${k + 1}</th><td>${[p.fdeg && deg(f.deg), p.fh && `tinggi ${met(f.h)}`, p.bw && w.berms[k] && `berm ${met(w.berms[k].w)}`].filter(Boolean).join(', ') || '–'}</td></tr>`).join('') : ''}</tbody></table>`).join('');
+}
+// labels keep clear of each other by being left out when their piece is too small on screen: zooming in brings them back
+function geoSvg(ws, X, Y, d0, d1, [top, bottom]) {
+  const p = geoPref(), out = [], used = [], seen = (q) => q.d >= d0 && q.d <= d1;
+  const text = (x, y, t, anchor = 'middle', b = '') => `<text class="geo-t" x="${x.toFixed(1)}" y="${Math.min(bottom - 4, Math.max(top + 12, y)).toFixed(1)}" text-anchor="${anchor}"${b}>${t}</text>`;
+  for (const w of ws) {
+    if (w.to.d < d0 || w.from.d > d1) continue;
+    if ((p.all || p.dim) && seen(w.from) && seen(w.to)) {
+      const t = [p.all && deg(w.deg), p.dim && `T ${met(w.h)}`, p.dim && `L ${met(w.w)}`].filter(Boolean).join(' · ');
+      const x = (X(w.from.d) + X(w.to.d)) / 2, half = t.length * 3.4;
+      const tx = Math.min(Math.max(x, X(d0) + half), X(d1) - half); let ty = Math.max(top + 12, Math.min(Y(w.from.z), Y(w.to.z)) - 10);
+      while (used.some((u) => Math.abs(u.x - tx) < u.half + half && Math.abs(u.y - ty) < 13)) ty += ty - 14 > top + 12 ? -14 : bottom; // stack instead of overprinting
+      if (ty > bottom) ty = top + 12;
+      used.push({ x: tx, y: ty, half });
+      out.push(`<line class="geo-l" x1="${X(w.from.d)}" y1="${Y(w.from.z)}" x2="${X(w.to.d)}" y2="${Y(w.to.z)}"/>`, text(tx, ty, t, 'middle', ' font-weight="700"'));
+    }
+    for (const f of w.faces) {
+      const m = { d: (f.from.d + f.to.d) / 2, z: (f.from.z + f.to.z) / 2 }, t = [p.fdeg && deg(f.deg), p.fh && met(f.h)].filter(Boolean).join(' / ');
+      if (t && seen(m) && Math.abs(Y(f.from.z) - Y(f.to.z)) >= 16) out.push(text(X(m.d) + (w.dir < 0 ? -8 : 8), Y(m.z) + 14, t, w.dir < 0 ? 'end' : 'start')); // on the ground side of the face
+    }
+    if (p.bw) for (const b of w.berms) { const x = (X(b.from.d) + X(b.to.d)) / 2; if (seen(b.from) && seen(b.to) && X(b.to.d) - X(b.from.d) >= 24) out.push(text(x, Y(Math.max(b.from.z, b.to.z)) - 5, met(b.w))); }
+  }
+  return out.join('');
+}
+
+const PAD = { l: 40, r: 12, t: 14, b: 34 };
+let W = 900; // drawn at the size of the screen, so the text stays readable on a phone
+const winNow = () => cur.win || [0, cur.sum.length];
+function draw() {
+  const box = $('sec-chart'); if (!box || !cur) return;
+  W = Math.max(300, Math.min(900, Math.round(box.clientWidth) || 900));
+  box.innerHTML = chartSvg(cur, W); box.classList.toggle('zoomed', !!cur.win);
+  const r = cur.read; if (!r) return;
+  $('sec-read').textContent = `${n1(r.d, 0)} m · EOM ${n1(r.eom, 2)} · desain ${n1(r.design, 2)}${r.final != null ? ` · final ${n1(r.final, 2)}` : ''}${r.diff != null ? ` · ${r.diff > 0 ? WORDS[cur.against].under : r.diff < 0 ? WORDS[cur.against].over : 'sesuai'} ${n1(Math.abs(r.diff), 2)} m` : ''}`;
+}
+let frame = 0;
+const redraw = () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); };
+const setWin = (w) => { cur.win = clampWin(w, cur.sum.length); redraw(); };
+const zoomBy = (k) => { const [a, b] = winNow(), m = cur.read && cur.read.d >= a && cur.read.d <= b ? cur.read.d : (a + b) / 2; setWin([m - (m - a) * k, m + (b - m) * k]); }; // around the metre being read
+
+// one finger reads (and, zoomed in, slides the view); two fingers zoom. The box keeps the pointers: the svg is redrawn under them
+function gestures(box) {
+  const on = new Map(); let from = null, slid = false;
+  const frac = (x) => { const r = box.firstElementChild.getBoundingClientRect(); return (((x - r.left) / r.width) * W - PAD.l) / (W - PAD.l - PAD.r); };
+  const begin = () => { const [a, b] = winNow(); from = { a, b, x: [...on.values()].map((x) => a + frac(x) * (b - a)), px: [...on.values()] }; };
+  const read = (x) => { const [a, b] = winNow(), d = a + frac(x) * (b - a); cur.read = cur.rows.reduce((p, c) => (Math.abs(c.d - d) < Math.abs(p.d - d) ? c : p)); redraw(); };
+  box.addEventListener('pointerdown', (e) => {
+    if (!box.querySelector('.sec-svg')) return;
+    on.set(e.pointerId, e.clientX); slid = on.size > 1; try { box.setPointerCapture(e.pointerId); } catch { /* already up */ }
+    begin(); if (on.size === 1) read(e.clientX);
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!on.has(e.pointerId)) { if (e.pointerType === 'mouse' && box.querySelector('.sec-svg')) read(e.clientX); return; }
+    on.set(e.pointerId, e.clientX);
+    const xs = [...on.values()];
+    if (xs.length === 2) { // keep the two metres first touched under the two fingers
+      const f = xs.map(frac), k = (from.x[1] - from.x[0]) / (f[1] - f[0]);
+      if (Number.isFinite(k) && k > 0) setWin([from.x[0] - f[0] * k, from.x[0] + (1 - f[0]) * k]);
+    } else if (cur.win) {
+      if (!slid && Math.abs(xs[0] - from.px[0]) < 6) return;
+      slid = true; const w = from.b - from.a, a = from.x[0] - frac(xs[0]) * w; setWin([a, a + w]);
+    } else if (!slid) read(e.clientX);
+  });
+  for (const t of ['pointerup', 'pointercancel']) box.addEventListener(t, (e) => { on.delete(e.pointerId); if (on.size) begin(); });
+  for (const t of ['touchstart', 'touchmove']) box.addEventListener(t, (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false }); // two fingers never scroll the page
+}
+
+// ---- chart: actual (EOM) solid, monthly design dashed green, final design dashed magenta, previous EOM grey; red = above the design compared with, blue = below ----
+function chartSvg({ rows: all, sum, win, prevName, against, read, walls, geoLine }, W) {
+  const [d0, d1] = win || [0, sum.length], rows = all.filter((r) => r.d >= d0 && r.d <= d1);
+  const zs = rows.flatMap((r) => [r.eom, r.design, r.prev, r.final]).filter((z) => z != null);
+  if (!zs.length) return `<p class="hint">Tidak ada EOM atau desain di ${win ? 'bagian' : 'sepanjang garis'} ini.</p>`;
+  const L = d1 - d0 || 1, pw = W - PAD.l - PAD.r;
+  const fit = oneToOne(L, Math.min(...zs) - 2, Math.max(...zs) + 2, pw, win ? Math.max(200, W * 0.5) : Math.max(150, W * 0.325), Math.max(560, W)), { lo, hi } = fit;
+  const H = Math.round(fit.plotH) + PAD.t + PAD.b, X = (d) => PAD.l + ((d - d0) / L) * pw, Y = (z) => PAD.t + ((hi - z) / (hi - lo)) * (H - PAD.t - PAD.b);
   const path = (k) => { let s = '', pen = false; for (const r of rows) { if (r[k] == null) { pen = false; continue; } s += `${pen ? 'L' : 'M'}${X(r.d).toFixed(1)},${Y(r[k]).toFixed(1)}`; pen = true; } return s; };
   const fills = []; // one quad per metre where both exist, coloured by sign
   for (let i = 1; i < rows.length; i++) {
     const a = rows[i - 1], b = rows[i]; if (a.diff == null || b.diff == null || (a.diff === 0 && b.diff === 0)) continue;
-    const c = a.diff + b.diff > 0 ? 'under' : 'over';
-    fills.push(`<path class="${c}" d="M${X(a.d)},${Y(a.eom)}L${X(b.d)},${Y(b.eom)}L${X(b.d)},${Y(b.design)}L${X(a.d)},${Y(a.design)}Z"/>`);
+    fills.push(`<path class="${a.diff + b.diff > 0 ? 'under' : 'over'}" d="M${X(a.d)},${Y(a.eom)}L${X(b.d)},${Y(b.eom)}L${X(b.d)},${Y(b.ref)}L${X(a.d)},${Y(a.ref)}Z"/>`);
   }
-  const step = (s) => [1, 2, 5, 10, 20, 50, 100, 200, 500].find((k) => s / k <= 8) || 1000;
-  const zt = step(hi - lo), dt = step(L), ticks = [];
+  const step = (s, px) => [1, 2, 5, 10, 20, 50, 100, 200, 500].find((k) => s / k <= px / 45) || 1000;
+  const zt = step(hi - lo, fit.plotH), dt = step(L, pw), ticks = [];
   for (let z = Math.ceil(lo / zt) * zt; z <= hi; z += zt) ticks.push(`<line class="grid" x1="${PAD.l}" x2="${W - PAD.r}" y1="${Y(z)}" y2="${Y(z)}"/><text x="${PAD.l - 6}" y="${Y(z) + 4}" text-anchor="end">${z}</text>`);
-  for (let d = 0; d <= L; d += dt) ticks.push(`<text x="${X(d)}" y="${H - PAD.b + 18}" text-anchor="middle">${d}</text>`);
-  return `<svg viewBox="0 0 ${W} ${H}" class="sec-svg" role="img" aria-label="Penampang EOM dan desain sepanjang ${Math.round(L)} m">
-    <style>.sec-svg text{font:12px system-ui,sans-serif;fill:#4b5563}.grid{stroke:#e5e7eb}.under{fill:rgba(220,38,38,.28)}.over{fill:rgba(37,99,235,.28)}</style>
+  for (let d = Math.ceil(d0 / dt) * dt; d <= d1; d += dt) ticks.push(`<text x="${X(d)}" y="${H - PAD.b + 16}" text-anchor="middle">${d}</text>`);
+  const fin = all.some((r) => r.final != null), w = WORDS[against], cap = (t) => t[0].toUpperCase() + t.slice(1);
+  const line = (c, dash) => `<line x2="18" y1="6" y2="6" stroke="${c}" stroke-width="2"${dash ? ' stroke-dasharray="6 4"' : ''}/>`, sw = (c) => `<rect width="12" height="12" class="${c}"/>`;
+  let lx = PAD.l + 6, ly = PAD.t;
+  const legend = [[line('#111827'), 'EOM', 22], [line('#16a34a', 1), 'Desain', 22], ...(fin ? [[line('#c026d3', 1), 'Final', 22]] : []), ...(prevName ? [[line('#9ca3af'), 'EOM lama', 22]] : []), [sw('under'), cap(w.under), 16], [sw('over'), cap(w.over), 16]]
+    .map(([mark, t, dx]) => { const len = dx + t.length * 6.6 + 12; if (lx + len > W - PAD.r) { lx = PAD.l + 6; ly += 17; } const g = `<g transform="translate(${lx},${ly})">${mark}<text x="${dx}" y="10">${t}</text></g>`; lx += len; return g; }).join('');
+  const at = read && read.d >= d0 && read.d <= d1 ? `<line id="sec-cursor" x1="${X(read.d)}" x2="${X(read.d)}" y1="${PAD.t}" y2="${H - PAD.b}" stroke="#111827" stroke-width="1"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="sec-svg" role="img" aria-label="Penampang EOM dan desain, jarak ${Math.round(d0)} sampai ${Math.round(d1)} m">
+    <style>.sec-svg text{font:12px system-ui,sans-serif;fill:#4b5563}.grid{stroke:#e5e7eb}.under{fill:rgba(220,38,38,.28)}.over{fill:rgba(37,99,235,.28)}.sec-svg .geo-t{font-size:11px;fill:#111827;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}.geo-l{stroke:#b45309;stroke-width:1.5;stroke-dasharray:2 3}</style>
     <rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>${ticks.join('')}${fills.join('')}
     <path d="${path('prev')}" fill="none" stroke="#9ca3af" stroke-width="1.5"/>
+    <path d="${path('final')}" fill="none" stroke="#c026d3" stroke-width="2" stroke-dasharray="6 4"/>
     <path d="${path('design')}" fill="none" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 4"/>
-    <path d="${path('eom')}" fill="none" stroke="#111827" stroke-width="2.2"/>
-    <line id="sec-cursor" y1="${PAD.t}" y2="${H - PAD.b}" stroke="#111827" stroke-width="1" style="display:none"/>
-    <text x="${PAD.l}" y="${H - 4}">A</text><text x="${W - PAD.r}" y="${H - 4}" text-anchor="end">A′ (m)</text>
-    <text x="${W / 2}" y="${H - 4}" text-anchor="middle">${Math.abs(fit.ve - 1) < 0.01 ? 'Skala 1:1' : `Skala tegak ×${n1(fit.ve, 2)} (dinding terlalu tinggi untuk 1:1)`}</text>
-    <g transform="translate(${PAD.l + 8},${PAD.t + 6})"><rect width="${prevName ? 400 : 320}" height="20" fill="#fff" opacity=".9"/>
-      <line x1="4" x2="22" y1="10" y2="10" stroke="#111827" stroke-width="2.2"/><text x="26" y="14">EOM</text>
-      <line x1="64" x2="82" y1="10" y2="10" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 4"/><text x="86" y="14">Desain</text>
-      <rect x="132" y="4" width="12" height="12" class="under"/><text x="148" y="14">Belum tergali</text>
-      <rect x="234" y="4" width="12" height="12" class="over"/><text x="250" y="14">Over-dig</text>
-      ${prevName ? `<line x1="312" x2="330" y1="10" y2="10" stroke="#9ca3af" stroke-width="1.5"/><text x="334" y="14">EOM lama</text>` : ''}</g>
+    <path d="${path('eom')}" fill="none" stroke="#111827" stroke-width="2.2"/>${geoSvg(walls[geoLine] || [], X, Y, d0, d1, [ly + 14, H - PAD.b])}${at}
+    <text x="${PAD.l}" y="${H - 4}">${d0 === 0 ? 'A' : ''}</text><text x="${W - PAD.r}" y="${H - 4}" text-anchor="end">${d1 === sum.length ? 'A′ (m)' : '(m)'}</text>
+    <text x="${W / 2}" y="${H - 4}" text-anchor="middle">${Math.abs(fit.ve - 1) < 0.01 ? 'Skala 1:1' : `Skala tegak ×${n1(fit.ve, 2)}`}</text>${legend}
   </svg>`;
 }
 
 const fname = (ext) => `Penampang_${new Date().toISOString().slice(0, 10)}.${ext}`;
 export const penampangActions = {
   'sec-csv'() { if (cur) download(fname('csv'), toCsv(cur.rows), 'text/csv'); },
-  async 'sec-png'() {
-    const svg = $('sec-chart')?.querySelector('svg'); if (!svg) return;
+  'sec-in'() { if (cur) zoomBy(0.5); }, 'sec-out'() { if (cur) zoomBy(2); }, 'sec-all'() { if (cur) { cur.win = null; draw(); } },
+  async 'sec-png'() { // what is on screen, always at full width
+    if (!cur) return;
+    const box = document.createElement('div'); box.innerHTML = chartSvg(cur, 900);
+    const svg = box.querySelector('svg'); if (!svg) return;
+    const w = 1800, h = svg.viewBox.baseVal.height * 2;
     const img = new Image(), url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
     await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
-    const c = Object.assign(document.createElement('canvas'), { width: W * 2, height: H * 2 });
-    c.getContext('2d').drawImage(img, 0, 0, W * 2, H * 2); URL.revokeObjectURL(url);
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    c.getContext('2d').drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url);
     c.toBlob((b) => (b ? download(fname('png'), b, 'image/png') : toast('Gagal membuat gambar')), 'image/png');
   },
 };

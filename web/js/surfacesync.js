@@ -10,11 +10,11 @@ export async function syncSurfaces(api) {
   const [ds, ss] = await Promise.all([listDesigns(), listSurfaces()]);
   let changed = false;
   for (const r of rows) {
-    if (r.kind === 'pdf' || (r.kind === 'design' ? ds : ss).some((x) => x.id === r.id)) continue;
+    if (r.kind === 'pdf' || (r.kind === 'eom' ? ss : ds).some((x) => x.id === r.id)) continue;
     const bytes = await api.downloadSurface(r), created = Date.parse(r.created_at);
-    if (r.kind === 'design') {
+    if (r.kind !== 'eom') {
       const x = await unpackDesign(bytes);
-      await saveDesign({ id: r.id, server: true, name: r.name, created, roles: x.roles, design: x.design });
+      await saveDesign({ id: r.id, server: true, final: r.kind === 'final', name: r.name, created, roles: x.roles, design: x.design });
     } else {
       const { meta, tiles } = unpackEom(bytes);
       await saveSurface({ ...meta, id: r.id, server: true, name: r.name, created, tiles: tiles.length, bytes: tiles.reduce((s, [, b]) => s + b.byteLength, 0) }, tiles);

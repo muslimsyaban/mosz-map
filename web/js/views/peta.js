@@ -7,7 +7,7 @@ import { watchPosition } from '../gps.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
 import { getTile, listMaps, deleteMap, tileKeys, saveMap, deleteTilesFrom, listDesigns, saveDesign, deleteDesign, listSurfaces, deleteSurface } from '../tilestore.js';
-import { addDesignLayer, showDesign, removeDesignLayer, designReadout, zLine } from '../designmap.js';
+import { addDesignLayer, showDesign, removeDesignLayer, designReadout, zLine, showDesignPoints } from '../designmap.js';
 import { surfaceZ, forgetSurface, reliefTile, addReliefLayer, showRelief, removeReliefLayer } from '../surfacemap.js';
 import { readTile, renderTile, nativePdf, DETAIL_Z } from '../pdfrender.js';
 import { parseDxf, swatch } from '../dxf.js';
@@ -123,7 +123,7 @@ let infoSeq = 0;
 async function showDesignInfo() {
   if (!$('cc-dsg') || !live) return;
   const seq = ++infoSeq, st = layerState(), { e, n } = mapCentreEN();
-  const designs = (live.designs || []).filter((d) => designOn(st, d.id)), surfaces = (live.surfaces || []).filter((s) => surfaceOn(st, s.id));
+  const designs = (live.designs || []).filter((d) => !d.final && designOn(st, d.id)), surfaces = (live.surfaces || []).filter((s) => surfaceOn(st, s.id));
   const d = designs.length ? designReadout(designs, e, n) : { near: '', z: null };
   let eom = null;
   try { eom = surfaces.length ? await surfaceZ(surfaces, e, n) : null; } catch { /* storage busy: shown on the next move */ }
@@ -142,7 +142,7 @@ export function unmountMap() {
 }
 
 // Shared by the map, line and track screens.
-export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
+export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   unmountMap();
   const saved = JSON.parse(localStorage.getItem('gp_view') || 'null');
   const map = new window.maplibregl.Map({
@@ -245,6 +245,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = true } = {}) {
   const [designs, surfaces] = await Promise.all([listDesigns(), listSurfaces()]);
   if (live?.map !== map) return map; // the user left this screen meanwhile
   live.designs = designs; live.surfaces = surfaces;
+  showDesignPoints(map, !!st.vertex);
   for (const x of surfaces) addReliefLayer(map, x, reliefOn(st, x.id));
   for (const d of live.designs) addDesignLayer(map, d, designOn(st, d.id));
   showDesignInfo();
@@ -312,7 +313,7 @@ export async function petaView(ctx) {
     <div id="gps-chip" class="chip mono" role="status">Mencari GPS...</div>
     <div id="nav-chip" class="navchip" hidden><span id="nav-text" class="mono" role="status"></span><button class="btn small" data-act="nav-stop">Selesai</button></div>
     <div class="mapbtns">
-      <button id="btn-follow" class="fab on" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
+      <button id="btn-follow" class="fab" data-act="follow" aria-label="Ikuti posisi GPS">${ICON.follow}</button>
       <button class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${ICON.layers}</button>
     </div>
     <div id="center-chip" class="coordbar mono" data-act="coord-fmt" role="button" aria-label="Koordinat tanda +, sentuh untuk ganti format"><span id="cc-en"></span><small id="cc-dsg" hidden></small><small id="cc-z" hidden></small></div>
@@ -534,7 +535,7 @@ export const petaActions = {
     if (!design.lines.length) { $('dxf-msg').textContent = 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
     localStorage.setItem(DXF_ROLES, JSON.stringify({ ...saved, ...roles }));
-    const rec = { id: crypto.randomUUID(), name: design.name, created: Date.now(), roles, design };
+    const rec = { id: crypto.randomUUID(), name: design.name, created: Date.now(), final: $('dxf-kind').value === 'final', roles, design };
     await saveDesign(rec); dxfPending = null;
     if (live?.map) {
       live.designs = await listDesigns(); addDesignLayer(live.map, rec, true);
@@ -648,36 +649,43 @@ async function runEomImport(ctx, file) {
 }
 
 let ltab = 'peta';
+let lseq = 0;
 async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button and import messages always land on Peta
   ltab = tab;
+  const box = $('sheet'); if (!box) return;
+  const seq = ++lseq, still = () => seq === lseq && !box.hidden && !box.classList.contains('closing') && !!box.querySelector('.ltabs');
+  if (box.hidden || box.classList.contains('closing') || box.querySelector('.tab.on')?.dataset.tab !== tab) {
+    sheet(`<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
+      <div class="tabs ltabs"><button class="tab on" data-tab="${tab}">${{ peta: 'Peta', garis: 'Garis', titik: 'Titik', inst: 'Instrumen' }[tab]}</button></div><p class="loading" role="status">Memuat lapisan...</p>`);
+  }
   const head = `<div class="sheet-head"><b>Lapisan</b><button class="btn small" data-act="close">Tutup</button></div>
     <div class="tabs ltabs" role="tablist">${[['peta', 'Peta'], ['garis', 'Garis'], ['titik', 'Titik'], ...((await ctx.types()).some((t) => t.kind === 'instrumen') ? [['inst', 'Instrumen']] : [])].map(([k, l]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-act="ltab" data-tab="${k}">${l}</button>`).join('')}</div>`;
   if (tab === 'inst') {
     const html = await (await import('./instrumen.js')).instrumentListHtml(ctx, layerState().instOff || {});
+    if (!still()) return;
     sheet(head + html); filterList(); return;
   }
-  if (tab !== 'peta') return featureTab(ctx, tab, head);
+  if (tab !== 'peta') return still() ? featureTab(ctx, tab, head) : null;
   const st = layerState(), maps = ordered(await listMaps(), st);
-  const sizes = await Promise.all(maps.map(sizeOf)), designs = await listDesigns(), surfaces = await listSurfaces();
-  adminPdfs = (await Promise.race([ctx.api.surfaces().catch(() => []), new Promise((r) => setTimeout(() => r([]), 4000))]))
-    .filter((r) => r.kind === 'pdf' && !maps.some((m) => m.serverId === r.id)); // offline: just none offered
-  const bkey = await Promise.race([basemapKey(ctx.api), new Promise((r) => setTimeout(() => r(cachedKey()), 4000))]);
+  const [designs, surfaces] = await Promise.all([listDesigns(), listSurfaces()]);
+  let bkey = cachedKey();
+  if (!still()) return;
   sheet(`${head}
     <label class="lrow bm-row"><b>Basemap</b><select id="bm-sel" aria-label="Basemap"><option value="">Kosong</option><option value="sat" ${st.basemap === 'sat' && bkey ? 'selected' : ''} ${bkey ? '' : 'disabled'}>Satelit${bkey ? '' : ' (belum diatur admin)'}</option></select></label>
     <ul class="layers">
       ${maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return `<li>
-        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${m.serverId ? 'Dari admin, ' : ''}${mb(sizes[i])}</small></label>
+        <label class="lrow"><input type="checkbox" data-map="${m.id}" ${s.on ? 'checked' : ''}><b>${esc(m.name)}</b><small>${m.serverId ? 'Dari admin, ' : ''}<span data-size="${m.id}">${mb(m.size)}</span></small></label>
         <div class="lctl"><input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}">
           <button class="btn small icon" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan">▲</button><button class="btn small icon" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''} aria-label="Turunkan">▼</button></div>
         <div class="lctl"><button class="btn small" data-act="map-zoom" data-map="${m.id}">Lihat</button><button class="btn small" data-act="map-rename" data-map="${m.id}">Ganti nama</button><button class="btn small" data-act="map-clear" data-map="${m.id}">Hapus detail</button><button class="btn small danger" data-act="map-del" data-map="${m.id}">Hapus</button></div></li>`; }).join('')}
-      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>Desain${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis</small></label>
+      ${designs.map((d) => `<li><label class="lrow"><input type="checkbox" data-design="${d.id}" ${designOn(st, d.id) ? 'checked' : ''}><b>${esc(d.name)}</b><small>${d.final ? 'Desain final' : 'Desain'}${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis</small></label>
         <div class="lctl"><button class="btn small" data-act="design-zoom" data-design="${d.id}">Lihat</button>${d.server ? '' : `<button class="btn small danger" data-act="design-del" data-design="${d.id}">Hapus</button>`}</div></li>`).join('')}
       ${surfaces.map((x) => `<li><label class="lrow"><input type="checkbox" data-surface="${x.id}" ${surfaceOn(st, x.id) ? 'checked' : ''}><b>${esc(x.name)}</b><small>EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}</small></label>
         <div class="lctl"><label class="lrow"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}>Relief</label><button class="btn small" data-act="surface-zoom" data-surface="${x.id}">Lihat</button>${x.server ? '' : `<button class="btn small danger" data-act="surface-del" data-surface="${x.id}">Hapus</button>`}</div></li>`).join('')}
-      ${adminPdfs.map((r) => `<li class="lrow"><span><b>${esc(r.name)}</b><br><small>Peta dari admin${r.meta?.bytes ? `, ${mb(r.meta.bytes)}` : ''}, belum diunduh</small></span>
-        <button class="btn small primary" data-act="pdf-get" data-id="${r.id}" style="margin-left:auto">Unduh</button></li>`).join('')}
+      <li id="adm-pdfs" class="loading">Mengecek peta dari admin...</li>
       <li><label class="lrow"><input type="checkbox" data-toggle="team" ${st.team ? 'checked' : ''}><b>Titik dan garis tim</b></label></li>
       <li><label class="lrow"><input type="checkbox" data-toggle="grid" ${st.grid ? 'checked' : ''}><b>Grid UTM</b></label></li>
+      ${designs.length ? `<li><label class="lrow"><input type="checkbox" data-toggle="vertex" ${st.vertex ? 'checked' : ''}><b>Vertex desain</b></label></li>` : ''}
     </ul>
     <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden>
     <button class="btn primary" data-act="pdf-pick" style="width:100%;margin-top:12px">Impor PDF peta (GeoPDF)</button>
@@ -691,6 +699,19 @@ async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button 
     <p class="hint">Peta disimpan di HP ini saja, tidak dikirim ke server. Peta paling atas di daftar tampil paling atas.</p>
     <p class="hint">mosz map versi ${esc(VERSION)}. <a class="link" href="#/pembaruan">Cek pembaruan</a></p>`);
   const s = $('sheet'), map = live?.map;
+  // the slow parts come after the panel is on screen: the server, and counting each PDF's tiles
+  for (const m of maps) sizeOf(m).then((b) => { const x = s.querySelector(`[data-size="${m.id}"]`); if (x) x.textContent = mb(b); });
+  Promise.race([ctx.api.surfaces().catch(() => []), new Promise((r) => setTimeout(() => r([]), 8000))]).then((rows) => {
+    if (!still() || !$('adm-pdfs')) return;
+    adminPdfs = rows.filter((r) => r.kind === 'pdf' && !maps.some((m) => m.serverId === r.id)); // offline: just none offered
+    $('adm-pdfs').outerHTML = adminPdfs.map((r) => `<li class="lrow"><span><b>${esc(r.name)}</b><br><small>Peta dari admin${r.meta?.bytes ? `, ${mb(r.meta.bytes)}` : ''}, belum diunduh</small></span>
+      <button class="btn small primary" data-act="pdf-get" data-id="${r.id}" style="margin-left:auto">Unduh</button></li>`).join('');
+  });
+  basemapKey(ctx.api).then((k) => {
+    const o = still() && $('bm-sel')?.options[1]; if (!o) return;
+    bkey = k; o.disabled = !k; o.textContent = k ? 'Satelit' : 'Satelit (belum diatur admin)';
+    if (k && layerState().basemap === 'sat') $('bm-sel').value = 'sat';
+  });
   $('bm-sel').addEventListener('change', (ev) => { const st2 = layerState(); st2.basemap = ev.target.value; saveLayers(st2); if (live) live.bmTold = false; if (map) setBasemap(map, st2.basemap ? bkey : ''); });
   s.querySelectorAll('[data-map][type=checkbox]').forEach((el) => el.addEventListener('change', () => {
     const st2 = layerState(); st2.maps[el.dataset.map] = { opacity: 1, ...st2.maps[el.dataset.map], on: el.checked }; saveLayers(st2);
@@ -701,7 +722,7 @@ async function layersSheet(ctx, msg = '', tab = 'peta') { // the Lapisan button 
     map?.setPaintProperty(`pdf-${el.dataset.op}`, 'raster-opacity', Number(el.value));
   }));
   s.querySelectorAll('[data-toggle]').forEach((el) => el.addEventListener('change', () => {
-    const st2 = layerState(); st2[el.dataset.toggle] = el.checked; saveLayers(st2); if (map) applyToggles(map, st2);
+    const st2 = layerState(); st2[el.dataset.toggle] = el.checked; saveLayers(st2); if (map) { applyToggles(map, st2); showDesignPoints(map, !!st2.vertex); }
   }));
   $('pdf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) runImport(ctx, file); });
   $('dxf-file').addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) dxfSheet(ctx, file); });
@@ -732,6 +753,7 @@ async function dxfSheet(ctx, file) {
   const colours = Object.keys(parsed.colors).sort((a, b) => parsed.colors[b] - parsed.colors[a]);
   sheet(`<div class="sheet-head"><b>Desain: arti tiap warna</b><button class="btn small" data-act="layers">Batal</button></div>
     <label class="field" style="margin-top:10px">Nama desain<input id="dxf-name" value="${esc(dxfPending.name)}"></label>
+    <label class="field">Jenis desain<select id="dxf-kind"><option value="design">Bulanan</option><option value="final">Final / tahunan (batas akhir)</option></select></label>
     <ul class="layers">${colours.map((c) => `<li class="lrow"><span class="dot big" style="background:${swatch(isNaN(c) ? c : Number(c))}"></span><span>Warna ${esc(c)}<br><small>${parsed.colors[c]} garis/titik</small></span>
       <select data-colour="${esc(c)}" aria-label="Arti warna ${esc(c)}" style="margin-left:auto">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${roles[c] === k ? 'selected' : ''}>${r.label}</option>`).join('')}</select></li>`).join('')}</ul>
     <p class="msg" id="dxf-msg" role="status"></p>

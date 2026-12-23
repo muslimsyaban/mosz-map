@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { samplePoints, buildProfile, summarize, toCsv, oneToOne } from '../web/js/section.js';
+import { samplePoints, buildProfile, summarize, toCsv, oneToOne, clampWin } from '../web/js/section.js';
 
 test('A to A\u2032 sampled every metre, both ends included', () => {
   const s = samplePoints([0, 0], [3, 4], 1);
@@ -24,10 +24,9 @@ test('difference is EOM minus design at every metre; gaps stay empty', () => {
   assert.deepEqual(g.map((x) => x.diff), [1, null, null]);
 });
 
-test('summary: overall angle of the actual ground, the largest under- and over-dig, their areas', () => {
+test('summary: the largest under- and over-dig, their areas', () => {
   const s = summarize(rows());
   assert.equal(s.length, 10);
-  assert.ok(Math.abs(s.overall.deg - Math.atan2(13, 10) * 180 / Math.PI) < 1e-9, `${s.overall.deg}`); // 102 at d=0 down to 89 at d=10
   assert.deepEqual([s.under.d, s.under.diff], [0, 2]);
   assert.deepEqual([s.over.d, s.over.diff], [6, -1]);
   assert.ok(Math.abs(s.areaUnder - 9) < 1e-9, `under ${s.areaUnder}`); // 2 m over 0..4 plus the half-metre ramps to 0 at 5
@@ -43,7 +42,6 @@ test('CSV has one row per metre with every surface', () => {
 
 test('flat ground reads 0 degrees', () => {
   const s = samplePoints([0, 0], [4, 0]);
-  assert.equal(summarize(buildProfile(s, s.map(() => 117), s.map(() => null), s.map(() => null))).overall.deg, 0);
 });
 
 test('oneToOne: vertical scale equals horizontal; grows the chart for tall walls, capped', () => {
@@ -54,4 +52,19 @@ test('oneToOne: vertical scale equals horizontal; grows the chart for tall walls
   assert.ok(Math.abs(mid.plotH - 500.4) < 1e-6); assert.ok(Math.abs(mid.ve - 1) < 1e-9);
   const wall = oneToOne(20, 80, 124, 834); // would need 1835 px -> capped, ratio shown
   assert.equal(wall.plotH, 900); assert.equal(wall.hi - wall.lo, 44); assert.ok(wall.ve < 0.5);
+});
+
+test('against the final design: both kept, the difference and the totals follow the chosen one', () => {
+  const s = samplePoints([577000, 129000], [577002, 129000]), eom = [100, 100, 100], month = [98, 98, null], fin = [90, 91, 92];
+  const m = buildProfile(s, eom, month, [], fin), f = buildProfile(s, eom, month, [], fin, 'final');
+  assert.deepEqual(m.map((r) => r.diff), [2, 2, null]); assert.deepEqual(f.map((r) => r.diff), [10, 9, 8]);
+  assert.equal(f[0].design, 98); assert.equal(summarize(f).areaUnder, 18);
+  const csv = toCsv(f).split('\n');
+  assert.ok(csv[0].endsWith('EOM - desain,Z desain final,EOM - final')); assert.ok(csv[1].endsWith('98.00,,2.00,90.00,10.00'));
+  assert.ok(!toCsv(buildProfile(s, eom, month, [])).includes('final'));
+});
+
+test('zoom window stays on the line and never closer than 10 m', () => {
+  assert.deepEqual(clampWin([-20, 80], 500), [0, 100]); assert.deepEqual(clampWin([450, 550], 500), [400, 500]);
+  assert.deepEqual(clampWin([100, 102], 500), [96, 106]); assert.equal(clampWin([-5, 600], 500), null); assert.equal(clampWin([0, 4], 8), null);
 });

@@ -143,7 +143,7 @@ export async function petaAdminView(ctx) {
   setBar('Admin');
   const rows = await ctx.api.surfaces(true), bkey = await ctx.api.basemapKey().catch(() => '');
   return shell('#/admin/peta', `<h1>EOM dan desain</h1>
-    <p class="lead">Unggah sekali di sini. HP tim mengunduh EOM dan desain yang aktif saat peta dibuka dan menyimpannya untuk dipakai tanpa sinyal; yang baru menggantikan yang lama. Peta PDF diunduh anggota lewat tombol Unduh di Lapisan; server menyimpan 3 PDF terbaru.</p>
+    <p class="lead">Unggah sekali di sini. HP tim mengunduh EOM dan desain yang aktif saat peta dibuka dan menyimpannya untuk dipakai tanpa sinyal; EOM dan desain bulanan yang baru menggantikan yang lama, sedangkan desain final tetap ada sampai dihapus. Peta PDF diunduh anggota lewat tombol Unduh di Lapisan; server menyimpan 3 PDF terbaru.</p>
     <div class="row2" style="margin:12px 0">
       <label class="btn primary">Unggah desain (DXF)<input type="file" id="adm-dxf" data-change="adm-dxf" hidden></label>
       <label class="btn primary">Unggah EOM (XYZ dari MineScape)<input type="file" id="adm-eom" data-change="adm-eom" hidden></label>
@@ -152,7 +152,7 @@ export async function petaAdminView(ctx) {
     <div id="adm-work"></div>
     <p class="msg" id="adm-msg" role="status"></p>
     <div class="tbl"><table class="t"><thead><tr><th scope="col">Jenis</th><th scope="col">Nama</th><th scope="col">Diunggah</th><th scope="col">Ukuran</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${{ eom: 'EOM', design: 'Desain', pdf: 'Peta PDF' }[r.kind]}</td><td>${esc(r.name)}</td><td>${fmtTime(r.created_at)}</td><td>${r.meta?.bytes ? mbs(r.meta.bytes) : ''}</td>
+    ${rows.map((r) => `<tr><td>${{ eom: 'EOM', design: 'Desain bulanan', final: 'Desain final', pdf: 'Peta PDF' }[r.kind]}</td><td>${esc(r.name)}</td><td>${fmtTime(r.created_at)}</td><td>${r.meta?.bytes ? mbs(r.meta.bytes) : ''}</td>
       <td>${r.active ? '<span class="tag ok">Aktif</span>' : `<button class="btn small" data-act="surf-on" data-id="${r.id}">Aktifkan</button>`}</td>
       <td><button class="btn small danger" data-act="surf-del" data-id="${r.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Belum ada EOM atau desain</td></tr>'}
     </tbody></table></div>
@@ -190,6 +190,7 @@ export const petaAdminChanges = {
     $('adm-msg').textContent = '';
     $('adm-work').innerHTML = `<div class="card"><b>Arti tiap warna</b>
       <label class="field">Nama desain<input id="adm-dxf-name" value="${esc(file.name.replace(/\.dxf$/i, ''))}"></label>
+      <label class="field">Jenis desain<select id="adm-dxf-kind"><option value="design">Bulanan</option><option value="final">Final / tahunan (batas akhir)</option></select></label>
       <table class="t"><tbody>${colours.map((c) => `<tr><td><span class="dot" style="background:${swatch(isNaN(c) ? c : Number(c))};width:16px;height:16px"></span> Warna ${esc(c)}</td><td>${parsed.colors[c]} garis/titik</td>
         <td><select data-colour="${esc(c)}" aria-label="Arti warna ${esc(c)}">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${roles[c] === k ? 'selected' : ''}>${r.label}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
       <button class="btn primary" data-act="adm-dxf-up">Unggah desain ke semua HP</button></div>`;
@@ -221,7 +222,7 @@ export const petaAdminActions = {
     try {
       const blob = await packDesign({ roles, design });
       $('adm-msg').textContent = `Mengunggah ${mbs(blob.size)}...`;
-      await ctx.api.addSurface('design', name, { lines: design.lines.length, bytes: blob.size }, blob);
+      await ctx.api.addSurface($('adm-dxf-kind').value, name, { lines: design.lines.length, bytes: blob.size }, blob);
       pendingDxf = null; toast('Desain diunggah'); await ctx.render();
     } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
   },

@@ -110,7 +110,9 @@ async def run():
         summ = await pg.inner_text('#sec-sum')
         assert 'Luas belum tergali' in summ and 'm²' in summ, summ
         box = await pg.locator('.sec-svg').bounding_box()  # touch the chart at 60 m: crest 120 to toe 110 midway, EOM 117
-        await pg.mouse.click(box['x'] + box['width'] * (52 + (60 / 150) * (900 - 52 - 14)) / 900, box['y'] + box['height'] / 2)
+        WW = await pg.evaluate("document.querySelector('.sec-svg').viewBox.baseVal.width")
+        at = lambda d, a=0, b=150: box['x'] + box['width'] * (40 + ((d - a) / (b - a)) * (WW - 52)) / WW
+        await pg.mouse.click(at(60), box['y'] + box['height'] / 2); await pg.wait_for_function("document.querySelector('#sec-read').textContent.startsWith('60 m')")
         read = await pg.inner_text('#sec-read')
         assert read.startswith('60 m') and 'EOM 117,00' in read and 'desain 115,00' in read and 'belum tergali 2,00 m' in read, read
         async with pg.expect_download() as dl:
@@ -120,8 +122,48 @@ async def run():
         async with pg.expect_download() as dl2:
             await pg.click('[data-act=sec-png]')
         assert (await dl2.value).suggested_filename.endswith('.png')
-        await pg.screenshot(path='/tmp/section.png')
+        # geometry: what is ticked is drawn and listed; the choice is remembered
+        assert 'Overall' in await pg.inner_text('#geo-tbl') and '°' in await pg.inner_text('#geo-tbl'), await pg.inner_text('#geo-tbl')
+        assert await pg.locator('.geo-l').count() >= 1
+        assert 'Jenjang' not in await pg.inner_text('#geo-tbl')
+        await pg.check('[data-geo=fdeg]'); await pg.check('[data-geo=fh]'); assert 'Jenjang 1' in await pg.inner_text('#geo-tbl')
+        print('  geometry:', (await pg.inner_text('#geo-tbl')).replace('\n', ' | ')[:300])
+        await pg.screenshot(path='/tmp/section.png', full_page=True)
+        await pg.uncheck('[data-geo=all]'); await pg.uncheck('[data-geo=dim]'); assert await pg.locator('.geo-l').count() == 0
+        # zoom around the metre just read, slide, and back
+        lab = "document.querySelector('.sec-svg').getAttribute('aria-label')"
+        await pg.click('[data-act=sec-in]'); await pg.wait_for_function(lab + ".endsWith('jarak 30 sampai 105 m')")
+        box = await pg.locator('.sec-svg').bounding_box(); y = box['y'] + box['height'] / 2
+        await pg.mouse.move(at(90, 30, 105), y); await pg.mouse.down(); await pg.mouse.move(at(75, 30, 105), y, steps=4); await pg.mouse.up()
+        await pg.wait_for_function(lab + ".endsWith('jarak 45 sampai 120 m')")
+        await pg.click('[data-act=sec-all]'); await pg.wait_for_function(lab + ".endsWith('jarak 0 sampai 150 m')")
         await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+
+        # design points are off until switched on; a second DXF kept as the final design: own colour, not in the monthly readout, comparable in the section
+        vis = "window.__map.getLayoutProperty(window.__map.getStyle().layers.find(l => /^dsg-.*-pt$/.test(l.id)).id, 'visibility')"
+        await pg.wait_for_function("window.__map.getStyle().layers.some(l => /^dsg-.*-pt$/.test(l.id))"); assert await pg.evaluate(vis) == 'none'
+        await open_layers(pg); await pg.check('[data-toggle=vertex]'); assert await pg.evaluate(vis) == 'visible'
+        await pg.uncheck('[data-toggle=vertex]'); assert await pg.evaluate(vis) == 'none'
+        await pg.set_input_files('#dxf-file', MINI); await pg.wait_for_selector('#dxf-kind'); await pg.select_option('#dxf-kind', 'final')
+        await pg.fill('#dxf-name', 'Final 2027'); await pg.click('[data-act=dxf-save]'); await pg.wait_for_selector('#layer-msg >> text=Final 2027 siap dipakai')
+        assert 'Desain final' in await pg.inner_text('#sheet'); await pg.click('[data-act=close]')
+        assert await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('dsg-') && l.paint['line-color'] === '#c026d3').length") == 1
+        await pg.goto(URL + '#/penampang?a=577000,129050&b=577000,129200'); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
+        await pg.select_option('#sec-against', 'final'); await pg.wait_for_selector('text=Luas sisa ke final')
+        assert 'Final' in await pg.text_content('.sec-svg')
+        async with pg.expect_download() as dl3: await pg.click('[data-act=sec-csv]')
+        assert open(await (await dl3.value).path()).read().split('\n')[0].endswith('Z desain final,EOM - final')
+        # a narrow phone: chart drawn at its size (text not shrunk), and a two-finger pinch zooms it
+        await pg.set_viewport_size({'width': 360, 'height': 740}); await pg.wait_for_function("document.querySelector('.sec-svg').viewBox.baseVal.width < 340")
+        await pg.evaluate('''() => { const b = document.querySelector('#sec-chart'), r = b.getBoundingClientRect(), y = r.top + 80, ev = (t, id, x) => b.dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: r.left + x, clientY: y, bubbles: true, pointerType: 'touch' }));
+          ev('pointerdown', 11, 140); ev('pointerdown', 12, 200); ev('pointermove', 11, 80); ev('pointermove', 12, 260); ev('pointerup', 11, 80); ev('pointerup', 12, 260); }''')
+        await pg.wait_for_function(lab + ".match(/jarak (\\d+) sampai (\\d+)/).slice(1).reduce((a, b) => b - a) < 80")
+        await pg.screenshot(path='/tmp/section-phone.png', full_page=True)
+        await pg.set_viewport_size({'width': 800, 'height': 1000})
+        await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await open_layers(pg); await pg.locator('#sheet li', has_text='Final 2027').locator('[data-act=design-del]').click()
+        await pg.wait_for_function("!document.querySelector('#sheet').textContent.includes('Final 2027')"); await pg.click('[data-act=close]')
 
         # relief: off by default, shades the ground where the EOM is when switched on
         await centre_at(pg, 576600, 129330)  # the EOM's west edge (E 576500) on screen

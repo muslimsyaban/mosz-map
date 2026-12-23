@@ -48,7 +48,12 @@ async def run():
 
         # Avenza style: pan the map, the pin button puts a point at the centre crosshair
         await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([150, -90], { duration: 0 }); })")
-        await pg.click('#btn-follow')  # stop following GPS so the crosshair stays where we panned
+        # a server that never answers must not hold the panel back
+        await pg.evaluate("window.__surf = window.__memoryApi.surfaces; window.__memoryApi.surfaces = () => new Promise(() => {}); window.__bk = window.__memoryApi.basemapKey; window.__memoryApi.basemapKey = () => new Promise(() => {}); document.querySelector('[data-act=layers]').click(); 0")
+        assert await pg.evaluate("!document.querySelector('#sheet').hidden && document.querySelector('#sheet .loading') !== null"), 'the panel answers the tap at once'
+        await pg.wait_for_selector('#sheet [data-act=pdf-pick]', timeout=1500); await pg.click('#sheet [data-act=close]')
+        await pg.evaluate("window.__memoryApi.surfaces = window.__surf; window.__memoryApi.basemapKey = window.__bk; 0")
+        assert not await pg.evaluate("document.querySelector('#btn-follow').classList.contains('on')"), 'the map never follows the GPS by itself'
         await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([10, 0], { duration: 0 }); })")
         centre = (await pg.inner_text('#center-chip')).split()
         await pg.click('[data-act=pin]')
