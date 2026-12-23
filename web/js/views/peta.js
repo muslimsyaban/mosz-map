@@ -209,6 +209,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   });
 
   live.stopGps = watchPosition((f) => {
+    if (live?.map !== map) return; // a last fix can still arrive after the map was closed
     const { e, n } = toUtm50(f.lat, f.lon);
     lastFix.value = { ...f, e, n };
     map.getSource('gps')?.setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lon, f.lat] }, properties: {} });

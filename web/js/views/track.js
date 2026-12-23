@@ -79,6 +79,7 @@ export async function trackMounted(ctx) {
   if (recorder.native) recorder.start(st.id).catch(() => {}); // revive the service if Android stopped it; same id just carries on
   await mountMap($('map'), ctx, { follow: true });
   await poll();
+  if (!document.querySelector('[data-act=finish]')) return; // left, or location refused, while the map was loading
   rec.timer = setInterval(poll, 1000);
   bindHold(ctx);
 }
