@@ -44,4 +44,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../mosz-map.apk
       - name: Release
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "v${{ github.run_number }}" mosz-map.apk --target "${{ github.sha }}" --title "mosz map v${{ github.run_number }} (${{ github.ref_name }})" --notes "APK otomatis dari ${{ github.ref_name }}" ${{ github.ref_name == 'main' && '--latest' || '--prerelease' }}
+        run: |
+          T="v${{ github.run_number }}"
+          printf '{"tag":"%s","url":"https://github.com/${{ github.repository }}/releases/download/%s/mosz-map.apk","size":%s,"at":"%s","sha256":"%s"}' "$T" "$T" "$(stat -c %s mosz-map.apk)" "$(date -u +%FT%TZ)" "$(sha256sum mosz-map.apk | cut -d' ' -f1)" > versi.json
+          gh release create "$T" mosz-map.apk versi.json --target "${{ github.sha }}" --title "mosz map v${{ github.run_number }} (${{ github.ref_name }})" --notes "APK otomatis dari ${{ github.ref_name }}" ${{ github.ref_name == 'main' && '--latest' || '--prerelease' }}

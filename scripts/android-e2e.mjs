@@ -363,7 +363,9 @@ const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexp
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));
 // 4k. update from inside the app: the real latest release is downloaded and verified, Android asks its permission once, then its installer opens
-await js("location.hash = '#/pembaruan'"); await until("document.querySelector('#up-go') && !document.querySelector('#up-go').hidden", 30000);
+await js("location.hash = '#/pembaruan'");
+for (let i = 0; i < 4 && !(await js("document.querySelector('#up-go') && !document.querySelector('#up-go').hidden")); i++) { await sleep(8000); console.log('  update check:', await js("document.querySelector('#up-state')?.textContent"), await js("fetch('https://api.github.com/repos/muslimsyaban/mosz-map/releases/latest').then((r) => r.status + ' left ' + r.headers.get('x-ratelimit-remaining'))")); await js("document.querySelector('[data-act=up-check]')?.click()"); }
+await until("document.querySelector('#up-go') && !document.querySelector('#up-go').hidden", 30000);
 console.log('  update page:', await js("document.querySelector('#up-state').textContent"));
 check(await tapEl('#up-go'), 'tapped Perbarui sekarang');
 let settings = false; for (let i = 0; i < 60 && !settings; i++) { await sleep(1000); settings = /settings/i.test(focused()); }

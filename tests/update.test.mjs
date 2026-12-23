@@ -40,3 +40,10 @@ test('asked for by hand: always goes to GitHub, and says when it cannot', async 
   await assert.rejects(latestRelease(async () => ({ ok: false, status: 403 }), s), /403/);
   assert.deepEqual([isNewer('v53', '52'), isNewer('v52', '52'), isNewer('v9', '52'), isNewer('v52', 'dev')], [true, false, false, true]);
 });
+
+test('API used up (shared WiFi): the release file answers instead; both down is still an error', async () => {
+  const full = async () => ({ ok: false, status: 403 }), v = { tag: 'v60', url: 'u', size: 1, at: 'T', sha256: 'ab' };
+  for (const data of [v, JSON.stringify(v)]) assert.deepEqual(await latestRelease(full, store(), NOW, { get: async () => ({ status: 200, data }) }), v);
+  await assert.rejects(latestRelease(full, store(), NOW, { get: async () => ({ status: 404, data: 'Not Found' }) }), /403/);
+  await assert.rejects(latestRelease(full, store(), NOW, { get: async () => { throw new Error('offline'); } }), /403/);
+});
