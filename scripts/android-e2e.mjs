@@ -425,7 +425,7 @@ check(await tapEl('[data-act=xlsx]'), 'tapped Excel'); await until("!!document.q
 const files = sh('adb shell ls -l /sdcard/Download/ | grep Data_lapangan || true');
 check(/Data_lapangan_titik_[\d-]+\.xlsx/.test(files) && +files.trim().split(/\s+/)[4] > 4000, `Excel file in Download (${files})`);
 sh('adb exec-out screencap -p > emu-simpan-file.png');
-check(await tapEl('[data-ask=yes]'), 'tapped Bagikan'); let share = false; for (let i = 0; i < 15 && !share; i++) { await sleep(1000); share = /chooser|resolver/i.test(focused()); }
+check(await tapEl('[data-ask=yes]'), 'tapped Bagikan'); let share = false; for (let i = 0; i < 15 && !share; i++) { await sleep(1000); share = /chooser|resolver|DevicePicker/i.test(focused()); } // this bare Android has only Bluetooth to share to, and opens it at once
 check(share, `Android's share sheet opens (${focused().split('\n')[0]})`); sh('adb shell input keyevent 4'); await sleep(1500);
 await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000);
 
