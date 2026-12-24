@@ -23,13 +23,13 @@ if (process.argv.includes('--ping')) {
   if (error) throw new Error(error.message);
   console.log('ping ok');
 } else {
-  const [workspaces, members, codes, permissions, features, history] = await Promise.all(
-    ['workspace', 'member', 'access_code', 'member_permission', 'feature', 'history'].map(all));
+  const [workspaces, members, codes, permissions, features, history, instruments, readings, rainfall] = await Promise.all(
+    ['workspace', 'member', 'access_code', 'member_permission', 'feature', 'history', 'instrument', 'reading', 'rainfall'].map(all));
   for (const ws of workspaces) {
     const mine = (rows) => rows.filter((r) => r.workspace_id === ws.id);
     const ids = new Set(mine(members).map((m) => m.id));
     const zip = await buildBackup({ workspace: ws, members: mine(members), codes: mine(codes), permissions: permissions.filter((p) => ids.has(p.member_id)),
-      features: mine(features), history: mine(history) });
+      features: mine(features), history: mine(history), instruments: mine(instruments), readings: mine(readings), rainfall: mine(rainfall) });
     const name = `backup-${ws.prefix}-${new Date().toISOString().slice(0, 10)}.zip`;
     writeFileSync(name, zip); console.log('wrote', name, zip.length, 'bytes');
   }

@@ -176,3 +176,28 @@ test('deleted_since lists ids deleted after a time, own workspace only', async (
   await actAs(db, uid(99)); // not a member
   await assert.rejects(db.query('select deleted_since($1)', [since]));
 });
+
+test('a wrong type or pit is corrected afterwards: the automatic name follows, a typed name stays', async () => {
+  const { db, ids } = await setup();
+  await ids.as('A');
+  const p = pt(), q = pt({ name: 'Retakan A', name_locked: true });
+  await up(db, [p, q]);
+  const [a, b] = await up(db, [{ ...p, type_code: 'tension_crack', updated_at: '2026-12-18T11:00:00Z' }, { ...q, type_code: 'tension_crack', pit: 'Selatan', updated_at: '2026-12-18T11:00:00Z' }]);
+  assert.deepEqual([a.row.type_code, a.row.name], ['tension_crack', 'T-01']);
+  assert.deepEqual([b.row.type_code, b.row.pit, b.row.name], ['tension_crack', 'Selatan', 'Retakan A']);
+  const [c] = await up(db, [{ ...p, type_code: 'tension_crack', pit: 'Selatan', name: 'T-01', updated_at: '2026-12-18T12:00:00Z' }]);
+  assert.deepEqual([c.row.pit, c.row.name], ['Selatan', 'T-01'], 'numbered again in the other pit');
+  const [d] = await up(db, [{ ...p, type_code: 'tension_crack', pit: 'Selatan', note: 'basah', updated_at: '2026-12-18T13:00:00Z' }]);
+  assert.equal(d.row.name, 'T-01', 'other edits do not renumber');
+});
+
+test('correcting cannot reach a type or pit the member may not fill in, nor turn a point into a line', async () => {
+  const { db, ids } = await setup();
+  await ids.as('U');
+  const p = pt(); await up(db, [p]);
+  assert.equal((await up(db, [{ ...p, pit: 'Selatan', updated_at: '2026-12-18T11:00:00Z' }]))[0].status, 'denied');
+  for (const t of ['rockmass', 'line_crack']) {
+    const [r] = await up(db, [{ ...p, type_code: t, note: t, updated_at: '2026-12-18T12:00:00Z' }]);
+    assert.deepEqual([r.status, r.row.type_code, r.row.note], ['applied', 'failure', t]);
+  }
+});

@@ -1,15 +1,25 @@
 // Api over supabase-js (vendored UMD, global `supabase`). Same method names as memory-api.js.
 import { surfacePath } from './surfacefile.js';
 const err = (code, msg = code) => Object.assign(new Error(msg), { code });
-const fmt = (n) => `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}`;
+const fmt = (n) => (n.length === 11 ? `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}` : n);
+
+// Weak signal: no answer after 15 s (plus the time to send a long track, 4 kB/s) counts as no signal; a stalled answer ends after 2 minutes.
+// Files keep their own pace.
+const patient = (u, o = {}) => {
+  if (String(u.url || u).includes('/storage/')) return fetch(u, o);
+  const c = new AbortController(), stop = () => c.abort();
+  const first = setTimeout(stop, 15000 + (typeof o.body === 'string' ? o.body.length / 4 : 0)); setTimeout(stop, 120000);
+  return fetch(u, { ...o, signal: c.signal }).catch((e) => { throw c.signal.aborted ? new Error('network timeout') : e; }).finally(() => clearTimeout(first));
+};
 
 export function makeSupabaseApi(url, key) {
-  const sb = window.supabase.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  const sb = window.supabase.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: patient } });
   const check = ({ data, error }) => {
     if (!error) return data;
     const msg = error.message || '';
     if (msg.includes('NOT_MEMBER')) throw err('revoked', msg);
-    if (!navigator.onLine || /fetch|network|timeout/i.test(msg)) throw err('offline', msg);
+    if (!navigator.onLine || /fetch|network|timeout|abort/i.test(msg)) throw err('offline', msg);
+    if (error.code === 'PGRST202') throw err('oldserver', 'Server belum diperbarui. Admin perlu menjalankan file SQL terbaru.');
     throw err('denied', msg);
   };
   const call = async (fn, args) => { try { return check(await sb.rpc(fn, args)); } catch (e) { throw e.code ? e : err('offline', e.message); } };
@@ -28,7 +38,11 @@ export function makeSupabaseApi(url, key) {
     async signInAdmin(email, password) { check(await sb.auth.signInWithPassword({ email, password })); return call('me'); },
     async createWorkspace(name, prefix) { await call('create_workspace', { p_name: name, p_prefix: prefix }); return call('me'); },
     async signOut() { await sb.auth.signOut(); },
-    async me() { return (await sb.auth.getSession()).data.session ? call('me') : null; },
+    async me() {
+      const { data, error } = await sb.auth.getSession();
+      if (error && error.name !== 'AuthApiError') throw err('offline', error.message); // the login could not be renewed for lack of signal: not signed out
+      return data.session ? call('me') : null;
+    },
     myTypes: () => call('my_types'),
     upsertFeatures: (rows) => call('upsert_features', { p_rows: rows }),
     deletedSince: async (since) => ((await call('deleted_since', { p_since: since })) || []).map((r) => (typeof r === 'string' ? r : r.deleted_since)),
@@ -70,6 +84,8 @@ export function makeSupabaseApi(url, key) {
     readings: () => all(() => sb.from('reading').select('instrument_id,date,vals,member_id,updated_at').order('date')),
     rainfall: () => all(() => sb.from('rainfall').select('pit,date,mm,hours,updated_at').order('date')),
     saveInstrument: (p) => call('save_instrument', { p }),
+    addInstrument: ({ id, kind, pit, e, n, z, location, limits }) => call('add_instrument', { p: { id, kind, pit, e, n, z, location, limits } }),
+    fixInstrument: ({ id, e, n, z, location }) => call('fix_instrument', { p: { id, e, n, z, location } }),
     deleteInstrument: (id) => call('delete_instrument', { p_id: id }),
     saveReadings: (rows) => call('save_readings', { p_rows: rows }),
     deleteReading: (id, date) => call('delete_reading', { p_instrument: id, p_date: date }),

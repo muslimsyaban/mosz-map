@@ -102,8 +102,8 @@ export const anggotaActions = {
   },
   async revoke(ctx, el) { if (!confirm(`Nonaktifkan kode ${el.dataset.code}? Perangkat yang memakai kode ini berhenti sinkron.`)) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
   async backup(ctx) {
-    const [members, codes, permissions, features, history] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history()]);
-    const zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history });
+    const [members, codes, permissions, features, history, instruments, readings, rainfall] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history(), ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]);
+    const zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history, instruments, readings, rainfall });
     download(`cadangan-${new Date().toISOString().slice(0, 10)}.zip`, new Blob([zip], { type: 'application/zip' }));
   },
   async logout(ctx) { await ctx.api.signOut(); ctx.setMe(null); ctx.go('#/kode'); },

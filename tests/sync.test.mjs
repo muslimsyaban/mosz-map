@@ -63,3 +63,26 @@ test('denied rows are kept aside for the user, not lost', async () => {
   assert.equal(ob.pending().length, 0);
   assert.equal(createOutbox(store, api).denied()[0].note, 'catatan penting');
 });
+
+test('many rows go in small batches: what already arrived stays sent when the signal drops halfway', async () => {
+  let calls = 0;
+  const api = { upsertFeatures: async (rows) => { if (++calls > 1) throw err('offline'); return rows.map((r) => ({ id: r.id, status: 'applied', row: r })); } };
+  const ob = createOutbox(memStore(), api);
+  const track = { type: 'LineString', coordinates: Array.from({ length: 3000 }, (_, i) => [577000.1 + i, 129300.5]) }; // about 57 kB
+  for (let i = 0; i < 3; i++) ob.add({ type_code: 'track', geom: track });
+  const r = await ob.flush();
+  assert.equal(r.error, 'offline'); assert.equal(r.applied, 1); assert.equal(ob.pending().length, 2);
+});
+
+test('a refused row can be sent again, changed, or dropped', async () => {
+  let ok = false;
+  const api = { upsertFeatures: async (rows) => rows.map((r) => ({ id: r.id, status: ok ? 'applied' : 'denied', row: ok ? r : null })) };
+  const ob = createOutbox(memStore(), api);
+  const [a, b, c] = ['a', 'b', 'c'].map((note) => ob.add({ note }));
+  await ob.flush(); assert.equal(ob.denied().length, 3);
+  ob.retry(a.id); assert.deepEqual([ob.pending().length, ob.denied().length], [1, 2]);
+  ob.add({ ...b, note: 'b diubah' }); assert.deepEqual([ob.pending().length, ob.denied().length], [2, 1], 'the changed copy replaces the refused one');
+  ob.remove(c.id); assert.equal(ob.denied().length, 0);
+  ob.remove(b.id); assert.equal(ob.pending().length, 1, 'a row that was never sent can be dropped too');
+  ok = true; assert.equal((await ob.flush()).applied, 1);
+});

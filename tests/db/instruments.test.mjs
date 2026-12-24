@@ -73,3 +73,66 @@ test('admin removes an instrument with its readings', async () => {
   await db.query("select delete_instrument('NGP_25_07')");
   assert.equal((await rows(db, 'select * from reading')).length, 0);
 });
+
+const NEW = { id: 'NGP_26_01', kind: 'gwl', pit: 'Utara', e: 577010.5, n: 129310.2, z: null, location: 'Crest RL 120' };
+const add = (db, p) => db.query('select add_instrument($1)', [JSON.stringify(p)]);
+const fix = (db, p) => db.query('select fix_instrument($1)', [JSON.stringify(p)]);
+async function withB() { // a second member who may fill in GWL
+  const x = await setup();
+  await x.ids.admin();
+  x.ids.B = (await one(x.db, "select create_member('B','anggota',null) as id")).id; x.ids.Bcode = (await one(x.db, 'select issue_code($1) as c', [x.ids.B])).c;
+  x.ids.V = (await one(x.db, "select create_member('V','supervisor',null) as id")).id; x.ids.Vcode = (await one(x.db, 'select issue_code($1) as c', [x.ids.V])).c;
+  for (const m of ['A', 'B']) await x.db.query("select set_permission($1, 'gwl', true, true)", [x.ids[m]]);
+  return x;
+}
+
+test('a field member with the tick adds an instrument of that kind, and only of that kind', async () => {
+  const { db, ids } = await withB();
+  await ids.as('A');
+  await add(db, NEW); await add(db, NEW); // the answer got lost and the phone sent it again
+  const [i] = await rows(db, "select * from instrument where id = 'NGP_26_01'");
+  assert.equal(i.created_by, ids.A); assert.equal(i.e, 577010.5); assert.equal(i.location, 'Crest RL 120'); assert.equal(i.active, true);
+  assert.equal((await one(db, 'select save_readings($1) as n', [reading('NGP_26_01', '2026-12-24', { depth: 3.1 })])).n, 1);
+  await assert.rejects(add(db, { ...NEW, id: 'NGD_26_01', kind: 'drainhole' }), /tidak boleh/);
+  await assert.rejects(add(db, { ...NEW, id: ' ' }), /ID/);
+  await assert.rejects(add(db, { ...NEW, id: '<b>x</b>' }), /ID/);
+});
+
+test('an ID in use is refused, whatever its case, and nothing of the first one changes', async () => {
+  const { db, ids } = await withB();
+  await ids.as('A'); await add(db, NEW);
+  await assert.rejects(add(db, { ...NEW, e: 570000 }), /sudah dipakai/, 'not even by the same person: that is another hole');
+  await ids.as('B');
+  await assert.rejects(add(db, NEW), /sudah dipakai/);
+  await assert.rejects(add(db, { ...NEW, id: 'ngp_25_07' }), /sudah dipakai/);
+  assert.deepEqual((await rows(db, "select e, created_by from instrument where id = 'NGP_26_01'")).map((r) => [r.e, r.created_by]), [[577010.5, ids.A]]);
+});
+
+test('pit access and read-only roles hold for adding too', async () => {
+  const { db, ids } = await withB();
+  await ids.admin(); for (const m of [ids.S, ids.T]) await db.query("select set_permission($1, 'gwl', true, true)", [m]);
+  await ids.as('S'); await assert.rejects(add(db, NEW), /tidak boleh/); await add(db, { ...NEW, pit: 'Selatan' });
+  await ids.as('T'); await assert.rejects(add(db, { ...NEW, id: 'NGP_26_09' }), /tidak boleh/);
+});
+
+test('correcting: the maker and a supervisor change it, others only fill what is still empty', async () => {
+  const { db, ids } = await withB();
+  const get = async () => { const r = await one(db, "select e, n, z, location from instrument where id = 'NGP_26_01'"); return [r.e, r.n, r.z, r.location]; };
+  await ids.as('A'); await add(db, NEW); await fix(db, { id: 'NGP_26_01', e: 577011, n: 129311, z: null, location: 'Crest RL 121' });
+  assert.deepEqual(await get(), [577011, 129311, null, 'Crest RL 121']);
+  await ids.as('B'); await fix(db, { id: 'NGP_26_01', e: 1, n: 2, z: 120.44, location: 'lain' });
+  assert.deepEqual(await get(), [577011, 129311, 120.44, 'Crest RL 121'], 'B measured the missing elevation; the rest stays');
+  await ids.as('V'); await fix(db, { id: 'NGP_26_01', e: 577012, n: 129312, z: 120.5, location: 'Crest RL 121' });
+  assert.deepEqual(await get(), [577012, 129312, 120.5, 'Crest RL 121']);
+  await ids.as('S'); await assert.rejects(fix(db, { id: 'NGP_26_01', z: 1 }), /tidak boleh/);
+});
+
+test('the maker removes a mistaken instrument until someone else has read it', async () => {
+  const { db, ids } = await withB();
+  await ids.as('A'); await add(db, NEW); await db.query('select save_readings($1)', [reading('NGP_26_01', '2026-12-24', { depth: 3 })]);
+  await ids.as('B'); await assert.rejects(db.query("select delete_instrument('NGP_26_01')"), /tidak boleh|admin/);
+  await ids.as('A'); await db.query("select delete_instrument('NGP_26_01')");
+  assert.equal((await rows(db, "select 1 from instrument where id = 'NGP_26_01'")).length, 0);
+  await add(db, NEW); await ids.as('B'); await db.query('select save_readings($1)', [reading('NGP_26_01', '2026-12-25', { depth: 3 })]);
+  await ids.as('A'); await assert.rejects(db.query("select delete_instrument('NGP_26_01')"), /orang lain/);
+});

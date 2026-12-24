@@ -440,15 +440,20 @@ begin
       out := out || jsonb_build_object('id', res.id, 'status', 'applied', 'row', to_jsonb(res));
     elsif cur.workspace_id <> me.workspace_id
        or not ((cur.created_by = me.id and can_write(cur.type_code)) or me.role in ('admin','supervisor'))
-       or (me.pits is not null and not (cur.pit = any(me.pits))) then
+       or (me.pits is not null and not (cur.pit = any(me.pits) and coalesce(r->>'pit', cur.pit) = any(me.pits))) then
       out := out || jsonb_build_object('id', cur.id, 'status', 'denied', 'row', null);
     elsif v_at < cur.updated_at then
       out := out || jsonb_build_object('id', cur.id, 'status', 'stale', 'row', to_jsonb(cur));
     else
-      update feature set
-        name = case when coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> '' then r->>'name' else name end,
+      -- a wrong type can be corrected to one of the same shape this member may fill in; an automatic name follows type and pit
+      v_pit := coalesce(r->>'pit', cur.pit);
+      v_type := case when can_write(r->>'type_code') and exists (select 1 from feature_type a join feature_type b on a.kind = b.kind where a.code = r->>'type_code' and b.code = cur.type_code)
+                     then r->>'type_code' else cur.type_code end;
+      update feature set type_code = v_type,
+        name = case when coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> '' then r->>'name'
+                    when not cur.name_locked and (v_type <> cur.type_code or v_pit is distinct from cur.pit) then next_name(me.workspace_id, v_type, v_pit) else name end,
         name_locked = name_locked or (coalesce((r->>'name_locked')::boolean, false) and coalesce(r->>'name', '') <> ''),
-        pit = coalesce(r->>'pit', pit), geom = coalesce(r->'geom', geom), z = (r->>'z')::numeric,
+        pit = v_pit, geom = coalesce(r->'geom', geom), z = (r->>'z')::numeric,
         attrs = coalesce(r->'attrs', attrs), note = coalesce(r->>'note', note),
         deleted = coalesce((r->>'deleted')::boolean, deleted), updated_by = me.id, updated_at = v_at, synced_at = now()
       where id = cur.id returning * into res;
@@ -624,14 +629,55 @@ begin
   on conflict (workspace_id, id) do update set kind = excluded.kind, pit = excluded.pit, e = excluded.e, n = excluded.n, z = excluded.z,
     location = excluded.location, active = excluded.active, limits = excluded.limits, updated_at = now();
 end $$;
+-- Field members add instruments themselves: the tick for that kind is enough, no admin first.
+alter table instrument add column if not exists created_by uuid references member(id) on delete set null;
+create or replace function add_instrument(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare me member; old instrument; v_id text := btrim(coalesce(p->>'id', ''));
+begin
+  me := current_member();
+  if me.id is null then raise exception 'NOT_MEMBER'; end if;
+  if not coalesce(can_write(p->>'kind') and pit_ok(p->>'pit'), false) then raise exception 'Anda tidak boleh menambah instrumen ini'; end if;
+  if v_id !~ '^[A-Za-z0-9][A-Za-z0-9 _./-]{0,39}$' then raise exception 'ID instrumen hanya huruf, angka, spasi, dan tanda _ . / -'; end if;
+  select * into old from instrument where workspace_id = me.workspace_id and upper(id) = upper(v_id);
+  if old.id is not null then
+    -- the same one sent twice (the answer got lost) is fine; anything else would hand old readings to another hole
+    if old.created_by = me.id and old.id = v_id and old.kind = p->>'kind' and old.e is not distinct from (p->>'e')::float8 and old.n is not distinct from (p->>'n')::float8 then return; end if;
+    raise exception 'ID % sudah dipakai', old.id;
+  end if;
+  insert into instrument(workspace_id, id, kind, pit, e, n, z, location, limits, created_by)
+  values (me.workspace_id, v_id, p->>'kind', p->>'pit', (p->>'e')::float8, (p->>'n')::float8, (p->>'z')::float8, p->>'location', coalesce(p->'limits', '{}'), me.id);
+end $$;
+-- The one who added it, a supervisor or the admin corrects position and place; anyone else allowed to fill it in only adds what is still empty.
+create or replace function fix_instrument(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare me member; i instrument; own boolean;
+begin
+  me := current_member();
+  select * into i from instrument where workspace_id = me.workspace_id and id = p->>'id' for update;
+  if i.id is null or not can_write(i.kind) or not pit_ok(i.pit) then raise exception 'Anda tidak boleh mengubah instrumen %', p->>'id'; end if;
+  own := me.role in ('admin', 'supervisor') or i.created_by is not distinct from me.id;
+  update instrument set
+    e = case when own then (p->>'e')::float8 else coalesce(i.e, (p->>'e')::float8) end,
+    n = case when own then (p->>'n')::float8 else coalesce(i.n, (p->>'n')::float8) end,
+    z = case when own then (p->>'z')::float8 else coalesce(i.z, (p->>'z')::float8) end,
+    location = case when own then p->>'location' else coalesce(nullif(i.location, ''), p->>'location') end, updated_at = now()
+  where workspace_id = i.workspace_id and id = i.id;
+end $$;
+-- The admin, or the one who added it as long as nobody else has read it.
 create or replace function delete_instrument(p_id text) returns void
 language plpgsql security definer set search_path = public as $$
+declare me member; i instrument;
 begin
-  if not is_admin() then raise exception 'Hanya admin'; end if;
-  delete from instrument where workspace_id = (current_member()).workspace_id and id = p_id;
+  me := current_member();
+  select * into i from instrument where workspace_id = me.workspace_id and id = p_id;
+  if not is_admin() then
+    if i.created_by is distinct from me.id or not can_write(i.kind) then raise exception 'Hanya admin atau pembuatnya yang boleh menghapus instrumen ini'; end if;
+    if exists (select 1 from reading r where r.workspace_id = i.workspace_id and r.instrument_id = i.id and r.member_id is distinct from me.id) then
+      raise exception 'Sudah ada bacaan orang lain di %. Minta admin untuk menghapus.', i.id; end if;
+  end if;
+  delete from instrument where workspace_id = i.workspace_id and id = i.id;
 end $$;
-
--- readings from the phone or an import: [{instrument_id, date, vals, updated_at}]; newer copy of a day wins
 create or replace function save_readings(p_rows jsonb) returns int
 language plpgsql security definer set search_path = public as $$
 declare r jsonb; i instrument; n int := 0;
@@ -672,7 +718,8 @@ begin
   end loop;
   return n;
 end $$;
-grant execute on function pit_ok(text), save_instrument(jsonb), delete_instrument(text), save_readings(jsonb), delete_reading(text, date), save_rainfall(jsonb) to authenticated;
+grant select on instrument, reading, rainfall to service_role; -- weekly backup
+grant execute on function pit_ok(text), save_instrument(jsonb), add_instrument(jsonb), fix_instrument(jsonb), delete_instrument(text), save_readings(jsonb), delete_reading(text, date), save_rainfall(jsonb) to authenticated;
 
 -- Tahap 4: satellite basemap key (Esri). Members read it through ws_read; only the admin sets it. '' clears it.
 alter table workspace add column if not exists basemap_key text;

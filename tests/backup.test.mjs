@@ -33,3 +33,12 @@ test('the basemap key never travels in the backup', async () => {
   const json = await zip.file('data.json').async('string');
   assert.ok(json.includes('GAM Geotek') && !json.includes('AAPTSECRET') && !json.includes('basemap_key'));
 });
+
+test('instruments, their readings and rainfall are in the backup too', async () => {
+  const zip = await JSZip.loadAsync(await buildBackup({ ...data, instruments: [{ id: 'NGP_26_01', kind: 'gwl', pit: 'Utara', e: 577000, n: 129300, z: 120, created_by: 'm1' }],
+    readings: [{ instrument_id: 'NGP_26_01', date: '2026-12-24', vals: { depth: 3.1 }, member_id: 'm1' }], rainfall: [{ pit: 'Utara', date: '2026-12-24', mm: 12, hours: 2 }] }));
+  assert.equal(JSON.parse(await zip.file('data.json').async('string')).readings[0].vals.depth, 3.1);
+  const wb = XLSX.read(await zip.file('data.xlsx').async('uint8array'), { type: 'array' });
+  assert.deepEqual(XLSX.utils.sheet_to_json(wb.Sheets.Bacaan)[0], { ID: 'NGP_26_01', Tanggal: '2026-12-24', depth: 3.1, Oleh: 'Anggota A' });
+  assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['Curah hujan'])[0].mm, 12);
+});

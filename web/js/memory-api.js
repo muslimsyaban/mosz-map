@@ -42,6 +42,7 @@ export function makeMemoryApi({ store, session }) {
     return t.category === 'dasar' && !write;
   };
   const admin = (d) => { const me = meOf(d); if (me?.role !== 'admin') throw err('denied', 'Hanya admin'); return me; };
+  const nextName = (d, type, pit) => { const k = `${type}|${pit || ''}`; d.seq[k] = (d.seq[k] || 0) + 1; return `${TYPES.find((t) => t.code === type).prefix}-${String(d.seq[k]).padStart(2, '0')}`; };
   const surf = { rows: [], files: new Map() }; // demo only: EOM/design files live in memory, gone on reload
   const inst = (d) => { d.instruments ||= []; d.readings ||= []; d.rainfall ||= []; return d; };
   const pitOk = (me, p) => !me.pits || me.pits.includes(p);
@@ -59,9 +60,30 @@ export function makeMemoryApi({ store, session }) {
       const d = inst(db()); admin(d);
       d.instruments = [...d.instruments.filter((i) => i.id !== p.id), { active: true, limits: {}, ...p, updated_at: new Date().toISOString() }]; save(d);
     },
-    async deleteInstrument(id) { const d = inst(db()); admin(d); d.instruments = d.instruments.filter((i) => i.id !== id); d.readings = d.readings.filter((r) => r.instrument_id !== id); save(d); },
+    async addInstrument(p) {
+      const d = inst(db()); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
+      if (!perm(d, me, p.kind, true) || !pitOk(me, p.pit)) throw err('denied', 'Anda tidak boleh menambah instrumen ini');
+      const old = d.instruments.find((i) => i.id.toUpperCase() === p.id.toUpperCase());
+      if (old && old.created_by === me.id && old.kind === p.kind && old.e === p.e && old.n === p.n) return;
+      if (old) throw err('denied', `ID ${old.id} sudah dipakai`);
+      d.instruments.push({ id: p.id, kind: p.kind, pit: p.pit, e: p.e, n: p.n, z: p.z ?? null, location: p.location || '', limits: p.limits || {}, active: true, created_by: me.id, updated_at: new Date().toISOString() }); save(d);
+    },
+    async fixInstrument(p) {
+      const d = inst(db()); const me = meOf(d); const i = d.instruments.find((x) => x.id === p.id);
+      if (!i || !perm(d, me, i.kind, true) || !pitOk(me, i.pit)) throw err('denied', `Anda tidak boleh mengubah instrumen ${p.id}`);
+      const own = ['admin', 'supervisor'].includes(me.role) || i.created_by === me.id;
+      for (const k of ['e', 'n', 'z', 'location']) i[k] = own ? p[k] ?? null : i[k] || p[k] || null; // others only fill what is empty
+      save(d);
+    },
+    async deleteInstrument(id) {
+      const d = inst(db()); const me = meOf(d); const i = d.instruments.find((x) => x.id === id);
+      if (me?.role !== 'admin') {
+        if (!i || i.created_by !== me?.id) throw err('denied', 'Hanya admin atau pembuatnya yang boleh menghapus instrumen ini');
+        if (d.readings.some((r) => r.instrument_id === id && r.member_id !== me.id)) throw err('denied', `Sudah ada bacaan orang lain di ${id}. Minta admin untuk menghapus.`);
+      }
+      d.instruments = d.instruments.filter((x) => x.id !== id); d.readings = d.readings.filter((r) => r.instrument_id !== id); save(d);
+    },
     async saveReadings(rows) {
-      if (api.offline) throw err('offline');
       const d = inst(db()); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
       for (const r of rows) {
         const i = d.instruments.find((x) => x.id === r.instrument_id);
@@ -77,7 +99,6 @@ export function makeMemoryApi({ store, session }) {
       d.readings = d.readings.filter((r) => !(r.instrument_id === id && r.date === date)); save(d);
     },
     async saveRainfall(rows) {
-      if (api.offline) throw err('offline');
       const d = inst(db()); const me = meOf(d);
       for (const r of rows) {
         if (!me || !(perm(d, me, 'gwl', true) || perm(d, me, 'drainhole', true)) || !pitOk(me, r.pit)) throw err('denied', 'Anda tidak boleh mengisi curah hujan');
@@ -87,7 +108,6 @@ export function makeMemoryApi({ store, session }) {
       save(d); return rows.length;
     },
     async surfaces(withInactive = false) {
-      if (api.offline) throw err('offline');
       const me = meOf(db()); if (!me) throw err('revoked', 'NOT_MEMBER');
       return surf.rows.filter((r) => withInactive || r.active).sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
@@ -105,7 +125,6 @@ export function makeMemoryApi({ store, session }) {
     },
     async removeSurface(row) { admin(db()); surf.rows = surf.rows.filter((x) => x.id !== row.id); surf.files.delete(row.id); },
     async downloadSurface(row) {
-      if (api.offline) throw err('offline');
       if (!meOf(db())) throw err('revoked', 'NOT_MEMBER');
       return surf.files.get(row.id).slice();
     },
@@ -130,7 +149,6 @@ export function makeMemoryApi({ store, session }) {
     async me() { return toMe(meOf(db())); },
     async myTypes() { const d = db(); const me = meOf(d); return TYPES.filter((t) => perm(d, me, t.code, false)).map((t) => ({ ...t, can_write: perm(d, me, t.code, true) })); },
     async upsertFeatures(rows) {
-      if (api.offline) throw err('offline');
       const d = db(); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
       const dev = d.devices.find((x) => x.id === JSON.parse(session.get('mem_user')).device_id);
       if (dev) dev.last_seen = new Date().toISOString();
@@ -143,17 +161,19 @@ export function makeMemoryApi({ store, session }) {
         if (!cur) {
           if (!perm(d, me, r.type_code, true) || !pitOk(r.pit)) { out.push({ id: r.id, status: 'denied', row: null }); continue; }
           let name = r.name;
-          if (!locked) { const k = `${r.type_code}|${r.pit || ''}`; d.seq[k] = (d.seq[k] || 0) + 1; name = `${TYPES.find((t) => t.code === r.type_code).prefix}-${String(d.seq[k]).padStart(2, '0')}`; }
+          if (!locked) name = nextName(d, r.type_code, r.pit);
           const f = { id: r.id, workspace_id: me.workspace_id, type_code: r.type_code, name, name_locked: locked, pit: r.pit ?? null, geom: r.geom, z: r.z ?? null,
             attrs: r.attrs || {}, note: r.note || '', created_by: me.id, created_at: new Date().toISOString(), updated_by: me.id, updated_at: r.updated_at, deleted: !!r.deleted, synced_at: new Date().toISOString() };
           d.features.push(f); log('insert', null, f); out.push({ id: f.id, status: 'applied', row: f });
-        } else if (!((cur.created_by === me.id && perm(d, me, cur.type_code, true)) || ['admin', 'supervisor'].includes(me.role)) || !pitOk(cur.pit)) {
+        } else if (!((cur.created_by === me.id && perm(d, me, cur.type_code, true)) || ['admin', 'supervisor'].includes(me.role)) || !pitOk(cur.pit) || !pitOk(r.pit ?? cur.pit)) {
           out.push({ id: cur.id, status: 'denied', row: null });
         } else if (new Date(r.updated_at) < new Date(cur.updated_at)) {
           out.push({ id: cur.id, status: 'stale', row: cur });
         } else {
-          const before = { ...cur };
-          Object.assign(cur, { pit: r.pit ?? cur.pit, geom: r.geom ?? cur.geom, z: r.z ?? null, attrs: r.attrs ?? cur.attrs, note: r.note ?? cur.note,
+          const before = { ...cur }, kind = (c) => TYPES.find((t) => t.code === c)?.kind;
+          const type = perm(d, me, r.type_code, true) && kind(r.type_code) === kind(cur.type_code) ? r.type_code : cur.type_code;
+          if (!cur.name_locked && !locked && (type !== cur.type_code || (r.pit ?? cur.pit) !== cur.pit)) cur.name = nextName(d, type, r.pit ?? cur.pit);
+          Object.assign(cur, { type_code: type, pit: r.pit ?? cur.pit, geom: r.geom ?? cur.geom, z: r.z ?? null, attrs: r.attrs ?? cur.attrs, note: r.note ?? cur.note,
             deleted: r.deleted ?? cur.deleted, updated_by: me.id, updated_at: r.updated_at, synced_at: new Date().toISOString() });
           if (locked) Object.assign(cur, { name: r.name, name_locked: true });
           log(!before.deleted && cur.deleted ? 'delete' : before.deleted && !cur.deleted ? 'restore' : 'update', before, cur);
@@ -163,7 +183,6 @@ export function makeMemoryApi({ store, session }) {
       save(d); return out;
     },
     async deletedSince(since) {
-      if (api.offline) throw err('offline');
       const d = db(); const me = meOf(d); if (!me) throw err('revoked', 'NOT_MEMBER');
       return d.features.filter((f) => f.workspace_id === me.workspace_id && f.deleted && f.synced_at > since).map((f) => f.id);
     },
@@ -230,5 +249,7 @@ export function makeMemoryApi({ store, session }) {
       save(d);
     },
   };
+  // no signal means nothing answers, not only the uploads
+  for (const [k, f] of Object.entries(api)) if (typeof f === 'function' && k !== 'signOut') api[k] = async (...a) => { if (api.offline) throw err('offline'); return f(...a); };
   return api;
 }

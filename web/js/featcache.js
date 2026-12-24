@@ -9,6 +9,7 @@ export function createFeatureCache({ api, storage, now = Date.now }) {
   const save = (v) => { try { storage.set(KEY, JSON.stringify(v)); } catch { /* storage full: work without a copy */ } };
   const maxSynced = (rows, prev) => rows.reduce((m, r) => (r.synced_at && r.synced_at > m ? r.synced_at : m), prev || '');
   return {
+    saved: () => load()?.rows || [], // what this phone has, without asking the server
     async all() {
       const c = load();
       try {
