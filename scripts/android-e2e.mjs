@@ -71,7 +71,8 @@ async function pickInAndroid(fileName) {
 async function pickPicture() {
   for (let step = 0; step < 10; step++) {
     await sleep(1500); sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true'); const xml = sh('adb shell cat /sdcard/ui.xml');
-    const m = (xml.match(/<node[^>]*(?:text="[^"]+\.(?:jpe?g|png)"|resource-id="com\.android\.documentsui:id\/(?:item_root|icon_thumb)")[^>]*>/i) || [''])[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    const m = (xml.match(/<node[^>]*text="[^"]+\.(?:jpe?g|png)"[^>]*>/i) || xml.match(/<node[^>]*resource-id="com\.android\.documentsui:id\/item_root"[^>]*>/) || [''])[0].match( // the name, not the picture: a tap there opens a preview
+      /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     if (m) { sh(`adb shell input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); await sleep(1500); if (inApp()) return true; } else console.log('  picker:', [...xml.matchAll(/text="([^"]+)"/g)].map((x) => x[1]).slice(0, 14).join(' | '));
   }
   sh('adb exec-out screencap -p > emu-fail.png'); shots(['fail']); return false;

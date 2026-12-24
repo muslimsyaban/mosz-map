@@ -115,7 +115,9 @@ function drawFields() {
   $('name-l').innerHTML = isInst ? 'ID instrumen' : 'Nama <small>kosongkan untuk nomor otomatis</small>';
   $('name').placeholder = `contoh ${t.prefix}-04`; $('name').autocapitalize = isInst ? 'characters' : 'sentences'; $('name-msg').textContent = '';
   $('note-l').textContent = isInst ? 'Lokasi atau keterangan' : 'Catatan';
-  if ($('look')) $('look').hidden = isInst; if ($('save-photo')) $('save-photo').hidden = isInst;
+  if ($('look')) $('look').hidden = isInst;
+  const cam = $('save-photo'), first = t.code === 'foto' && !f; // for "Foto saja" the camera is the main thing
+  if (cam) { cam.hidden = isInst; cam.classList.toggle('primary', first); document.querySelector('.save [data-act=save]').classList.toggle('primary', !first); }
   if (!isInst) { $('fields').innerHTML = (t.fields || []).map((x) => fieldInput(x, f?.attrs?.[x.key] ?? '')).join(''); return; }
   $('fields').innerHTML = `<fieldset class="pos w2"><legend>Bacaan pertama <small>boleh dikosongkan</small></legend><div class="row2">
     <label class="field w2">Tanggal<input type="date" id="fr-date" value="${today()}" max="${today()}"></label>

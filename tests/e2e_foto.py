@@ -29,6 +29,7 @@ async def run():
 
         # Foto saja: saved first, then the camera; closing the camera without a picture still leaves the point
         await pg.click('[data-act=plus]'); await pg.click('.tile[data-type=foto]'); await pg.wait_for_selector('#save-photo')
+        assert await pg.locator('.save .primary').get_attribute('id') == 'save-photo'  # the camera is the main button of this type
         async with pg.expect_file_chooser() as fc: await pg.click('#save-photo')
         assert [f[0] for f in await pg.evaluate("window.__memoryApi.features().then((l) => l.map((f) => [f.type_code]))")] == ['foto'], 'the point is safe while the camera is open'
         assert await pg.evaluate("document.querySelector('#photo-in').getAttribute('capture')") == 'environment'
