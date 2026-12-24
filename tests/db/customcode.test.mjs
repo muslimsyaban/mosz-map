@@ -63,7 +63,7 @@ test('delete a username: device out, name free, member stays; delete a member: g
   await actAs(db, uid(1)); assert.equal((await one(db, "select issue_code($1, 'syaban') as c", [m])).c, 'SYABAN');
   const w = (await one(db, "select create_member('Pembuat titik','anggota',null) as id")).id; await db.query("select issue_code($1, 'budi')", [w]);
   await db.exec('reset role');
-  await db.query("insert into feature(id, workspace_id, type_code, name, geom, created_by) select gen_random_uuid(), workspace_id, 'pengamatan', 'P-01', '{\"type\":\"Point\",\"coordinates\":[1,2]}', id from member where id = $1", [w]);
+  await db.query("insert into feature(id, workspace_id, type_code, name, geom, created_by, updated_at) select gen_random_uuid(), workspace_id, 'pengamatan', 'P-01', '{\"type\":\"Point\",\"coordinates\":[1,2]}', id, now() from member where id = $1", [w]);
   await actAs(db, uid(1)); await db.query('select delete_member($1)', [m]); await db.query('select delete_member($1)', [w]);
   const left = (await db.query("select name, active from member where role <> 'admin'")).rows; assert.deepEqual(left, [{ name: 'Pembuat titik', active: false }]);
   assert.equal((await db.query('select * from access_code')).rows.length, 0); assert.equal((await db.query('select * from feature')).rows.length, 1);
