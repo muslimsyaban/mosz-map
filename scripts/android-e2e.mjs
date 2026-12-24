@@ -64,7 +64,17 @@ async function pickInAndroid(fileName) {
     if (roots) { tap(roots); continue; }
   }
   console.log('  on screen:', focused(), [...sh('adb shell cat /sdcard/ui.xml').matchAll(/text="([^"]+)"/g)].map((m) => m[1]).slice(0, 40).join(' | '));
+  try { sh('adb exec-out screencap -p > emu-fail.png'); shots(['fail', 'masuk', 'design', 'instrument', 'tambah', 'form']); } catch {}
   throw new Error(`could not pick ${fileName} in the Android file picker`);
+}
+// the first picture the phone's own picker offers
+async function pickPicture() {
+  for (let step = 0; step < 10; step++) {
+    await sleep(1500); sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true'); const xml = sh('adb shell cat /sdcard/ui.xml');
+    const m = (xml.match(/<node[^>]*(?:text="[^"]+\.(?:jpe?g|png)"|resource-id="com\.android\.documentsui:id\/(?:item_root|icon_thumb)")[^>]*>/i) || [''])[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    if (m) { sh(`adb shell input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); await sleep(1500); if (inApp()) return true; } else console.log('  picker:', [...xml.matchAll(/text="([^"]+)"/g)].map((x) => x[1]).slice(0, 14).join(' | '));
+  }
+  sh('adb exec-out screencap -p > emu-fail.png'); shots(['fail']); return false;
 }
 // the WebView's place on screen; uiautomator cannot dump while something animates, so the last good read is kept
 let lastWv = null;
@@ -404,7 +414,7 @@ const gal = sh('adb shell content query --uri content://media/external/images/me
 check(/Pictures\/mosz map/.test(gal), `and in the phone's gallery (${gal})`);
 await tapAt(...Object.values(await js("(() => { const p = window.__fromUtm(576960, 129330), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()")));
 await until("document.querySelectorAll('.photos .ph img').length === 1", 15000);
-check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); await pickInAndroid('foto-uji.png'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
+check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); check(await pickPicture(), 'picked a picture in Android\'s own picker'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
 await sleep(600); sh('adb exec-out screencap -p > emu-foto.png'); await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(600);
 
 // 4m. the table saved as a file on the phone, in Download, as any app would

@@ -21,7 +21,7 @@ Akun demo: admin `admin@demo` / `demo`; kode anggota `GAM-7K3P-Q9XD`, kantor `GA
 ## Peran
 
 Admin (satu, kunci utama), Supervisor (lihat dan edit semua di pit yang diizinkan), Anggota (isi dan edit miliknya), Tamu (hanya lihat), Kantor (lihat dan ekspor).
-Jenis khusus (Rock mass, Material good/bad) hanya muncul untuk anggota yang dicentang admin.
+Jenis khusus (Rock mass, Material good/bad, GWL piezometer, Debit drainhole, Crack meter) hanya muncul untuk anggota yang dicentang admin di **Jenis dan izin**. Yang dicentang untuk instrumen juga menambah instrumen baru sendiri dari lapangan, tanpa menunggu admin.
 
 ## Cadangan
 
@@ -29,7 +29,7 @@ Paket gratis Supabase tidak punya backup dan dijeda setelah seminggu tidak dipak
 
 ## Tes
 
-`npm test` (database lewat PGlite, modul web), `python3 tests/e2e_member.py`, `tests/e2e_admin.py`, `tests/e2e_data.py` (Playwright, mode demo).
+`npm test` (database lewat PGlite, modul web), lalu `python3 tests/e2e_*.py` satu per satu (Playwright, mode demo; `e2e_sinyal.py` memakai SQL asli dengan sinyal mati dan lemah). Setiap push ke `tahap2a` juga dijalankan di emulator Android.
 
 ## Pasang aplikasi Android (APK)
 

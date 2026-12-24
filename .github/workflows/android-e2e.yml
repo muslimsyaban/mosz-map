@@ -42,7 +42,6 @@ jobs:
             adb push tests/fixtures/mini-geo.pdf /sdcard/Download/mini-geo.pdf
             adb push tests/fixtures/mini-design.dxf /sdcard/Download/mini-design.dxf
             adb push tests/fixtures/mini-eom.xyz /sdcard/Download/mini-eom.xyz
-            adb push tests/tile.png /sdcard/Download/foto-uji.png
             adb shell content call --method scan_volume --uri content://media --arg external_primary || true
             adb shell am start -n id.mosz.map/.MainActivity
             sleep 10
