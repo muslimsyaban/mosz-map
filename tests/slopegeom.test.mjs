@@ -24,3 +24,9 @@ test('survey noise and small bumps do not make benches; a gap in the data is not
   assert.ok(g.every((x) => x.to.d <= 31 || x.from.d >= 34));
   assert.deepEqual(slopeWalls(sample(1, () => 50), 0.15), []); assert.deepEqual(slopeWalls([], 0.15), []);
 });
+
+test('a line that bends: each straight stretch is measured by itself, a slight kink is not a bend', () => {
+  const at = (deg) => sample(0.25).map((p) => (p.d === 32 ? { ...p, bend: deg } : p)); // on the berm of the first wall
+  const w = slopeWalls(at(40), 0.15); assert.equal(w.length, 3); assert.ok(w[0].to.d <= 32 && w[1].from.d >= 32); near(w[0].deg, 45, 1.3, 'upper bench'); near(w[1].deg, 45, 1.3, 'lower bench');
+  assert.equal(slopeWalls(at(5), 0.15).length, 2);
+});

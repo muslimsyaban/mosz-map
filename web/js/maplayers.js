@@ -29,7 +29,7 @@ export function featuresGeojson(rows, types, pendingIds = new Set()) {
     const g = f.geom;
     let geometry = null;
     if (g?.type === 'Point' && okXY(g.coordinates)) geometry = { type: 'Point', coordinates: ll(g.coordinates) };
-    else if (g?.type === 'LineString' && Array.isArray(g.coordinates) && g.coordinates.length >= 2 && g.coordinates.every(okXY)) geometry = { type: 'LineString', coordinates: g.coordinates.map(ll) };
+    else if (g?.type === 'LineString' && Array.isArray(g.coordinates) && g.coordinates.length >= 2 && g.coordinates.every(okXY)) geometry = { type: 'LineString', coordinates: (f.type_code === 'batas' && g.coordinates.length > 2 ? [...g.coordinates, g.coordinates[0]] : g.coordinates).map(ll) }; // an area outline is drawn closed
     if (!geometry) continue;
     const t = byCode.get(f.type_code);
     features.push({ type: 'Feature', id: features.length, geometry, properties: {

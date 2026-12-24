@@ -1,9 +1,17 @@
 // Cross-section A-A': EOM (actual), design and the previous EOM sampled every metre. Pure, tested in node.
 
-export function samplePoints([e0, n0], [e1, n1], step = 1) {
-  const L = Math.hypot(e1 - e0, n1 - n0), out = [];
-  for (let d = 0; d < L; d += step) out.push({ d, e: e0 + ((e1 - e0) * d) / L, n: n0 + ((n1 - n0) * d) / L });
-  out.push({ d: Math.round(L * 1000) / 1000, e: e1, n: n1 });
+// every `step` metres along a line of two or more points, its ends and bends included; bend = how sharply it turns there, in degrees
+export function samplePath(line, step = 1) {
+  const pts = line.filter((p, i) => !i || p[0] !== line[i - 1][0] || p[1] !== line[i - 1][1]), out = [], r3 = (v) => Math.round(v * 1000) / 1000;
+  const dir = (i) => Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]);
+  let at = 0; // metres to the start of this stretch
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [e0, n0] = pts[i], [e1, n1] = pts[i + 1], L = Math.hypot(e1 - e0, n1 - n0), turn = i ? Math.abs(dir(i) - dir(i - 1)) * (180 / Math.PI) : 0;
+    out.push({ d: r3(at), e: e0, n: n0, ...(i ? { bend: Math.min(turn, 360 - turn) } : {}) });
+    for (let d = (Math.floor(at / step) + 1) * step; d < at + L; d += step) out.push({ d, e: e0 + ((e1 - e0) * (d - at)) / L, n: n0 + ((n1 - n0) * (d - at)) / L });
+    at += L;
+  }
+  const [e, n] = pts[pts.length - 1]; out.push({ d: r3(at), e, n });
   return out;
 }
 

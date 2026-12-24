@@ -64,7 +64,7 @@ async def run():
 
         # no signal: queued like points; a new drawing starts empty
         await pg.evaluate('window.__memoryApi.offline = true')
-        await draw(pg, 2, 'batas'); assert (await stats(pg))['Titik'] == '2'
+        await draw(pg, 3, 'batas'); assert (await stats(pg))['Titik'] == '3'
         await pg.click('[data-act=finish]'); await pg.wait_for_selector('#note'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.goto(URL + '#/kirim')
@@ -91,8 +91,17 @@ async def run():
         for dx, dy in [(0, 0), (120, 0), (0, 120)]:
             await pan(pg, dx, dy); await pg.click('[data-act=vertex]')
         st = await stats(pg); assert st['Luas'].endswith(' m²') and st['Panjang'].endswith(' m') and st['Hektare'] != '–', st
-        assert await pg.locator('[data-act=finish]').count() == 0
-        assert (await pg.inner_text('.deck')).startswith('Ukur.')
+        assert await pg.locator('[data-act=finish]').count() == 0 and await pg.is_enabled('#btn-section')
+        # the section tool: three points stay an open line, no area; the section follows the bend and Back returns to the same points
+        await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=pin]'); await pg.click('[data-act=plus]'); await pg.click('[data-act=penampang]'); await pg.wait_for_selector('#btn-section'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        while (await stats(pg))['Titik'] != '0': await pg.click('[data-act=undo]')
+        for dx, dy in [(0, 0), (120, 0), (0, 120)]:
+            await pan(pg, dx, dy); await pg.click('[data-act=vertex]')
+        assert 'Luas' not in await stats(pg)
+        d = await pg.evaluate("window.__map.getSource('draft').getData().then((d) => [d.features.filter((f) => f.geometry.type === 'LineString').map((f) => f.geometry.coordinates.length), d.features.map((f) => f.properties.lbl).filter(Boolean)])"); assert d == [[3], ['lbl:A', 'lbl:1', 'lbl:A′']], d
+        await pg.click('#btn-section'); await pg.wait_for_function("document.querySelector('#sec-head')?.textContent.includes('3 titik')")
+        await pg.evaluate('window.__onBack()'); await pg.wait_for_selector('#btn-section'); assert (await stats(pg))['Titik'] == '3'
+        assert (await pg.inner_text('.deck')).startswith('Penampang.')
         await b.close()
     assert not errors, errors
     print('E2E GARIS PASS')

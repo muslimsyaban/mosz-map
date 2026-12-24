@@ -2,7 +2,7 @@
 import { saveSurface } from './tilestore.js';
 
 // the grid without storing it: { meta: { bbox, points }, tiles: [[key, packed bytes]] } (the admin uploads this)
-export function buildEom(file, { onProgress, signal } = {}) {
+export function buildEom(file, { onProgress, signal, rings } = {}) {
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./eomworker.js', import.meta.url), { type: 'module' });
     const stop = () => { w.terminate(); reject(Object.assign(new Error('Impor dibatalkan.'), { name: 'AbortError' })); };
@@ -17,7 +17,7 @@ export function buildEom(file, { onProgress, signal } = {}) {
       if (!(e0 > 100000 && e1 < 900000 && n0 >= 0 && n1 < 10000000)) return reject(new Error('Koordinat di file ini bukan UTM 50N (meter).'));
       resolve({ meta: { bbox: data.bbox, points: data.n }, tiles: data.tiles });
     };
-    w.postMessage({ file });
+    w.postMessage({ file, rings });
   });
 }
 

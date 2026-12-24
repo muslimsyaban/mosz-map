@@ -1,6 +1,7 @@
 import { $, esc, setBar, toast, ask, today, fmtTime, PITS } from '../ui.js';
 import { badge, icon } from '../icons.js';
-import { TYPE_COLORS } from '../maplayers.js';
+import { TYPE_COLORS, polygonArea } from '../maplayers.js';
+import { isOutline, limitRings, clipSurface, clipDesign, knownRows, OUTSIDE } from '../pitlimit.js';
 import { KIND_COLOR } from './instrumen.js';
 import { buildBackup } from '../backup.js';
 import { download } from '../export.js';
@@ -153,10 +154,16 @@ const DXF_ROLES = 'gp_dxf_roles';
 let pendingDxf = null;
 export async function petaAdminView(ctx) {
   setBar('Admin');
-  const rows = await ctx.api.surfaces(true), bkey = await ctx.api.basemapKey().catch(() => '');
+  const [rows, bkey] = await Promise.all([ctx.api.surfaces(true), ctx.api.basemapKey().catch(() => ''), ctx.featureCache.all().catch(() => {})]); // the last: the team's outlines
+  const areas = knownRows(ctx).filter(isOutline), on = limitRings(areas).length;
   return shell('#/admin/peta', `<h1>EOM, desain, peta</h1>
     <p class="lead">Unggah sekali di sini, HP tim mengunduhnya saat peta dibuka dan memakainya tanpa sinyal. Peta PDF diunduh sendiri oleh anggota dari Lapisan.</p>
     <p class="note">Server menyimpan 3 desain bulanan, 3 peta PDF, dan 1 EOM terbaru. Yang lebih lama terhapus otomatis saat mengunggah yang baru, jadi simpan file aslinya. Desain final tetap ada sampai dihapus.</p>
+    <h2>Batas pit</h2>
+    <p class="lead">${on ? `EOM dan desain dipotong mengikuti ${on} batas yang dicentang, juga yang diunggah nanti. Peta PDF tidak ikut dipotong.` : 'Belum ada batas, jadi EOM dan desain dipakai seluruhnya. Gambar satu batas untuk tiap pit, lalu centang di sini.'}</p>
+    ${areas.length ? `<div class="tbl"><table class="t" id="limits"><thead><tr><th scope="col">Pakai</th><th scope="col">Nama</th><th scope="col">Pit</th><th scope="col">Luas</th></tr></thead><tbody>${areas.map((f) => `<tr><td><input type="checkbox" data-change="limit" data-id="${esc(f.id)}" ${f.attrs?.batas_pit ? 'checked' : ''} aria-label="Pakai ${esc(f.name || 'batas baru')} sebagai batas pit"></td><td>${esc(f.name || 'Belum bernama')}</td><td>${esc(f.pit || '')}</td><td>${(polygonArea(f.geom.coordinates) / 10000).toFixed(1).replace('.', ',')} ha</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="btns"><a class="btn" href="#/garis?type=batas">Gambar batas pit</a>${on && rows.some((r) => r.kind !== 'pdf') ? '<button class="btn" data-act="recut">Potong yang sudah diunggah</button>' : ''}</div>
+    <h2>Unggah</h2>
     <div class="btns">
       <label class="btn">Unggah desain (DXF)<input type="file" id="adm-dxf" data-change="adm-dxf" hidden></label>
       <label class="btn">Unggah EOM (XYZ dari MineScape)<input type="file" id="adm-eom" data-change="adm-eom" hidden></label>
@@ -183,6 +190,10 @@ async function prune(ctx, kind) {
   return old.length ? `; ${old.length} yang lama dihapus` : '';
 }
 export const petaAdminChanges = {
+  async limit(ctx, el) {
+    const f = knownRows(ctx).find((x) => x.id === el.dataset.id), attrs = { ...f.attrs, batas_pit: el.checked }; if (!el.checked) delete attrs.batas_pit;
+    ctx.outbox.add({ ...f, attrs }); await ctx.sync(); await ctx.render();
+  },
   async 'adm-pdf'(ctx, el) {
     const file = el.files[0]; el.value = ''; if (!file) return;
     const out = $('adm-msg');
@@ -192,7 +203,7 @@ export const petaAdminChanges = {
       if (file.size > 50 * 1048576) throw new Error(`PDF ${mbs(file.size)}, batas server 50 MB. Sederhanakan geometri saat ekspor dari QGIS.`);
       out.textContent = `Mengunggah ${mbs(file.size)}...`;
       await ctx.api.addSurface('pdf', file.name.replace(/\.pdf$/i, ''), { bytes: file.size }, file);
-      toast(`Peta diunggah${await prune(ctx, 'pdf')}`); await ctx.render();
+      const said = `Peta diunggah${await prune(ctx, 'pdf')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { out.textContent = e.message || 'Gagal mengunggah peta'; }
   },
   async 'adm-dxf'(ctx, el) {
@@ -218,29 +229,54 @@ export const petaAdminChanges = {
     try {
       const [{ buildEom }, { packEom }] = await Promise.all([import('../eomimport.js'), import('../surfacefile.js')]);
       out.textContent = `Memproses EOM (${mbs(file.size)})...`;
-      const { meta, tiles } = await buildEom(file, { onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses EOM: ${Math.round(f * 100)}%`; } });
+      const { meta, tiles } = await buildEom(file, { rings: limitRings(knownRows(ctx)), onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses EOM: ${Math.round(f * 100)}%`; } });
       const blob = packEom(meta, tiles);
       out.textContent = `Mengunggah ${mbs(blob.size)}...`;
       await ctx.api.addSurface('eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
-      toast(`EOM diunggah${await prune(ctx, 'eom')}`); await ctx.render();
+      const said = `EOM diunggah${await prune(ctx, 'eom')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { $('adm-work').innerHTML = ''; out.textContent = e.message || 'Gagal mengunggah EOM'; }
   },
 };
 export const petaAdminActions = {
+  // the files on the server, cut to the limits: the new one goes up before the old one goes
+  async recut(ctx) {
+    if (!(await ask('Potong EOM dan desain yang sudah diunggah?', { text: 'Bagian di luar batas pit hilang dari server. Kalau nanti batasnya diperbesar, unggah lagi file aslinya.', ok: 'Potong' }))) return;
+    const out = $('adm-msg'), rings = limitRings(knownRows(ctx)), skipped = []; let before = 0, after = 0;
+    try {
+      const [{ unpackTile, packTile }, sf] = await Promise.all([import('../eom.js'), import('../surfacefile.js')]);
+      const rows = (await ctx.api.surfaces(true)).filter((r) => r.kind !== 'pdf' && r.active).reverse(); // oldest first: the order of the months stays
+      for (const r of rows) {
+        out.textContent = `Memotong ${r.name}...`;
+        const bytes = await ctx.api.downloadSurface(r); let blob, meta;
+        if (r.kind === 'eom') {
+          const f = sf.unpackEom(bytes), tiles = new Map(); for (const [k, b] of f.tiles) tiles.set(k, await unpackTile(b));
+          const c = clipSurface({ tiles, bbox: f.meta.bbox }, rings), packed = []; for (const [k, t] of c.tiles) packed.push([k, await packTile(t)]);
+          if (packed.length) { const m = { ...f.meta, bbox: c.bbox }; blob = sf.packEom(m, packed); meta = { ...m, tiles: packed.length }; }
+        } else {
+          const x = await sf.unpackDesign(bytes), design = clipDesign(x.design, rings);
+          if (design.lines.length) { blob = await sf.packDesign({ ...x, design }); meta = { lines: design.lines.length }; }
+        }
+        if (!blob) { skipped.push(r.name); continue; } // wholly outside: never replaced by an empty file
+        await ctx.api.addSurface(r.kind, r.name, { ...meta, bytes: blob.size }, blob); await ctx.api.removeSurface(r);
+        before += bytes.byteLength; after += blob.size;
+      }
+      await ctx.render(); $('adm-msg').textContent = `${after ? `Selesai: ${mbs(before)} menjadi ${mbs(after)}. HP tim mengunduhnya saat peta dibuka.` : ''}${skipped.length ? ` Di luar batas pit, tidak diubah: ${skipped.join(', ')}.` : ''}`;
+    } catch (e) { await ctx.render(); $('adm-msg').textContent = `Berhenti di tengah: ${e.message || 'server tidak bisa dihubungi'}. Yang belum terpotong tetap utuh, tekan Potong lagi.`; }
+  },
   async 'adm-dxf-up'(ctx) {
     if (!pendingDxf) return;
     const [{ buildDesign }, { packDesign }] = await Promise.all([import('../design.js'), import('../surfacefile.js')]);
     const roles = {}; document.querySelectorAll('#adm-work [data-colour]').forEach((s) => { roles[s.dataset.colour] = s.value; });
     const name = $('adm-dxf-name').value.trim() || 'Desain';
-    const design = buildDesign(pendingDxf, roles, name);
-    if (!design.lines.length) { $('adm-msg').textContent = 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
+    const whole = buildDesign(pendingDxf, roles, name), design = clipDesign(whole, limitRings(knownRows(ctx)));
+    if (!design.lines.length) { $('adm-msg').textContent = whole.lines.length ? OUTSIDE : 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
     localStorage.setItem(DXF_ROLES, JSON.stringify({ ...saved, ...roles }));
     try {
       const blob = await packDesign({ roles, design });
       $('adm-msg').textContent = `Mengunggah ${mbs(blob.size)}...`;
       const kind = $('adm-dxf-kind').value; await ctx.api.addSurface(kind, name, { lines: design.lines.length, bytes: blob.size }, blob);
-      pendingDxf = null; toast(`Desain diunggah${await prune(ctx, kind)}`); await ctx.render();
+      pendingDxf = null; const said = `Desain diunggah${await prune(ctx, kind)}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
   },
   async 'bm-save'(ctx) {

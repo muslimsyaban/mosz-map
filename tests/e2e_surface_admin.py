@@ -91,7 +91,7 @@ async def run():
         assert await pg.evaluate("window.__map.getStyle().layers.some(l => l.id.startsWith('pdf-'))")
 
         # section: one month at a time, chosen by name
-        await pg.evaluate("location.hash = '#/penampang?a=577000,129050&b=577000,129200'"); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
+        await pg.evaluate("location.hash = '#/penampang?p=577000,129050_577000,129200'"); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
         assert await pg.locator('#sec-against option').all_inner_texts() == ['Desain Mar', 'Desain Feb', 'Desain Jan']
         await pg.select_option('#sec-against', label='Desain Jan'); assert 'Luas belum tergali' in await pg.inner_text('#sec-sum')
         await pg.evaluate("location.hash = '#/peta'"); await pg.wait_for_function("window.__map && window.__map.loaded()")

@@ -9,6 +9,7 @@ import { forgetSurface, addReliefLayer, showRelief, removeReliefLayer } from '..
 import { nativePdf, DETAIL_Z } from '../pdfrender.js';
 import { parseDxf, swatch } from '../dxf.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
+import { limitRings, clipDesign, knownRows, OUTSIDE } from '../pitlimit.js';
 import { badge, icon } from '../icons.js';
 import { live, layerState, saveLayers, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, sheetHead } from './mapview.js';
 
@@ -59,8 +60,8 @@ export const lapisanActions = {
   async 'dxf-save'(ctx) {
     if (!dxfPending) return;
     const roles = {}; $('sheet').querySelectorAll('[data-colour]').forEach((el) => { roles[el.dataset.colour] = el.value; });
-    const design = buildDesign(dxfPending.parsed, roles, $('dxf-name').value.trim() || dxfPending.name);
-    if (!design.lines.length) { $('dxf-msg').textContent = 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
+    const whole = buildDesign(dxfPending.parsed, roles, $('dxf-name').value.trim() || dxfPending.name), design = clipDesign(whole, limitRings(knownRows(ctx)));
+    if (!design.lines.length) { $('dxf-msg').textContent = whole.lines.length ? OUTSIDE : 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
     localStorage.setItem(DXF_ROLES, JSON.stringify({ ...saved, ...roles }));
     const rec = { id: crypto.randomUUID(), name: design.name, created: Date.now(), final: $('dxf-kind').value === 'final', roles, design };
@@ -144,7 +145,7 @@ const runImport = (ctx, file, row = null) => withProgress(ctx, 'Memproses peta..
 });
 // EOM: built in a worker (big files take a while and need memory), then read under the crosshair
 const runEomImport = (ctx, file) => withProgress(ctx, `Memproses EOM (${mb(file.size)})... layar jangan ditutup`, 'Memproses EOM', async (opts) => {
-  const { importEom } = await import('../eomimport.js'), m = await importEom(file, opts);
+  const { importEom } = await import('../eomimport.js'), m = await importEom(file, { ...opts, rings: limitRings(knownRows(ctx)) });
   if (live) { live.surfaces = await listSurfaces(); if (live.map) addReliefLayer(live.map, m, false); showDesignInfo(); }
   return `${m.name} siap dipakai (${mb(m.bytes)}).`;
 });

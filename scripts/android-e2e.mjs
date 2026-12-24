@@ -316,20 +316,23 @@ await tapEl('#sheet [data-act=inst-vis]'); await js("document.querySelector('#sh
 sh('adb exec-out screencap -p > emu-instrument.png');
 await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(600);
 
-// 4g. cross-section A-A' from the measure tool, with the design and EOM imported above
+// 4g. cross-section along three points (one bend) from the measure tool, with the design and EOM imported above
 await js("location.hash = '#/garis?ukur&penampang'");
 await until("window.__map && window.__map.loaded() && !!document.querySelector('[data-act=vertex]')", 20000);
-for (const nn of [129050, 129200]) {
-  await js(`(() => { const p = window.__fromUtm(577000, ${nn}); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`); await sleep(800);
+for (const [ee, nn] of [[577000, 129050], [577000, 129200], [577040, 129200]]) {
+  await js(`(() => { const p = window.__fromUtm(${ee}, ${nn}); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`); await sleep(800);
   await tapEl('[data-act=vertex]'); await sleep(500);
 }
-check(await tapEl('#btn-section'), 'tapped Penampang after A and A\'');
+const bar3 = await js("document.querySelector('.stats')?.textContent || document.body.innerText"); check(/Titik/.test(bar3) && !/Hektare/.test(bar3), 'three points stay a line, no area');
+sh('adb exec-out screencap -p > emu-section-line.png');
+check(await tapEl('#btn-section'), 'tapped Penampang with three points');
 await until("!!document.querySelector('.sec-svg')", 60000);
 const secHead = await js("document.querySelector('#sec-head').textContent");
-check(/^150 m/.test(secHead) && /mini-eom/.test(secHead), `cross-section drawn (${secHead.slice(0, 90)})`);
+check(/^190 m, 3 titik/.test(secHead) && /mini-eom/.test(secHead), `cross-section drawn (${secHead.slice(0, 90)})`);
 check(await js("/Overall/.test(document.querySelector('#geo-tbl').textContent) && document.querySelectorAll('.geo-l').length > 0"), 'slope geometry drawn and listed');
+check(await js("document.querySelectorAll('.geo-n').length > 0 && document.querySelectorAll('.sec-svg .bend').length === 1 && document.querySelector('.geo-no').textContent === '1'"), 'slopes numbered on the chart and in the table, bend marked');
 await js("scrollTo(0, 0)"); check(await tapEl('[data-act=sec-in]'), 'tapped zoom in'); await sleep(800);
-check(!(await js("document.querySelector('.sec-svg').getAttribute('aria-label')")).includes('jarak 0 sampai 150'), `zoomed (${await js("document.querySelector('.sec-svg').getAttribute('aria-label')")})`);
+check(!(await js("document.querySelector('.sec-svg').getAttribute('aria-label')")).includes('jarak 0 sampai 190'), `zoomed (${await js("document.querySelector('.sec-svg').getAttribute('aria-label')")})`);
 sh('adb exec-out screencap -p > emu-section.png');
 sh('adb shell input keyevent 4'); await sleep(1500);
 check((await js('location.hash')) === '#/garis?ukur&penampang', `Back key: section -> measure (${await js('location.hash')})`);
@@ -429,6 +432,27 @@ check(await tapEl('[data-ask=yes]'), 'tapped Bagikan'); let share = false; for (
 check(share, `Android's share sheet opens (${focused().split('\n')[0]})`); sh('adb shell input keyevent 4'); await sleep(1500);
 await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000);
 
+// 4o. pit limit: an outline tapped on the map, ticked by the admin; an EOM imported after that on this phone keeps only what is inside
+await js("location.hash = '#/garis?type=batas'"); await until("!!document.querySelector('#btn-finish') && window.__map && window.__map.loaded()", 20000);
+for (const [ee, nn] of [[576990, 129060], [577040, 129060], [577040, 129120], [576990, 129120]]) {
+  await js(`(() => { const p = window.__fromUtm(${ee}, ${nn}); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 18 }); return 1; })()`); await sleep(700);
+  await tapEl('[data-act=vertex]'); await sleep(400);
+}
+check((await js("document.querySelector('#line-stats').textContent")).includes('0,30'), 'area outline closed, 0,30 ha');
+sh('adb exec-out screencap -p > emu-batas.png');
+check(await tapEl('#btn-finish'), 'tapped Selesai'); await until("!!document.querySelector('[data-act=save]')", 10000); await sleep(600);
+await js("document.querySelector('[data-act=save]').click()"); await until("location.hash === '#/peta'", 15000); await sleep(2500);
+await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
+  const f = (await api.features()).find((x) => x.type_code === 'batas'); await api.upsertFeatures([{ ...f, attrs: { ...f.attrs, batas_pit: true }, updated_at: new Date().toISOString() }]);
+  await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
+await js("location.hash = '#/data'"); await sleep(1500); await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); await sleep(2500);
+await js("document.querySelector('[data-act=layers]').click()"); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=eom-pick]')"); await sleep(800);
+await tapEl('[data-act=eom-pick]'); await pickInAndroid('mini-eom.xyz');
+await until("/siap dipakai|Gagal|Tidak|bukan|memori|batas/.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
+const cutBox = await js("import('./js/tilestore.js').then(async (t) => JSON.stringify((await t.listSurfaces()).sort((a, b) => b.created - a.created)[0].bbox.map(Math.round)))");
+check(cutBox === '[576990,129060,577040,129120]', `EOM cut to the pit limit on this phone (${cutBox}; ${await js("document.querySelector('#layer-msg').textContent")})`);
+await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(800);
+
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));
@@ -455,6 +479,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['masuk', 'design', 'instrument', 'tambah', 'form', 'foto', 'data', 'simpan-file', 'section', 'style']);
+shots(['masuk', 'design', 'instrument', 'tambah', 'form', 'foto', 'data', 'simpan-file', 'section-line', 'section', 'batas', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out

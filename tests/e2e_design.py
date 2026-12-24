@@ -142,6 +142,7 @@ async def run():
         assert await pg.locator('.geo-l').count() >= 1
         assert 'Jenjang' not in await pg.inner_text('#geo-tbl')
         await pg.check('[data-geo=fdeg]'); await pg.check('[data-geo=fh]'); assert 'Jenjang 1' in await pg.inner_text('#geo-tbl')
+        assert await pg.text_content('.geo-n') == '1' and await pg.text_content('.geo-no') == '1' and 'Lereng (' in await pg.text_content('.sec-svg')  # same number on chart and table, and the legend says which line is measured
         print('  geometry:', (await pg.inner_text('#geo-tbl')).replace('\n', ' | ')[:300])
         await pg.screenshot(path='/tmp/section.png', full_page=True)
         await pg.uncheck('[data-geo=all]'); await pg.uncheck('[data-geo=dim]'); assert await pg.locator('.geo-l').count() == 0
@@ -163,7 +164,7 @@ async def run():
         await pg.fill('#dxf-name', 'Final 2027'); await pg.click('[data-act=dxf-save]'); await pg.wait_for_selector('#layer-msg >> text=Final 2027 siap dipakai')
         assert 'Desain final' in await pg.inner_text('#sheet'); await pg.click('[data-act=close]')
         assert await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('dsg-') && l.paint['line-color'] === '#c026d3').length") == 1
-        await pg.goto(URL + '#/penampang?a=577000,129050&b=577000,129200'); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
+        await pg.goto(URL + '#/penampang?p=577000,129050_577000,129200'); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
         await pg.select_option('#sec-against', 'final'); await pg.wait_for_selector('text=Luas sisa ke final')
         assert 'Final' in await pg.text_content('.sec-svg')
         async with pg.expect_download() as dl3: await pg.click('[data-act=sec-csv]')
@@ -252,7 +253,7 @@ async def run():
                     print(f'  relief drawn in {time.time() - t1:.1f} s')
                     await pg.screenshot(path='/tmp/relief-real.png')
                     # section across that crest: 60 m each side, north-south
-                    await pg.goto(URL + f'#/penampang?a={e:.1f},{n - 60:.1f}&b={e:.1f},{n + 60:.1f}')
+                    await pg.goto(URL + f'#/penampang?p={e:.1f},{n - 60:.1f}_{e:.1f},{n + 60:.1f}')
                     await pg.wait_for_selector('.sec-svg', timeout=60000)
                     print('  real section:', (await pg.inner_text('#sec-sum')).replace('\n', ' | '))
                     await pg.screenshot(path='/tmp/section-real.png')

@@ -13,9 +13,10 @@ function simplify(p, tol) { // Douglas-Peucker on the vertical distance
 }
 const span = (from, to) => { const h = Math.abs(from.z - to.z), w = to.d - from.d; return { from, to, h, w, deg: (Math.atan2(h, w) * 180) / Math.PI }; };
 
-// pts: [{ d, z }] along the line, z null where unknown. Returns [{ dir: -1 down | 1 up, from, to, h, w, deg, faces, berms }]
+// pts: [{ d, z, bend? }] along the line, z null where unknown. Never measured across a real bend: that would mix two directions.
+// Returns [{ dir: -1 down | 1 up, from, to, h, w, deg, faces, berms }]
 export function slopeWalls(pts, tol) {
-  const runs = [[]]; for (const p of pts) { if (p.z == null) { if (runs[runs.length - 1].length) runs.push([]); } else runs[runs.length - 1].push(p); }
+  const runs = [[]]; for (const p of pts) { if (p.z == null) { if (runs[runs.length - 1].length) runs.push([]); } else { runs[runs.length - 1].push(p); if (p.bend > 10) runs.push([p]); } }
   const walls = [];
   for (const run of runs) {
     if (run.length < 2) continue;

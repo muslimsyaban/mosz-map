@@ -163,8 +163,9 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-opacity': ['case', ['get', 'pending'], 0.55, 1],
       'line-dasharray': ['match', ['get', 'dash'], 'dash', ['literal', [3, 2]], 'dot', ['literal', [0.1, 2]], ['literal', [1, 0]]] } });
-  map.addLayer({ id: 'draft', type: 'line', source: 'draft', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#10263a', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
+  map.addLayer({ id: 'draft', type: 'line', source: 'draft', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#10263a', 'line-width': ['case', ['==', ['get', 'close'], true], 1.2, 3], 'line-dasharray': [2, 1.5] } });
   map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffcb05', 'circle-stroke-color': '#10263a', 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'draft-lbl', type: 'symbol', source: 'draft', filter: ['has', 'lbl'], layout: { 'icon-image': ['get', 'lbl'], 'icon-anchor': 'bottom', 'icon-offset': [0, -10], 'icon-ignore-placement': true } });
   map.addLayer({ id: 'labels-line', type: 'symbol', source: 'features', minzoom: 14.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'lbl'], '']],
     layout: { 'icon-image': ['get', 'lbl'], 'symbol-placement': 'line-center', 'icon-padding': 1 } });
   map.addLayer({ id: 'pts', type: 'symbol', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
