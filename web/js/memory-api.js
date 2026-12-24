@@ -203,6 +203,13 @@ export function makeMemoryApi({ store, session }) {
       d.codes.push({ code_norm: n, workspace_id: me.workspace_id, member_id: memberId, active: true }); save(d); return fmt(n);
     },
     async setCodePassword(code, pw) { const d = db(); admin(d); if (pw && pw.length < 4) throw err('denied', 'Password minimal 4 karakter'); const c = d.codes.find((x) => x.code_norm === norm(code)); if (c) c.pw = pw || null; save(d); },
+    async deleteCode(code) { const d = db(); admin(d); const n = norm(code); d.codes = d.codes.filter((c) => c.code_norm !== n); d.devices = d.devices.filter((x) => x.code_norm !== n); save(d); },
+    async deleteMember(id) {
+      const d = db(); admin(d); const m = d.members.find((x) => x.id === id && x.role !== 'admin'); if (!m) throw err('denied', 'Anggota tidak ditemukan');
+      d.codes = d.codes.filter((c) => c.member_id !== id); d.devices = d.devices.filter((x) => x.member_id !== id);
+      if (d.features.some((f) => f.created_by === id || f.updated_by === id)) m.active = false; else d.members = d.members.filter((x) => x !== m);
+      save(d);
+    },
     async revokeCode(code) { const d = db(); admin(d); const c = d.codes.find((x) => x.code_norm === norm(code)); if (c) c.active = false; save(d); },
     async codes() {
       const d = db(); admin(d);

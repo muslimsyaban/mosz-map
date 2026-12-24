@@ -46,7 +46,7 @@ export async function anggotaView(ctx) {
   setBar('Admin');
   if (ctx.me.role !== 'admin') return '<div class="narrow"><p class="lead">Halaman ini hanya untuk admin.</p></div>';
   const [members, codes] = await Promise.all([ctx.api.members(), ctx.api.codes()]);
-  const rows = members.filter((m) => m.role !== 'admin').map((m) => {
+  const rows = members.filter((m) => m.role !== 'admin' && m.active).map((m) => {
     const mc = codes.filter((c) => c.member_id === m.id);
     const devs = mc.flatMap((c) => c.devices);
     const last = devs.map((d) => d.last_seen).sort().pop();
@@ -54,9 +54,9 @@ export async function anggotaView(ctx) {
       <th scope="row"><b>${esc(m.name)}</b>${m.active ? '' : ' <span class="tag bad">Tidak aktif</span>'}</th>
       <td><select data-change="role" data-id="${m.id}" aria-label="Peran ${esc(m.name)}">${ROLES.map(([v, t]) => `<option value="${v}"${v === m.role ? ' selected' : ''}>${t}</option>`).join('')}</select></td>
       <td><select data-change="pit" data-id="${m.id}" aria-label="Akses pit ${esc(m.name)}">${['Semua', ...PITS].map((p) => `<option${pitLabel(m.pits) === p ? ' selected' : ''}>${p}</option>`).join('')}</select></td>
-      <td>${mc.map((c) => `<div class="code-line"><span class="mono${c.active ? '' : ' off'}">${c.code}</span> ${c.active ? `<span class="tag ok">Aktif</span> <button class="btn small" data-act="revoke" data-code="${c.code}">Nonaktifkan</button> <button class="btn small" data-act="code-pw" data-code="${c.code}">${c.has_password ? 'Ganti password' : 'Beri password'}</button>` : '<span class="tag bad">Nonaktif</span>'}</div>`).join('') || '<span class="hint">Belum ada kode</span>'}</td>
+      <td>${mc.map((c) => `<div class="code-line"><span class="mono${c.active ? '' : ' off'}">${c.code}</span> ${c.active ? `<span class="tag ok">Aktif</span> <button class="btn small" data-act="revoke" data-code="${c.code}">Nonaktifkan</button> <button class="btn small" data-act="code-pw" data-code="${c.code}">${c.has_password ? 'Ganti password' : 'Beri password'}</button>` : '<span class="tag bad">Nonaktif</span>'} <button class="btn small danger" data-act="code-del" data-code="${c.code}" aria-label="Hapus ${c.code}">Hapus</button></div>`).join('') || '<span class="hint">Belum ada kode</span>'}</td>
       <td>${devs.length ? `${devs.length} perangkat<br><small>${fmtTime(last)}</small>` : '-'}</td>
-      <td>${mc.some((c) => c.active) ? `<button class="btn small" data-act="replace" data-id="${m.id}">Ganti kode</button>` : `<button class="btn small" data-act="issue" data-id="${m.id}">Buat kode</button>`}</td></tr>`;
+      <td>${mc.some((c) => c.active) ? `<button class="btn small" data-act="replace" data-id="${m.id}">Ganti kode</button>` : `<button class="btn small" data-act="issue" data-id="${m.id}">Buat kode</button>`} <button class="btn small danger" data-act="member-del" data-id="${m.id}" data-name="${esc(m.name)}">Hapus anggota</button></td></tr>`;
   }).join('');
   return shell('#/admin', `<h1>Anggota dan kode</h1>
     <p class="lead">Username atau kode diberikan ke anggota untuk dimasukkan sekali di perangkatnya. Tamu hanya bisa melihat, Kantor bisa melihat dan mengekspor.</p>
@@ -91,6 +91,14 @@ export const anggotaActions = {
   async 'code-pw'(ctx, el) {
     const pw = prompt(`Password untuk ${el.dataset.code} (minimal 4 karakter). Kosongkan untuk tanpa password.\nHP yang sudah masuk tidak terpengaruh.`, ''); if (pw === null) return;
     try { await ctx.api.setCodePassword(el.dataset.code, pw); toast(pw ? 'Password disimpan' : 'Tanpa password'); ctx.render(); } catch (e) { toast(e.message); }
+  },
+  async 'code-del'(ctx, el) {
+    if (!confirm(`Hapus ${el.dataset.code}? HP yang memakainya keluar, dan nama ini bisa dipakai lagi. Anggotanya tetap ada.`)) return;
+    try { await ctx.api.deleteCode(el.dataset.code); toast(`${el.dataset.code} dihapus`); ctx.render(); } catch (e) { toast(e.message); }
+  },
+  async 'member-del'(ctx, el) {
+    if (!confirm(`Hapus anggota ${el.dataset.name} beserta semua username dan kodenya? Titik dan garis yang sudah dibuatnya tetap ada.`)) return;
+    try { await ctx.api.deleteMember(el.dataset.id); toast(`${el.dataset.name} dihapus`); ctx.render(); } catch (e) { toast(e.message); }
   },
   async revoke(ctx, el) { if (!confirm(`Nonaktifkan kode ${el.dataset.code}? Perangkat yang memakai kode ini berhenti sinkron.`)) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
   async backup(ctx) {

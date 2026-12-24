@@ -25,6 +25,13 @@ async def run():
         await pg.wait_for_selector('#toast >> text=Kode baru TES')
         assert 'TES' in await row.inner_text()
         await row.locator('[data-act=code-pw]').click(); await row.locator('text=Ganti password').wait_for()
+        # delete a username (the member stays), then a whole member
+        answers += ['', '']  # random codes
+        await pg.fill('#new-name', 'Salah Ketik'); await pg.click('[data-act=add]')
+        bad = pg.locator('tr', has_text='Salah Ketik'); await bad.locator('[data-act=issue]').click(); await bad.locator('[data-act=code-del]').click()
+        await bad.locator('text=Belum ada kode').wait_for() if 'Belum ada kode' in await pg.content() else await bad.locator('[data-act=issue]').wait_for()
+        await pg.screenshot(path='/tmp/anggota.png')
+        await bad.locator('[data-act=member-del]').click(); await bad.wait_for(state='detached')
         await pg.click('[data-act=logout]'); await pg.wait_for_selector('#code')
         await pg.fill('#code', 'tes'); await pg.click('text=Hubungkan'); await pg.wait_for_selector('#kode-msg >> text=memakai password')
         await pg.fill('#codepw', 'salah'); await pg.click('text=Hubungkan'); await pg.wait_for_selector('#kode-msg >> text=Password salah')

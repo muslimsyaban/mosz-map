@@ -213,3 +213,4 @@ details.rain summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .geo-show { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0; }
 #sec-geo summary { cursor: pointer; }
 .t.geo { margin-top: 8px; } .t.geo caption { text-align: left; font-weight: 600; padding: 6px 0; }
+[data-act=member-del] { margin-top: 10px; }

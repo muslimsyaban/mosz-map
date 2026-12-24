@@ -52,3 +52,20 @@ test('optional password: asked for, checked, locked after 5 wrong tries, removab
   await actAs(db, uid(1)); await db.query("select set_code_password('syaban', '')");
   await actAs(db, uid(7), { anonymous: true }); assert.equal((await one(db, "select redeem_code('syaban', 'HP') as r")).r.role, 'tamu');
 });
+
+test('delete a username: device out, name free, member stays; delete a member: gone, or kept inactive when they made points', async () => {
+  const { db, m } = await setup();
+  await db.query("select issue_code($1, 'syaban')", [m]); await db.query("select set_code_password('syaban', 'rahasia')");
+  await actAs(db, uid(5), { anonymous: true }); await db.query("select redeem_code('syaban', 'HP', 'rahasia')");
+  await assert.rejects(db.query("select delete_code('syaban')"), /Hanya admin/); await assert.rejects(db.query('select delete_member($1)', [m]), /Hanya admin/);
+  await actAs(db, uid(1)); await db.query("select delete_code('Syaban')");
+  await actAs(db, uid(5), { anonymous: true }); assert.equal((await one(db, 'select me() as r')).r, null);
+  await actAs(db, uid(1)); assert.equal((await one(db, "select issue_code($1, 'syaban') as c", [m])).c, 'SYABAN');
+  const w = (await one(db, "select create_member('Pembuat titik','anggota',null) as id")).id; await db.query("select issue_code($1, 'budi')", [w]);
+  await db.exec('reset role');
+  await db.query("insert into feature(id, workspace_id, type_code, name, geom, created_by) select gen_random_uuid(), workspace_id, 'pengamatan', 'P-01', '{\"type\":\"Point\",\"coordinates\":[1,2]}', id from member where id = $1", [w]);
+  await actAs(db, uid(1)); await db.query('select delete_member($1)', [m]); await db.query('select delete_member($1)', [w]);
+  const left = (await db.query("select name, active from member where role <> 'admin'")).rows; assert.deepEqual(left, [{ name: 'Pembuat titik', active: false }]);
+  assert.equal((await db.query('select * from access_code')).rows.length, 0); assert.equal((await db.query('select * from feature')).rows.length, 1);
+  const own = (await one(db, "select id from member where role = 'admin'")).id; await assert.rejects(db.query('select delete_member($1)', [own]), /tidak ditemukan/);
+});

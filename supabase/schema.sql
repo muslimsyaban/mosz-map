@@ -165,6 +165,32 @@ begin
    where code_norm = norm_code(p_code) and workspace_id = (current_member()).workspace_id;
 end $$;
 
+-- delete a username or code for good: its devices are signed out and the name is free again
+create or replace function delete_code(p_code text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  delete from access_code where code_norm = norm_code(p_code) and workspace_id = (current_member()).workspace_id;
+end $$;
+
+-- delete a member with all their codes. Someone who made field points stays as an inactive row, so the points keep their maker
+create or replace function delete_member(p_member uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Hanya admin'; end if;
+  if not exists (select 1 from member where id = p_member and role <> 'admin' and workspace_id = (current_member()).workspace_id) then
+    raise exception 'Anggota tidak ditemukan';
+  end if;
+  delete from access_code where member_id = p_member;
+  begin
+    delete from member where id = p_member;
+  exception when foreign_key_violation then
+    update member set active = false where id = p_member;
+  end;
+end $$;
+revoke execute on function delete_code(text), delete_member(uuid) from public, anon;
+grant execute on function delete_code(text), delete_member(uuid) to authenticated;
+
 drop function if exists redeem_code(text, text);
 create or replace function redeem_code(p_code text, p_device_name text, p_password text default null) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
