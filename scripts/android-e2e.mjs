@@ -456,6 +456,5 @@ await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
 shots(['masuk', 'design', 'instrument', 'tambah', 'form', 'foto', 'data', 'simpan-file', 'section', 'style']);
-if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
-console.log('ANDROID BACK OK');
-process.exit(0);
+console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
+setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out
