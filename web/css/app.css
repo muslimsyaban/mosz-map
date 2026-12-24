@@ -159,7 +159,7 @@ body.fullmap main { flex: 1; min-height: 0; padding: 0; }
 .progress { height: 14px; border: 1px solid var(--ink); background: var(--paper); overflow: hidden; } .progress span { display: block; height: 100%; width: 0; background: repeating-linear-gradient(90deg, #d8312a 0 18px, #fff 18px 36px); transition: width .2s; } /* a ranging pole, red and white */
 
 /* ---------- forms ---------- */
-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } .pos { display: grid; gap: 12px; padding: 12px 14px 14px; border: 1px solid var(--rule); } legend { padding: 0 6px; margin-left: -6px; font-weight: 600; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } .pos { padding: 12px 14px 14px; border: 1px solid var(--rule); } .pos > :not(legend) { margin-top: 12px; } .pos > legend + * { margin-top: 0; } .pos > :empty { display: none; } legend { padding: 0 6px; margin-left: -6px; font-weight: 600; }
 .typ { display: flex; align-items: flex-end; gap: 12px; } .typ .field { flex: 1; min-width: 0; } #type-mk .mk { width: 48px; height: 48px; } #type-mk .mk .ic { width: 28px; height: 28px; }
 #name-msg { margin-top: -10px; color: var(--bad); font-weight: 500; }
 .save { position: sticky; bottom: 0; z-index: 3; display: flex; gap: 8px; margin: 4px -16px 0; padding: 10px 16px 12px; background: var(--paper); border-top: 1px solid var(--rule); } .save .primary { flex: 1; } .sheet .save { bottom: -20px; margin-bottom: -20px; }
