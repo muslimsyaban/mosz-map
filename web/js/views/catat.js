@@ -10,6 +10,7 @@ import { instData, pullInst, KIND_COLOR, canFix } from './instrumen.js';
 import { updateLocalTrack, deleteLocalTrack } from './track.js';
 import { listSurfaces } from '../tilestore.js';
 import { surfaceZ } from '../surfacemap.js';
+import { pickPhoto } from './foto.js';
 
 const LAST = 'gp_last', DRAFT = 'gp_draft_line';
 const json = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -69,7 +70,7 @@ export async function catatView(ctx) {
     <div id="fields"></div>
     ${f?.local ? '' : `<label class="field"><span id="note-l">Catatan</span><textarea id="note" rows="2" ${lock(inst?.location)}>${esc(f?.note || inst?.location || '')}</textarea></label>`}
     ${inst ? '' : `<div id="look">${lookHtml(f, code, line)}</div>`}
-    <div class="save"><button type="button" class="btn primary big-btn" data-act="save">Simpan</button>${f?.local && all.some((t) => t.code === 'track' && t.can_write) ? '<button type="button" class="btn" data-act="to-server">Kirim ke server</button>' : ''}${f || (inst && inst.created_by === ctx.me.member_id) ? '<button type="button" class="btn danger" data-act="remove">Hapus</button>' : ''}</div>
+    <div class="save"><button type="button" class="btn primary big-btn" data-act="save">Simpan</button>${f?.local || inst ? '' : `<button type="button" class="btn big-btn" id="save-photo" data-act="save-photo" aria-label="Simpan lalu ambil foto">${icon('foto', 22)}Foto</button>`}${f?.local && all.some((t) => t.code === 'track' && t.can_write) ? '<button type="button" class="btn" data-act="to-server">Kirim ke server</button>' : ''}${f || (inst && inst.created_by === ctx.me.member_id) ? '<button type="button" class="btn danger" data-act="remove">Hapus</button>' : ''}</div>
   </div>`;
 }
 
@@ -114,7 +115,7 @@ function drawFields() {
   $('name-l').innerHTML = isInst ? 'ID instrumen' : 'Nama <small>kosongkan untuk nomor otomatis</small>';
   $('name').placeholder = `contoh ${t.prefix}-04`; $('name').autocapitalize = isInst ? 'characters' : 'sentences'; $('name-msg').textContent = '';
   $('note-l').textContent = isInst ? 'Lokasi atau keterangan' : 'Catatan';
-  if ($('look')) $('look').hidden = isInst;
+  if ($('look')) $('look').hidden = isInst; if ($('save-photo')) $('save-photo').hidden = isInst;
   if (!isInst) { $('fields').innerHTML = (t.fields || []).map((x) => fieldInput(x, f?.attrs?.[x.key] ?? '')).join(''); return; }
   $('fields').innerHTML = `<fieldset class="pos w2"><legend>Bacaan pertama <small>boleh dikosongkan</small></legend><div class="row2">
     <label class="field w2">Tanggal<input type="date" id="fr-date" value="${today()}" max="${today()}"></label>
@@ -154,7 +155,8 @@ export const catatActions = {
   centre() { F.stopGps?.(); const v = json('gp_view')?.center; if (!v) return toast('Buka peta dulu'); const u = toUtm50(v[1], v[0]); fillEN(u.e, u.n); },
   'z-eom'(ctx, el) { $('z').value = el.dataset.z.replace('.', ','); },
   'id-next'(ctx, el) { $('name').value = el.dataset.id; },
-  async save(ctx) {
+  'save-photo': (ctx, el) => catatActions.save(ctx, el, true),
+  async save(ctx, el, photo) {
     if (!F || F.busy) return; // a second tap must not save it twice
     const { f, inst, line } = F, t = typeNow(), name = $('name')?.value.trim() || '';
     let geom = f?.geom || null, z = f?.z ?? null;
@@ -178,9 +180,10 @@ export const catatActions = {
     if (bad) { toast('Isian ini harus angka'); return bad.focus(); }
     F.busy = true;
     const typed = name && name !== f?.name; // an automatic name that was left alone stays automatic
-    ctx.outbox.add({ ...f, type_code: t.code, pit: $('pit').value, name: name || f?.name || '', name_locked: Boolean(typed || (name && f?.name_locked)), geom, z, attrs, note: $('note').value.trim() });
+    const row = ctx.outbox.add({ ...f, type_code: t.code, pit: $('pit').value, name: name || f?.name || '', name_locked: Boolean(typed || (name && f?.name_locked)), geom, z, attrs, note: $('note').value.trim() });
     localStorage.setItem(LAST, JSON.stringify({ ...json(LAST), [t.kind]: t.code, pit: $('pit').value }));
     localStorage.removeItem(DRAFT);
+    if (photo) pickPhoto(row.id, row.name || t.label, true); // the point is safe first
     leave(ctx, savedText(ctx)); ctx.sync();
   },
   async 'to-server'(ctx) {

@@ -58,14 +58,26 @@ export function toKml(features, types) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Titik lapangan</name>${marks.join('')}</Document></kml>`;
 }
 
+const native = () => window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.Files;
+const b64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 export async function download(name, data, type) {
-  const blob = data instanceof Blob ? data : new Blob([data], { type }), files = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.Files;
+  const blob = data instanceof Blob ? data : new Blob([data], { type }), files = native();
   if (files) { // in the APK: into the Download folder, then to WhatsApp or anywhere else if wanted
-    const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); }), mime = blob.type || type || 'application/octet-stream';
-    const { uri, downloads } = await files.save({ name, type: mime, data: b64 });
+    const mime = blob.type || type || 'application/octet-stream', { uri, downloads } = await files.save({ name, type: mime, data: await b64(blob) });
     if (!downloads || await ask('Tersimpan di folder Download', { text: name, ok: 'Bagikan', no: 'Tutup' })) await files.share({ uri, type: mime });
     return;
   }
   const url = URL.createObjectURL(blob), a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+// a photo straight to WhatsApp or anywhere else, without leaving a second copy in Download
+export async function sharePhoto(name, blob) {
+  const files = native(), file = new File([blob], name, { type: 'image/jpeg' });
+  if (files) return files.share({ uri: (await files.save({ name, type: 'image/jpeg', data: await b64(blob), cache: true })).uri, type: 'image/jpeg' });
+  return navigator.canShare?.({ files: [file] }) ? navigator.share({ files: [file] }) : download(name, blob);
+}
+// the camera leaves its full-size picture in a folder only this app sees: moved to the phone's gallery
+export function keepInGallery(name) {
+  const d = new Date(), p = (x) => String(x).padStart(2, '0');
+  native()?.toGallery({ name: `${name || 'Foto'} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}.jpg` }).catch(() => {});
 }

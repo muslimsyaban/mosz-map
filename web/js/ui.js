@@ -14,18 +14,18 @@ export function toast(text) {
 }
 export function banner(text, kind = '') { const b = $('banner'); b.hidden = !text; b.textContent = text || ''; b.className = kind; }
 
-// A question in the app's own window. Resolves to true (or the typed text), and to null when cancelled, also with Android Back.
-export function ask(title, { text = '', ok = 'Ya', no = 'Batal', danger = false, value, label = '', type = 'text' } = {}) {
+// A question in the app's own window. Resolves to true (or the typed text), to 'extra' for a third button, and to null when cancelled, also with Android Back.
+export function ask(title, { text = '', ok = 'Ya', no = 'Batal', danger = false, value, label = '', type = 'text', img = '', extra = '' } = {}) {
   return new Promise((done) => {
     const from = document.activeElement, d = document.createElement('div'), input = value !== undefined;
     d.className = 'ask'; d.id = 'ask';
-    d.innerHTML = `<form role="dialog" aria-modal="true" aria-labelledby="ask-t"><h2 id="ask-t">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
+    d.innerHTML = `<form role="dialog" aria-modal="true" aria-labelledby="ask-t"><h2 id="ask-t">${esc(title)}</h2>${img ? `<img src="${img}" alt="">` : ''}${text ? `<p>${esc(text)}</p>` : ''}
       ${input ? `<label class="field">${esc(label)}<input id="ask-in" type="${type}" value="${esc(value)}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
-      <div class="btns">${no ? `<button type="button" class="btn" data-ask="no">${esc(no)}</button>` : ''}<button type="submit" class="btn ${danger ? 'danger' : 'primary'}" data-ask="yes">${esc(ok)}</button></div></form>`;
+      <div class="btns">${extra ? `<button type="button" class="btn danger" data-ask="extra">${esc(extra)}</button>` : ''}${no ? `<button type="button" class="btn" data-ask="no">${esc(no)}</button>` : ''}<button type="submit" class="btn ${danger ? 'danger' : 'primary'}" data-ask="yes">${esc(ok)}</button></div></form>`;
     const close = (v) => { if (!d.isConnected) return; d.remove(); from?.focus?.(); done(v); };
     d.cancel = () => close(null);
     d.addEventListener('submit', (e) => { e.preventDefault(); close(input ? $('ask-in').value : true); });
-    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-ask=no]')) close(null); });
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-ask=no]')) close(null); else if (e.target.closest('[data-ask=extra]')) close('extra'); });
     d.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(null); });
     document.body.append(d); (input ? $('ask-in') : d.querySelector('[data-ask=yes]')).focus();
   });

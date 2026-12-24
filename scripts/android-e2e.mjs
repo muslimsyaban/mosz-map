@@ -42,7 +42,7 @@ const pageErrors = [];
 async function until(expr, ms = 20000) {
   const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(300); }
   console.log('  state:', JSON.stringify(await js("({ hash: location.hash, msg: document.querySelector('#layer-msg')?.textContent, sheetHidden: document.querySelector('#sheet')?.hidden, progress: document.querySelector('#import-progress span')?.style.width })")));
-  try { sh('adb exec-out screencap -p > emu-fail.png'); } catch {}
+  try { sh('adb exec-out screencap -p > emu-fail.png'); shots(['fail', 'masuk', 'design', 'instrument', 'tambah', 'form', 'foto', 'data']); } catch {}
   console.log(sh('adb logcat -d -t 80 -s Capacitor:* Capacitor/Console:* Capacitor/Plugin:* AndroidRuntime:E chromium:E System.err:W || true'));
   throw new Error(`timeout: ${expr}`);
 }
@@ -110,6 +110,8 @@ async function tapAt(cssX, cssY) {
   const scale = wv ? (+wv[3] - +wv[1]) / r.w : 1;
   sh(`adb shell input tap ${Math.round((wv ? +wv[1] : 0) + cssX * scale)} ${Math.round((wv ? +wv[2] : 0) + cssY * scale)}`);
 }
+// the pictures also go into the log, in pieces: the only place they can be read from outside
+function shots(names) { for (const n of names) { let b; try { b = readFileSync(`emu-${n}.png`).toString('base64'); } catch { continue; } for (let i = 0; i < b.length; i += 20000) console.log(`SHOT ${n} ${b.slice(i, i + 20000)}`); } }
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
@@ -382,6 +384,29 @@ check(await tapEl('[data-act=save]'), 'tapped Simpan'); await until("location.ha
 const cm = await js("Promise.all([window.__memoryApi.instruments(), window.__memoryApi.readings()]).then(([is, rs]) => { const i = is.find((x) => x.id === 'CM_P6_02'); return JSON.stringify(i && [Math.round(i.e), Math.round(i.n), i.limits.rate, rs.find((r) => r.instrument_id === i.id)?.vals]); })");
 check(cm === '[577040,129280,[1,2,5],{"h":2.5,"v":1}]', `instrument and first reading on the server, limits taken from CM_P6_01 (${cm})`);
 
+// 4n. a photo: the point is saved, Android's camera opens straight from the form, the picture is with the point and in the phone's gallery
+await js("(() => { const p = window.__fromUtm(576960, 129330); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(1000);
+await tapEl('[data-act=pin]'); await until("!!document.querySelector('#save-photo')", 10000); await sleep(600);
+console.log('  camera apps:', sh('adb shell pm list packages | grep -i camera || true').replace(/\s+/g, ' '));
+check(await tapEl('#save-photo'), 'tapped Foto in the form');
+let cam = false; for (let i = 0; i < 20 && !cam; i++) { await sleep(1000); cam = /camera/i.test(focused()); }
+check(cam, `Android's camera opens (${focused().split('\n')[0]})`);
+for (let i = 0; i < 25 && !inApp(); i++) { // the first run asks a few things, then shutter, then the tick
+  sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true'); const xml = sh('adb shell cat /sdcard/ui.xml');
+  const at = [/content-desc="(?:Done|Review done)"[^>]*/i, /text="(?:while using the app|allow|next|ok|got it|no thanks)"[^>]*/i, /content-desc="(?:Shutter|Take photo)[^"]*"[^>]*/i].map((re) => xml.match(re)?.[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)).find(Boolean);
+  if (at) sh(`adb shell input tap ${(+at[1] + +at[3]) >> 1} ${(+at[2] + +at[4]) >> 1}`); else console.log('  camera screen:', [...xml.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]).slice(0, 12).join(' | '));
+  await sleep(2500);
+}
+check(inApp(), 'back in the app after the picture'); await sleep(2500);
+const fotoOf = "window.__memoryApi.features().then(async (fs) => { const f = fs[fs.length - 1], { photosOf } = await import('./js/photos.js'), l = await photosOf(f.id); return JSON.stringify([f.name, Math.round(f.geom.coordinates[0]), l.length, l.every((p) => p.blob.size > 1000)]); })";
+const foto1 = await js(fotoOf); check(/,576960,1,true\]$/.test(foto1 || ''), `the picture is with the point (${foto1})`);
+const gal = sh('adb shell content query --uri content://media/external/images/media --projection relative_path:_display_name:_size | grep "mosz map" || true');
+check(/Pictures\/mosz map/.test(gal), `and in the phone's gallery (${gal})`);
+await tapAt(...Object.values(await js("(() => { const p = window.__fromUtm(576960, 129330), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()")));
+await until("document.querySelectorAll('.photos .ph img').length === 1", 15000);
+check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); await pickInAndroid('foto-uji.png'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
+await sleep(600); sh('adb exec-out screencap -p > emu-foto.png'); await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(600);
+
 // 4m. the table saved as a file on the phone, in Download, as any app would
 await js("location.hash = '#/data'"); await until("!!document.querySelector('#rows tr')", 15000); await sleep(600);
 sh('adb exec-out screencap -p > emu-data.png');
@@ -419,6 +444,7 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
+shots(['masuk', 'design', 'instrument', 'tambah', 'form', 'foto', 'data', 'simpan-file', 'section', 'style']);
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
 console.log('ANDROID BACK OK');
 process.exit(0);

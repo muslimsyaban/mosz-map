@@ -75,7 +75,7 @@ test('live position uses the native plugin when present', async () => {
   const { watchPosition } = await import('../web/js/gps.js');
   const calls = []; let cb = null;
   const plugin = {
-    addListener: async (ev, fn) => { calls.push(['listen', ev]); cb = fn; return { remove: async () => calls.push(['remove']) }; },
+    addListener: (ev, fn) => { calls.push(['listen', ev]); cb = fn; return { remove: async () => calls.push(['remove']) }; }, // the bridge inside the APK answers at once, not with a promise
     watch: async () => calls.push(['watch']),
     unwatch: async () => calls.push(['unwatch']),
   };
@@ -91,7 +91,7 @@ test('live position uses the native plugin when present', async () => {
 
 test('native live position failure reaches the error handler', async () => {
   const { watchPosition } = await import('../web/js/gps.js');
-  const plugin = { addListener: async () => ({ remove: async () => {} }), watch: async () => { throw Object.assign(new Error('Izin lokasi ditolak'), { code: 'DENIED' }); }, unwatch: async () => {} };
+  const plugin = { addListener: () => ({ remove: async () => {} }), watch: async () => { throw Object.assign(new Error('Izin lokasi ditolak'), { code: 'DENIED' }); }, unwatch: async () => {} };
   const errs = [];
   watchPosition(() => {}, (e) => errs.push(e), null, plugin);
   await new Promise((r) => setTimeout(r, 0));
@@ -102,7 +102,7 @@ test('Lokasi switched on later: the live position starts by itself; an old fix i
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { watchPosition } = await import('../web/js/gps.js');
   let on = false, tries = 0, emit; const errors = [], fixes = [];
-  const plugin = { addListener: async (_, cb) => { emit = cb; return { remove() {} }; }, unwatch: async () => {}, watch: async () => { tries++; if (!on) throw Object.assign(new Error('Lokasi HP mati'), { code: 'GPS_OFF' }); } };
+  const plugin = { addListener: (_, cb) => { emit = cb; return { remove() {} }; }, unwatch: async () => {}, watch: async () => { tries++; if (!on) throw Object.assign(new Error('Lokasi HP mati'), { code: 'GPS_OFF' }); } };
   const stop = watchPosition((f) => fixes.push(f), (e) => errors.push(e.code), null, plugin);
   const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
   await settle(); assert.deepEqual([tries, errors.length], [1, 1]);

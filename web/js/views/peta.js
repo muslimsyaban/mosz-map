@@ -13,6 +13,7 @@ import { lineStats } from '../export.js';
 import { recorder } from '../gps.js';
 import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, navigateTo, sheet, closeSheet, sheetHead, bindSheetDrag, showInstruments } from './mapview.js';
 import { lapisanActions, canEdit } from './lapisan.js';
+import { fotoActions, photosHtml, fillPhotos } from './foto.js';
 
 export { unmountMap, loadFeatures, showInstruments, closeSheet, gpsTap } from './mapview.js';
 
@@ -80,8 +81,10 @@ async function featureSheet(ctx, id, geom) {
     ${pt ? `<p class="at">${coordHtml(g.lat, g.lon)}${n ? `<span>${n.dist < 1000 ? `${n.dist} m` : `${fmtV(n.dist / 1000)} km`} ${n.compass} dari Anda</span>` : ''}</p>` : ''}
     ${cells.length ? `<dl class="cells">${cells.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${f.note ? `<p>${esc(f.note)}</p>` : ''}
+    ${photosHtml(f.id)}
     <p class="hint">${fmtTime(f.created_at || f.updated_at)}${by ? `, ${esc(by)}` : ''}${state ? `, ${state}` : ''}</p>
     <div class="btns">${f.type_code === 'rockmass' ? `<button type="button" class="btn primary" data-act="rm-open" data-id="${esc(f.id)}">Buka rock mass</button>` : ''}<button type="button" class="btn" data-act="nav">${icon('go', 18)}Navigasi ke sini</button>${canEdit(ctx, f) ? `<button type="button" class="btn" data-act="feat-edit" data-id="${esc(f.id)}">${icon('edit', 18)}Ubah</button>` : ''}</div>`);
+  await fillPhotos(f.id, !READONLY.includes(ctx.me.role));
   if (pt) mark(f.geom.coordinates);
 }
 
@@ -97,7 +100,7 @@ async function openInstrument(ctx, id) {
 
 const tile = (act, mark, label, extra = '') => `<button type="button" class="tile" data-act="${act}" ${extra}>${mark}<span>${esc(label)}</span></button>`;
 export const petaActions = {
-  ...lapisanActions,
+  ...lapisanActions, ...fotoActions,
   close() { sheet(''); },
   follow() {
     if (!live) return;

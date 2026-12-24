@@ -40,6 +40,9 @@
             android:exported="false" />
     </application>
 
+    <!-- without this Android 11 and up hide the camera from the app, and a file picker opens instead -->
+    <queries><intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent></queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

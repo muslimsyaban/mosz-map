@@ -29,6 +29,7 @@ instrumen sendiri; tampilan naik kelas, tidak seperti template AI, tetap sederha
 | 20 | Sinyal lemah: data sudah sampai ke server tapi hilang dari peta sampai daftar tim berhasil diunduh | yang diterima server langsung masuk ke salinan di HP |
 | 21 | Navigasi berhenti kalau di tengah jalan mencatat titik | navigasi tetap jalan sampai ditutup |
 | 22 | Track sedang direkam tidak terlihat dari peta | ada tandanya di peta, sekali ketuk kembali ke rekaman |
+| 23 | Jenis "Foto saja" ada, tapi tidak bisa memotret (foto lokal sudah disepakati di spec awal) | tombol Foto di formulir, foto ada di titiknya, disimpan di HP dan galeri |
 
 ## Instrumen dari lapangan
 

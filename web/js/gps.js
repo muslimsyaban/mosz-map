@@ -16,7 +16,7 @@ export function watchPosition(onFix, onError = () => {}, geo = globalThis.naviga
       }
     };
     // `age` says how old the fix is whatever the phone's clock says; Android's first one can be from hours ago
-    plugin.addListener('fix', (f) => onFix(f.age == null ? f : { ...f, t: Date.now() - f.age })).then((h) => { handle = h; if (stopped) h.remove(); else begin(); });
+    Promise.resolve(plugin.addListener('fix', (f) => onFix(f.age == null ? f : { ...f, t: Date.now() - f.age }))).then((h) => { handle = h; if (stopped) h.remove(); else begin(); }); // the bridge in the APK returns no promise
     return () => { stopped = true; clearTimeout(again); plugin.unwatch().catch(() => {}).finally(() => handle?.remove()); };
   }
   if (!geo) { onError({ code: 2 }); return () => {}; }
