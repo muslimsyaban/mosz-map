@@ -17,11 +17,10 @@ async def run():
         ctx = await b.new_context(viewport={'width': 1100, 'height': 900})
         await ctx.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js'))
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
         await pg.goto(URL + '#/masuk-admin')
         await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
         await pg.wait_for_function("location.hash === '#/admin'")
-        await pg.click('text=EOM dan desain')
+        await pg.click('.side >> text=EOM, desain, peta')
         await pg.wait_for_selector('text=Belum ada EOM atau desain')
 
         # design: colours mapped like on the phone, then uploaded
@@ -67,18 +66,18 @@ async def run():
         assert 'AAPTGOOD' not in await pg.content()
 
         # a field phone (same demo server): the map pulls the active design and EOM
-        await pg.click('[data-act=logout]')
+        await pg.click('#logout'); await pg.click('[data-ask=yes]')
         await pg.wait_for_selector('#code')
-        await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("window.__map && window.__map.loaded()")
         await pg.wait_for_selector('#toast >> text=dari admin sudah diperbarui', timeout=20000)
         await pg.evaluate("new Promise(r => { const p = window.__fromUtm(577000, 129110); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
-        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0'")
+        await pg.wait_for_function("['dz', 'eom', 'diff'].map((k) => document.querySelector(`#cc-${k} dd`).textContent).join(' ') === '115,0 117,0 +2,0'")
         await pg.click('[data-act=layers]')
         await pg.wait_for_selector('#sheet >> text=Desain dari admin')
         await pg.wait_for_selector('#sheet >> text=EOM dari admin')
         assert await pg.locator('#sheet [data-act=design-del]').count() == 0, 'admin items are not deleted on the phone'
-        names = await pg.inner_text('#sheet .layers')
+        names = await pg.inner_text('#sheet')
         assert all(n in names for n in ('Desain Jan', 'Desain Feb', 'Desain Mar')) and 'Desain Des' not in names, names
         on = await pg.evaluate("[...document.querySelectorAll('#sheet [data-design][type=checkbox]')].filter(c => c.checked).map(c => c.closest('li').querySelector('b').textContent)")
         assert on == ['Desain Mar'], on  # only the newest month is drawn by itself

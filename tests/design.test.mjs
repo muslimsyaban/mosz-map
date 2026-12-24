@@ -53,16 +53,14 @@ test('the owner\u2019s December design: index builds fast and answers inside the
 });
 
 test('the coordinate bar line: crest, toe and design Z near the design, nothing far away', async () => {
-  const { designReadout, zLine } = await import('../web/js/designmap.js');
+  const { designReadout, zDiff, zText } = await import('../web/js/designmap.js');
   const rec = { id: 'a', design: buildDesign(parsed, defaultRoles(parsed.colors), 'x') };
-  const here = designReadout([rec], 577000, 129110);
-  assert.equal(here.near, 'Crest 10 m S · Toe 10 m U'); assert.equal(zLine(here.z, null), 'Z desain 115,0');
-  assert.deepEqual(designReadout([rec], 570000, 129110), { near: '', z: null });
-  assert.deepEqual(designReadout([], 577000, 129110), { near: '', z: null });
-  assert.equal(zLine(115, 117), 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0');
-  assert.equal(zLine(115, 113.75), 'Z desain 115,0 · EOM 113,8 · EOM−desain −1,2');
-  assert.equal(zLine(115, 115.02), 'Z desain 115,0 · EOM 115,0 · EOM−desain 0,0');
-  assert.equal(zLine(129.14, 129.36), 'Z desain 129,1 · EOM 129,4 · EOM−desain +0,3', 'difference of the numbers shown');
-  assert.equal(zLine(null, 98.25), 'EOM 98,3');
-  assert.equal(zLine(null, null), '');
+  assert.deepEqual(designReadout([rec], 577000, 129110), { crest: '10 m S', toe: '10 m U', z: 115 });
+  assert.deepEqual(designReadout([rec], 570000, 129110), { crest: '', toe: '', z: null });
+  assert.deepEqual(designReadout([], 577000, 129110), { crest: '', toe: '', z: null });
+  assert.deepEqual(zDiff(115, 117), { text: '+2,0', sign: 1 });
+  assert.deepEqual(zDiff(115, 113.75), { text: '−1,2', sign: -1 });
+  assert.deepEqual(zDiff(115, 115.02), { text: '0,0', sign: 0 });
+  assert.deepEqual(zDiff(129.14, 129.36), { text: '+0,3', sign: 1 }, 'difference of the numbers shown');
+  assert.equal(zDiff(null, 98.25), null); assert.equal(zText(98.25), '98,3'); assert.equal(zText(null), '');
 });

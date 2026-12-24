@@ -18,18 +18,18 @@ async def run():
         ctx = await b.new_context(viewport={'width': 800, 'height': 1000})
         await ctx.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js'))
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
-        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("window.__map && window.__map.loaded()")
         # the admin lets this member use Rock mass points (special type)
         await pg.evaluate("""(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
           const m = (await api.codes()).find(c => c.code === 'GAM-7K3P-Q9XD').member_id; await api.setPermission(m, 'rockmass', true, true);
           await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'tes'); })()""")
-        await pg.goto(URL + '#/catat'); await pg.reload()
+        await pg.reload(); await pg.wait_for_function("JSON.parse(localStorage.gp_types || '[]').some((t) => t.code === 'rockmass')"); await pg.goto(URL + '#/catat')
         await pg.wait_for_selector('#type option[value=rockmass]', state='attached')
         await pg.select_option('#type', 'rockmass')
         await pg.fill('#e', '577000'); await pg.fill('#n', '129300')
         await pg.click('[data-act=save]')
-        await pg.wait_for_function("location.hash === '#/peta' || location.hash === '#/titik'")
+        await pg.wait_for_function("location.hash === '#/peta'")
         await pg.goto(URL + '#/peta')
         await pg.wait_for_function("window.__map && window.__map.loaded()")
 

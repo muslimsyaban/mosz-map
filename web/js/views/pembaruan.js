@@ -7,8 +7,8 @@ const updater = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor
 const APK = 'https://github.com/muslimsyaban/mosz-map/releases/latest/download/mosz-map.apk';
 let found = null, busy = false;
 
-export function pembaruanView() {
-  setBar('Pembaruan');
+export function pembaruanView(ctx) {
+  setBar('Pembaruan', ctx.me ? '' : '#/kode');
   if (!updater()) return `<div class="narrow"><h1>Pembaruan</h1>
     <p class="lead">Versi web selalu yang terbaru setiap kali halaman dimuat ulang.</p>
     <button class="btn primary" data-act="up-reload">Muat ulang</button>

@@ -37,7 +37,7 @@ async def run():
             await pg.click('[data-act=pin]'); await pg.wait_for_selector('#note'); await pg.fill('#note', note); await pg.click('[data-act=save]')
             await pg.wait_for_function("location.hash === '#/peta'", timeout=2000)  # back on the map at once, whatever the signal
 
-        await pg.goto(BASE + '/web/'); await pg.fill('#code', code); await pg.click('text=Hubungkan')
+        await pg.goto(BASE + '/web/'); await pg.fill('#code', code); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("location.hash === '#/peta'", timeout=15000); await drawn('inst', 1, 10000)
         await point('pertama'); await drawn('features', 1)
         for _ in range(20):
@@ -69,9 +69,51 @@ async def run():
         await pg.wait_for_function("JSON.parse(localStorage.gp_outbox || '[]').length === 0", timeout=20000)
         assert sorted(f['note'] for f in on_server()) == ['pertama', 'sinyal lemah', 'tanpa sinyal'], on_server()
 
+        # 3b. a new piezometer added in the field without signal, with its first reading; its elevation is measured later
+        await drawn('inst', 1, 8000); net('down')
+        async def new_gwl(id_, depth):
+            await pg.click('[data-act=plus]'); await pg.click('.tile[data-type=gwl]'); await pg.wait_for_selector('#fr-depth')
+            await pg.fill('#name', id_); await pg.fill('#fr-depth', depth); await pg.click('[data-act=save]'); await pg.wait_for_function("location.hash === '#/peta'", timeout=2000)
+        await new_gwl('ngp_26_01', '3,1'); await drawn('inst', 2)
+        await pg.goto(BASE + '/web/#/kirim'); await pg.wait_for_selector('text=NGP_26_01'); assert 'Water depth 3,1 m' in await pg.inner_text('#list')
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+        # meanwhile someone else uses the next number for another hole
+        sql('''select save_instrument('{"id":"NGP_26_02","kind":"gwl","pit":"Selatan","e":580000,"n":128000,"z":50}')''')
+        await new_gwl('NGP_26_02', '7,7'); net('ok'); await pg.reload()
+        await pg.wait_for_function("JSON.parse(localStorage.gp_readq || '[]').some((x) => x.refused)", timeout=20000)
+        await pg.wait_for_function("JSON.parse(localStorage.gp_readq || '[]').length === 2", timeout=10000)
+        one = sql("select i.id, i.e, i.z, m.name, r.vals from instrument i left join member m on m.id = i.created_by left join reading r on r.instrument_id = i.id where i.id like 'NGP_26%' order by i.id", who='db')
+        assert [(i['id'], i['name'], i['vals']) for i in one] == [('NGP_26_01', 'Budi', {'depth': 3.1}), ('NGP_26_02', None, None)], one  # the reading of 7.7 m did not end up in the other hole
+        assert one[1]['e'] == 580000
+        await pg.click('#status'); await pg.wait_for_selector('text=sudah dipakai'); assert 'ditahan' in await pg.inner_text('#list')
+        await pg.click('[data-act=q-id]'); await pg.fill('#ask-in', 'NGP_26_03'); await pg.click('[data-ask=yes]')
+        await pg.wait_for_function("JSON.parse(localStorage.gp_readq || '[]').length === 0", timeout=15000)
+        assert sql("select vals from reading where instrument_id = 'NGP_26_03'", who='db') == [{'vals': {'depth': 7.7}}]
+        # the elevation from the RTK the next day: the one who added it fills it in, no admin needed
+        await pg.goto(BASE + '/web/#/catat?iid=NGP_26_01'); await pg.wait_for_selector('#z'); await pg.fill('#z', '120,44'); await pg.click('[data-act=save]')
+        for _ in range(40):
+            z = sql("select z from instrument where id = 'NGP_26_01'", who='db')[0]['z']
+            if z: break
+            await pg.wait_for_timeout(250)
+        assert z == 120.44, z
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+
+        # 3c. what we send arrives, but the team's lists do not come back: nothing we typed may disappear from this phone
+        await drawn('inst', 4, 8000); await drawn('features', 3); net('up')
+        await point('naik saja'); await pg.wait_for_function("JSON.parse(localStorage.gp_outbox || '[]').length === 0", timeout=10000)
+        await pg.wait_for_timeout(500); await drawn('features', 4)
+        fid = sql("select id from feature where note = 'naik saja'", who='db')[0]['id']
+        await pg.goto(BASE + f'/web/#/catat?id={fid}'); await pg.wait_for_selector('#note', timeout=3000); assert await pg.input_value('#note') == 'naik saja'
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+        await new_gwl('NGP_26_04', '4,4'); await pg.wait_for_function("JSON.parse(localStorage.gp_readq || '[]').length === 0", timeout=10000)
+        await pg.wait_for_timeout(500); await drawn('inst', 5)
+        await pg.reload(); await pg.wait_for_selector('[data-act=pin]', timeout=4000); await drawn('inst', 5); await drawn('features', 4)
+        await pg.click('[data-act=layers]'); await pg.click('[data-tab=inst]'); await pg.wait_for_selector('#sheet li:has-text("NGP_26_04"):has-text("4,40 m")')
+        net('ok'); await pg.reload(); await drawn('features', 4, 8000); await drawn('inst', 5, 8000)
+
         # 4. the admin ticks another type: seen on return to the app, without closing it
-        sql("select set_permission($1::uuid,'material',true,true)", [m])
-        await pg.evaluate("window.__recheck?.(); document.dispatchEvent(new Event('visibilitychange'))")
+        sql("select set_permission($1::uuid,'material',true,true)", [m]); await pg.wait_for_timeout(3200)
+        await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         await pg.wait_for_function("JSON.parse(localStorage.gp_types || '[]').some((t) => t.code === 'material')", timeout=8000)
 
         # 5. the admin switches the username off: told so, and what was not sent yet waits for the next sign-in
@@ -79,9 +121,9 @@ async def run():
         sql("select revoke_code($1)", [code]); code2 = sql('select issue_code($1::uuid) as c', [m])[0]['c']
         await pg.reload(); await pg.wait_for_selector('#code', timeout=8000)
         assert 'belum terkirim' in (await pg.inner_text('#view')).lower(), await pg.inner_text('#view')
-        await pg.fill('#code', code2); await pg.click('text=Hubungkan'); await pg.wait_for_function("location.hash === '#/peta'", timeout=15000)
+        await pg.fill('#code', code2); await pg.click('[data-act=redeem]'); await pg.wait_for_function("location.hash === '#/peta'", timeout=15000)
         await pg.wait_for_function("JSON.parse(localStorage.gp_outbox || '[]').length === 0", timeout=15000)
-        assert len(on_server()) == 4, on_server()
+        assert len(on_server()) == 5, on_server()
         await b.close()
     assert not errors, errors
     print('PASS')

@@ -22,7 +22,7 @@ async def run():
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and errors.append('console: ' + m.text))
 
-        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("location.hash === '#/peta' && window.__oldWebView")
         await pg.wait_for_function("window.__map && window.__map.loaded()")
 
@@ -38,12 +38,12 @@ async def run():
         await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
         await pg.select_option('#type', 'failure'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'")
-        await pg.click('[data-act=plus]'); await pg.click('[data-act=add-garis]')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-garis] >> nth=0')
         await pg.wait_for_function("window.__map && window.__map.loaded()")
         for dx in (0, 90, 90):
             await pg.evaluate(f"new Promise(r => {{ window.__map.once('moveend', r); window.__map.panBy([{dx}, 20], {{ duration: 0 }}); }})")
             await pg.click('[data-act=vertex]')
-        await pg.click('[data-act=finish]'); await pg.select_option('#ltype', 'line_crack'); await pg.click('[data-act=save-line]')
+        await pg.click('[data-act=finish]'); await pg.wait_for_selector('#note'); await pg.select_option('#type', 'line_crack'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]'); await pg.click('[data-act=goto-go]')
         await pg.wait_for_selector('#nav-chip:not([hidden])')
@@ -65,10 +65,11 @@ async def run():
         await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
         await pg.select_option('#type', 'rembesan'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'", timeout=3000)  # saving returns to the map without history
-        await pg.goto(URL + '#/titik'); await pg.wait_for_selector('h1:has-text("Titik saya")')
-        await pg.click('text=Catat titik baru'); await pg.wait_for_selector('#type')
+        # wide screen: the menu is a row in the header, one tap to any page
+        assert await pg.is_hidden('#menu'); await pg.click('#nav >> text=Data'); await pg.wait_for_selector('h1:has-text("Data lapangan")')
+        await pg.click('#nav >> text=Status kirim'); await pg.wait_for_selector('h1:has-text("Status kirim")')
         assert await pg.evaluate('window.__onBack()') is True
-        await pg.wait_for_function("location.hash === '#/titik'", timeout=3000)  # one step back, not straight home
+        await pg.wait_for_function("location.hash === '#/data'", timeout=3000)  # one step back, not straight home
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_function("location.hash === '#/peta'", timeout=3000)
         assert await pg.evaluate('window.__onBack()') is False  # on the map: leave the app

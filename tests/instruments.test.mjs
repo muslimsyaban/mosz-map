@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gwlRows, crackRows, drainRows, crackLevel, LEVELS } from '../web/js/instruments.js';
+import { nextId, borrowedLimits, parseLimits } from '../web/js/instruments.js';
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} vs ${b}`);
 
@@ -35,4 +36,24 @@ test('crack warning: the higher of rate and total decides waspada, siaga or awas
 test('drainhole: discharge as entered, with that day\u2019s rain for the pit', () => {
   const r = drainRows({ id: 'NGD_26_05', pit: 'Utara' }, [{ date: '2026-09-04', vals: { debit: 0.7 } }], [{ pit: 'Utara', date: '2026-09-04', mm: 0, hours: 0 }]);
   assert.deepEqual(r, [{ date: '2026-09-04', debit: 0.7, hours: 0, rain: 0 }]);
+});
+
+test('the next ID in the series people already use', () => {
+  const list = [['NGP_25_06', 'gwl', 'Utara'], ['NGP_25_07', 'gwl', 'Utara'], ['CM_P6_09', 'crack', 'Utara'], ['CM_P6_10', 'crack', 'Utara'], ['CM_S1_02', 'crack', 'Selatan'], ['LAMA', 'gwl', 'Utara']].map(([id, kind, pit]) => ({ id, kind, pit }));
+  assert.equal(nextId(list, 'gwl', 'Utara', 26), 'NGP_26_01', 'a new year starts again');
+  assert.equal(nextId([...list, { id: 'ngp_26_03', kind: 'gwl', pit: 'Selatan' }], 'gwl', 'Utara', 26), 'NGP_26_04', 'never one that is taken');
+  assert.equal(nextId(list, 'gwl', 'Utara', 25), 'NGP_25_08');
+  assert.equal(nextId(list, 'crack', 'Utara', 26), 'CM_P6_11');
+  assert.equal(nextId(list, 'crack', 'Selatan', 26), 'CM_S1_03');
+  assert.equal(nextId(list, 'drainhole', 'Utara', 26), '');
+});
+
+test('a new crack meter borrows the limits of its own pit first', () => {
+  const l = (n) => ({ rate: [n, n + 1, n + 2], total: [] });
+  const list = [{ id: 'A', kind: 'crack', pit: 'Selatan', limits: l(5), updated_at: '2026-12-24' }, { id: 'B', kind: 'crack', pit: 'Utara', limits: l(1), updated_at: '2026-12-01' }, { id: 'C', kind: 'crack', pit: 'Utara', limits: {}, updated_at: '2026-12-23' }];
+  assert.equal(borrowedLimits(list, 'Utara').from, 'B'); assert.equal(borrowedLimits(list, 'Lain').from, 'A'); assert.equal(borrowedLimits([], 'Utara'), null);
+});
+
+test('limits as an admin types them; anything unclear is refused instead of switching the warning off', () => {
+  for (const [t, v] of [['1, 2, 5', [1, 2, 5]], ['0,5; 1; 2', [0.5, 1, 2]], ['0,5, 1, 2,5', [0.5, 1, 2.5]], ['1,2,5', [1, 2, 5]], ['0.5 1 2', [0.5, 1, 2]], ['10', [10]], ['', []], ['5, 2, 1', null], ['satu', null], ['1, 2, 3, 4', null], ['1, 1, 2', null]]) assert.deepEqual(parseLimits(t), v, t);
 });

@@ -19,7 +19,7 @@ async def run():
         errors = []
         ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation={'latitude': LAT0, 'longitude': LON0, 'accuracy': 4}, permissions=['geolocation'])
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
-        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.wait_for_selector('#map canvas')
         await pg.click('[data-act=plus]'); await pg.click('[data-act=add-track]')
@@ -33,6 +33,12 @@ async def run():
         await pg.wait_for_function("parseInt(document.querySelector('#t-dist').textContent) >= 105", timeout=10000)
         d = await dist(pg)
         assert 105 <= d <= 115, d
+
+        # a point marked on the way: the recording goes on, and saving comes back to it
+        await pg.click('[data-act=mark]'); await pg.wait_for_selector('#note'); assert await pg.input_value('#e') != ''
+        await pg.click('[data-act=save]'); await pg.wait_for_function("location.hash === '#/track'"); await pg.wait_for_selector('#t-dist')
+        # looking at the map meanwhile: it says that a track is running, one tap from it
+        await pg.click('#back'); await pg.wait_for_selector('#rec-pill'); await pg.click('#rec-pill'); await pg.wait_for_selector('#t-dist')
 
         # reload mid-track: still running, same distance
         await pg.reload()
@@ -49,10 +55,12 @@ async def run():
         box = await pg.locator('[data-act=finish]').bounding_box()
         await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_timeout(1700); await pg.mouse.up()
         await pg.wait_for_selector('[data-act=save-server]')
+        # a call comes in before it is saved, the app is closed: the track is still there and offered again
+        await pg.reload(); await pg.wait_for_selector('h1:has-text("Track belum disimpan")'); d = await pg.inner_text('dl.cells dd >> nth=0'); assert 105 <= int(d.split()[0]) <= 115, d
         await pg.click('[data-act=save-server]')
-        await pg.wait_for_function("location.hash === '#/peta'")
-        await pg.goto(URL + '#/titik')
-        await pg.wait_for_selector('text=TR-01')
+        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=pin]'); assert await pg.locator('#rec-pill').count() == 0
+        await pg.goto(URL + '#/kirim')
+        await pg.wait_for_selector('#list >> text=TR-01')
         assert 'Track jalan' in await pg.inner_text('#list')
 
         # a second track, named by hand and kept on the phone only: it shows on the map and in Titik saya
@@ -81,11 +89,12 @@ async def run():
         # rename and restyle the phone-only track: blue, thick, dashed
         await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=garis]')
         await pg.locator('#list li', has_text='Jalan ke disposal').locator('[data-act=feat-edit]').click()
-        await pg.fill('#fe-name', 'Jalan hauling baru'); await pg.click('#sheet .sw:has(input[value="#2563eb"])')
-        await pg.select_option('#fe-w', '6'); await pg.select_option('#fe-dash', 'dash'); await pg.click('[data-act=feat-save]')
-        await pg.wait_for_selector('#list >> text=Jalan hauling baru')
+        await pg.fill('#name', 'Jalan hauling baru'); await pg.click('summary:has-text("Warna dan garis")'); await pg.click('.sw:has(input[value="#2563eb"])')
+        await pg.select_option('#fe-w', '6'); await pg.select_option('#fe-dash', 'dash'); await pg.click('[data-act=save]')
+        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_function("window.__map && window.__map.loaded()")
         await pg.wait_for_function('''window.__map.querySourceFeatures('features').some(f => f.properties.name === 'Jalan hauling baru' && f.properties.color === '#2563eb' && f.properties.w === 6 && f.properties.dash === 'dash')''')
         # hide it, then show it again
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=garis]'); await pg.wait_for_selector('#list >> text=Jalan hauling baru')
         row = pg.locator('#list li', has_text='Jalan hauling baru')
         await row.locator('[data-act=feat-vis]').click()
         await pg.wait_for_function("!window.__map.querySourceFeatures('features').some(f => f.properties.name === 'Jalan hauling baru')")
@@ -96,10 +105,16 @@ async def run():
         await pg.click('[data-act=layers]'); await pg.wait_for_selector('#sheet [data-act=pdf-pick]', timeout=8000)  # Lapisan opens on Peta, where imports are
         await pg.click('[data-act=close]')
 
+        # kept on the phone first, sent to the server later
+        await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=garis]'); await pg.locator('#list li', has_text='Jalan hauling baru').locator('[data-act=feat-edit]').click()
+        await pg.click('[data-act=to-server]'); await pg.wait_for_function("location.hash === '#/peta'")
+        await pg.wait_for_function("window.__memoryApi.features().then((fs) => fs.some((f) => f.name === 'Jalan hauling baru' && f.attrs.style.dash === 'dash'))")
+        assert await pg.evaluate("JSON.parse(localStorage.gp_tracks_local).length") == 0
+
         # location refused: clear message, nothing recorded
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915})
         pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))
-        await pg2.goto(URL); await pg2.fill('#code', 'GAM-7K3P-Q9XD'); await pg2.click('text=Hubungkan')
+        await pg2.goto(URL); await pg2.fill('#code', 'GAM-7K3P-Q9XD'); await pg2.click('[data-act=redeem]')
         await pg2.wait_for_function("location.hash === '#/peta'")
         await pg2.goto(URL + '#/track')
         await pg2.click('[data-act=start]')

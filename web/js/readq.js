@@ -4,7 +4,7 @@
 // its ID may belong to someone else's instrument.
 const KEY = 'readq';
 
-export function createReadingQueue(storage, api) {
+export function createReadingQueue(storage, api, keep = () => {}) { // keep(entry): into this phone's copy before it leaves the queue
   const load = () => { try { return JSON.parse(storage.get(KEY) || '[]'); } catch { return []; } };
   const save = (q) => storage.set(KEY, JSON.stringify(q));
   const put = (kind, key, row) => {
@@ -36,7 +36,7 @@ export function createReadingQueue(storage, api) {
       for (const { key } of [...waiting(load())].sort((a, b) => (b.kind === 'instrument') - (a.kind === 'instrument'))) {
         const e = waiting(load()).find((x) => x.key === key); if (!e) continue; // held or dropped meanwhile
         let refused = null;
-        try { await send(e); out.sent++; } catch (err) {
+        try { await send(e); out.sent++; keep(e); } catch (err) {
           if (err.code === 'offline' || err.code === 'revoked') return { ...out, error: err.code };
           refused = err.message; out.denied.push({ ...e, reason: refused });
         }

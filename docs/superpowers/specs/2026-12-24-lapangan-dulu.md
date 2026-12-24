@@ -26,6 +26,9 @@ instrumen sendiri; tampilan naik kelas, tidak seperti template AI, tetap sederha
 | 17 | Crack meter tanpa batas tampil "Normal" | "Batas belum diisi" |
 | 18 | GWL tanpa elevasi: muka air dihitung dari nol | bilang elevasi belum diisi |
 | 19 | Instrumen, bacaan, hujan tidak ikut cadangan | ikut |
+| 20 | Sinyal lemah: data sudah sampai ke server tapi hilang dari peta sampai daftar tim berhasil diunduh | yang diterima server langsung masuk ke salinan di HP |
+| 21 | Navigasi berhenti kalau di tengah jalan mencatat titik | navigasi tetap jalan sampai ditutup |
+| 22 | Track sedang direkam tidak terlihat dari peta | ada tandanya di peta, sekali ketuk kembali ke rekaman |
 
 ## Instrumen dari lapangan
 

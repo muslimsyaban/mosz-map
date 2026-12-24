@@ -1,35 +1,41 @@
-import { $, setBar, toast } from '../ui.js';
+import { $, esc, setBar, toast } from '../ui.js';
 
 export function kodeView(ctx) {
-  setBar('mosz map');
-  return `<div class="narrow">
-    <h1>Masuk tim</h1>
-    <p class="lead">Username atau kode diberikan oleh admin geotek. Cukup sekali di perangkat ini, setelah itu titik lapangan tersinkron otomatis.</p>
-    <label class="field">Username atau kode<input id="code" class="mono big" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+  setBar('mosz map'); document.body.classList.add('bare');
+  return `<div class="cover"><div class="cover-map" aria-hidden="true"></div>
+  <div class="cover-in">
+    <h1>mosz map</h1>
+    <p class="lead">Peta lapangan tim geoteknik</p>
+    ${ctx.notice ? `<p class="note bad" role="alert">${esc(ctx.notice)}</p>` : ''}
+    <label class="field">Username atau kode<input id="code" class="big" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next"></label>
     <label class="field">Password (kalau ada)<input id="codepw" type="password" autocomplete="current-password"></label>
     <label class="field">Nama perangkat ini<input id="devname" placeholder="contoh HP Syaban"></label>
-    <button class="btn primary" data-act="redeem">Hubungkan</button>
-    <p class="msg" id="kode-msg"></p>
-    <a class="link" href="#/masuk-admin">Masuk sebagai admin</a>
-    <a class="link" href="#/pembaruan">Cek pembaruan aplikasi</a>
-  </div>`;
+    <button class="btn primary big-btn" data-act="redeem">Masuk</button>
+    <p class="msg bad" id="kode-msg" role="alert"></p>
+    <p class="hint">Username atau kode diberikan admin geotek. Cukup sekali di perangkat ini.</p>
+    <div class="links"><a class="link" href="#/masuk-admin">Masuk sebagai admin</a><a class="link" href="#/pembaruan">Pembaruan aplikasi</a></div>
+  </div></div>`;
 }
 
+let busy = false;
 export const kodeActions = {
   async redeem(ctx) {
-    const msg = $('kode-msg'); msg.textContent = 'Menghubungkan...';
+    const msg = $('kode-msg'), code = $('code').value.trim(); if (busy) return;
+    if (!code) { msg.textContent = 'Isi username atau kode dulu.'; return $('code').focus(); }
+    busy = true; msg.textContent = 'Menghubungkan...';
     try {
-      const me = await ctx.api.redeem($('code').value, $('devname').value.trim(), $('codepw').value);
-      ctx.setMe(me); toast(`Terhubung sebagai ${me.name}`); ctx.go('#/');
+      const me = await ctx.api.redeem(code, $('devname').value.trim(), $('codepw').value);
+      ctx.setMe(me); await ctx.types(); // everything the form needs, now that there is signal
+      toast(`Masuk sebagai ${me.name}`); ctx.go('#/'); ctx.sync();
     } catch (e) {
       // show the server's reason: the generic text hid setup problems such as anonymous sign-in being off
       const m = e.message || '';
-      msg.textContent = e.code === 'offline' ? 'Tidak ada sinyal. Coba lagi saat ada internet.'
+      msg.textContent = e.code === 'offline' ? 'Tidak ada sinyal. Masuk pertama kali perlu internet; setelah itu aplikasi bisa dibuka tanpa sinyal.'
         : /signup/i.test(m) ? 'Pendaftaran baru dimatikan di Supabase. Nyalakan lagi Allow new users to sign up (Authentication, Sign In / Providers).'
         : /anonymous/i.test(m) ? 'Login anonim belum dinyalakan di Supabase (Authentication, Sign In / Providers, Allow anonymous sign-ins).'
         : /password/i.test(m) ? m
-        : /Kode tidak dikenal|nonaktif/i.test(m) ? 'Username atau kode tidak dikenal, atau sudah dinonaktifkan.'
+        : /Kode tidak dikenal|nonaktif|tidak aktif/i.test(m) ? 'Username atau kode tidak dikenal, atau sudah dinonaktifkan.'
         : `Gagal masuk: ${m}`;
-    }
+    } finally { busy = false; }
   },
 };

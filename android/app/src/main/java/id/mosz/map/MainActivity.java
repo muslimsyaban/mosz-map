@@ -1,14 +1,18 @@
 package id.mosz.map;
 
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.Window;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -19,10 +23,17 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GpsPlugin.class);
         registerPlugin(PdfTilesPlugin.class);
         registerPlugin(UpdaterPlugin.class);
+        registerPlugin(FilesPlugin.class);
         super.onCreate(savedInstanceState);
+        // white bars with dark icons, like the app's own header (from Android 15 on the root background below shows through instead)
+        Window w = getWindow();
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(w, w.getDecorView());
+        w.setStatusBarColor(Color.WHITE);
+        bars.setAppearanceLightStatusBars(true);
+        if (Build.VERSION.SDK_INT >= 27) { w.setNavigationBarColor(Color.WHITE); bars.setAppearanceLightNavigationBars(true); }
         if (Build.VERSION.SDK_INT >= 35) { // Android 15 draws the app under the clock and the keyboard: keep clear of both
             View root = findViewById(android.R.id.content);
-            root.setBackgroundColor(0xFF15181D);
+            root.setBackgroundColor(Color.WHITE);
             ViewCompat.setOnApplyWindowInsetsListener(root, (v, in) -> {
                 Insets i = in.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
                 v.setPadding(i.left, i.top, i.right, i.bottom);

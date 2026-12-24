@@ -86,3 +86,11 @@ test('a refused row can be sent again, changed, or dropped', async () => {
   ob.remove(b.id); assert.equal(ob.pending().length, 1, 'a row that was never sent can be dropped too');
   ok = true; assert.equal((await ob.flush()).applied, 1);
 });
+
+test('the server version is handed over before the row leaves the queue', async () => {
+  const store = memStore(), kept = [];
+  const api = { upsertFeatures: async (rows) => rows.map((r) => (r.note === 'tolak' ? { id: r.id, status: 'denied', row: null } : { id: r.id, status: 'applied', row: { id: r.id, name: 'P-01' } })) };
+  const ob = createOutbox(store, api, (rows) => kept.push([rows.map((r) => r?.name), ob.pending().length]));
+  ob.add({ note: 'a' }); ob.add({ note: 'tolak' }); await ob.flush();
+  assert.deepEqual(kept, [[['P-01', undefined], 2]]); assert.equal(ob.pending().length, 0);
+});

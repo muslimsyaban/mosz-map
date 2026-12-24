@@ -16,52 +16,49 @@ async def run():
         adm = await ctx.new_page(); adm.on('pageerror', lambda e: errors.append(str(e))); adm.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
         await adm.goto(URL + '#/masuk-admin')
         await adm.fill('#email', 'admin@demo'); await adm.fill('#pw', 'demo'); await adm.click('[data-act=login]')
-        await adm.wait_for_selector('h1:has-text("Anggota dan kode")')
+        await adm.wait_for_selector('h1:has-text("Anggota")')
         await adm.fill('#new-name', 'Anggota Baru'); await adm.select_option('#new-role', 'anggota'); await adm.select_option('#new-pit', 'Utara')
         await adm.click('text=Tambah anggota')
-        row = adm.locator('tr', has_text='Anggota Baru')
-        await row.locator('text=Buat kode').click()
-        await adm.wait_for_function("[...document.querySelectorAll('tr')].some(r => r.textContent.includes('Anggota Baru') && /GAM-[A-Z0-9]{4}-[A-Z0-9]{4}/.test(r.textContent))")
-        assert await row.locator('text=Buat kode').count() == 0  # one active code per member
-        first = re.search(r'GAM-[A-Z0-9]{4}-[A-Z0-9]{4}', await row.inner_text()).group(0)
-        await row.locator('text=Ganti kode').click()
-        await adm.wait_for_function("[...document.querySelectorAll('tr')].some(r => r.textContent.includes('Anggota Baru') && r.querySelectorAll('.code-line').length === 2)")
-        assert await row.locator('.code-line:has(.tag.ok)').count() == 1
-        code = await row.locator('.code-line:has(.tag.ok) .mono').inner_text()
-        assert code != first
-        assert re.fullmatch(rf'GAM-[{ALPH}]{{4}}-[{ALPH}]{{4}}', code), code
+        row = adm.locator('.mem', has_text='Anggota Baru'); on = row.locator('.m-code .code:not(.off)')
+        await row.locator('text=Buat kode').click(); await adm.wait_for_selector('#ask-in'); await adm.click('[data-ask=yes]')  # left empty: a random code
+        await on.wait_for(); assert await row.locator('text=Buat kode').count() == 0  # one active code per member
+        first = await on.inner_text(); assert re.fullmatch(rf'GAM-[{ALPH}]{{4}}-[{ALPH}]{{4}}', first), first
+        await row.locator('[data-act=row-open]').click(); await row.locator('text=Ganti kode').click()
+        await adm.click('[data-ask=yes]'); await adm.wait_for_selector('#ask-in'); await adm.click('[data-ask=yes]')
+        await adm.wait_for_function("document.querySelectorAll('.mem .m-code .code.off').length === 1")
+        assert await on.count() == 1; code = await on.inner_text(); assert code != first and re.fullmatch(rf'GAM-[{ALPH}]{{4}}-[{ALPH}]{{4}}', code), code
         await adm.goto(URL + '#/admin/jenis')
-        await adm.wait_for_selector('h1:has-text("Jenis titik dan garis")')
+        await adm.wait_for_selector('h1:has-text("Jenis dan izin")')
         await adm.check('input[data-type="rockmass"][data-name="Anggota Baru"]')
-        await adm.wait_for_timeout(200)
+        await adm.wait_for_selector('#toast.show >> text=izin dinyalakan')
         # member sees Rock mass
         mem = await ctx.new_page(); mem.on('pageerror', lambda e: errors.append(str(e)))
-        await mem.goto(URL); await mem.fill('#code', code); await mem.click('text=Hubungkan')
+        await mem.goto(URL); await mem.fill('#code', code); await mem.click('[data-act=redeem]')
         await mem.wait_for_function("location.hash === '#/peta'"); await mem.goto(URL + '#/catat')
-        await mem.wait_for_selector('text=Catat titik')
+        await mem.wait_for_selector('#note')
         assert 'Rock mass' in await mem.inner_text('#type')
         # member records then deletes a point; admin restores it
         await mem.select_option('#type', 'pengamatan'); await mem.fill('#e', '576861.4'); await mem.fill('#n', '129615.0')
-        await mem.click('text=Simpan titik'); await mem.wait_for_selector('text=P-01')
-        mem.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await mem.click('[data-act="del"]'); await mem.wait_for_selector('text=Belum ada titik')
+        await mem.click('[data-act=save]'); await mem.wait_for_function("window.__memoryApi.features().then((f) => f.length === 1)")
+        fid = await mem.evaluate("window.__memoryApi.features().then((f) => f[0].id)")
+        await mem.goto(URL + f'#/catat?id={fid}'); await mem.click('[data-act=remove]'); await mem.click('[data-ask=yes]')
+        await mem.wait_for_function("window.__memoryApi.features().then((f) => f.length === 0)")
         await adm.goto(URL + '#/admin/riwayat'); await adm.wait_for_selector('text=P-01')
         await adm.click('[data-act=restore]'); await adm.wait_for_timeout(200)
-        await mem.reload(); await mem.goto(URL + '#/titik'); await mem.wait_for_selector('text=P-01')
-        # revoke: next upload is refused, data stays queued
-        await adm.goto(URL + '#/admin'); await adm.wait_for_selector('text=Anggota Baru')
-        await adm.locator('tr', has_text='Anggota Baru').locator('text=Nonaktifkan').click()
-        await adm.wait_for_selector('span.tag.bad:has-text("Nonaktif")')
-        await mem.goto(URL + '#/catat'); await mem.wait_for_selector('#type')
-        await mem.fill('#e', '576861.4'); await mem.fill('#n', '129615.0'); await mem.click('text=Simpan titik')
-        await mem.wait_for_selector('text=Kode dinonaktifkan admin')
-        assert 'Belum terkirim' in await mem.inner_text('#list')
+        await mem.reload(); await mem.goto(URL + '#/data'); await mem.wait_for_selector('#rows >> text=P-01')
+        # code switched off while the app is open: the next upload is refused, the person is told, the data waits on the phone
+        await adm.goto(URL + '#/admin'); await row.locator('[data-act=row-open]').click(); await row.locator('text=Nonaktifkan').click(); await adm.click('[data-ask=yes]')
+        await adm.wait_for_function("document.querySelectorAll('.mem .m-code .code.off').length === 2")
+        await mem.goto(URL + '#/catat'); await mem.wait_for_selector('#note'); await mem.wait_for_timeout(3100)
+        await mem.fill('#e', '576861.4'); await mem.fill('#n', '129615.0'); await mem.click('[data-act=save]')
+        await mem.wait_for_selector('#code'); assert 'tetap aman di HP' in await mem.inner_text('#view'), await mem.inner_text('#view')
+        assert await mem.evaluate("JSON.parse(localStorage.gp_outbox).length") == 1
         async with adm.expect_download() as dl:
             await adm.click('[data-act=backup]')
         assert (await dl.value).suggested_filename.startswith('cadangan-')
         # guest: view only
         gst = await ctx.new_page(); gst.on('pageerror', lambda e: errors.append(str(e)))
-        await gst.goto(URL + '#/kode'); await gst.fill('#code', 'GAM-TAMU-2345'); await gst.click('text=Hubungkan')
+        await gst.goto(URL + '#/kode'); await gst.fill('#code', 'GAM-TAMU-2345'); await gst.click('[data-act=redeem]')
         await gst.wait_for_timeout(300)
         await gst.goto(URL + '#/catat'); await gst.wait_for_selector('text=Akun ini hanya untuk melihat data')
         await b.close()

@@ -24,7 +24,7 @@ async def run():
         errors = []
         ctx = await b.new_context(viewport={'width': 800, 'height': 900})  # no GPS: the map is moved by hand
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
-        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.wait_for_function("window.__map && window.__map.loaded()")
 
@@ -60,24 +60,23 @@ async def run():
         await pg.evaluate("window.__map.fitBounds(window.__map.getStyle().sources[Object.keys(window.__map.getStyle().sources).find(k => k.startsWith('pdf-'))].bounds, { duration: 0 })")
         await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000)
         await pg.wait_for_timeout(800)
-        r, g, bl = await pixel(pg, 576600, 129550)
+        r, g, bl = await pixel(pg, 576587, 129537)  # not on a grid line
         assert abs(r - 0xd9) < 20 and abs(g - 0xeb) < 20, ('pale frame fill expected', (r, g, bl))
         outside = await pixel(pg, 576300, 129333)  # left of the frame: page white must be clipped away
         assert outside != (255, 255, 255), ('frame not clipped', outside)
 
         # clear close-zoom detail: z18+ tiles go, overview and field zoom stay
         await pg.click('[data-act=layers]')
-        await pg.wait_for_selector('#sheet [data-act=map-clear]')
+        await pg.click('#sheet li:has([data-map]) summary'); await pg.wait_for_selector('#sheet [data-act=map-clear]')
         assert 'MB' in await pg.inner_text('#sheet .lrow small')
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await pg.click('#sheet [data-act=map-clear]')
+        await pg.click('#sheet [data-act=map-clear]'); await pg.click('[data-ask=yes]')
         await pg.wait_for_selector('text=Detail zoom dekat dihapus')
         keys = await pg.evaluate("window.__tileKeys()")
         assert not any(int(k.split('/')[1]) >= 18 for k in keys) and any(k.split('/')[1] == '17' for k in keys), 'only close zoom removed'
 
         # rename
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept('Pit Utara Des')))
-        await pg.click('#sheet [data-act=map-rename]')
+        await pg.click('#sheet li:has([data-map]) summary'); await pg.click('#sheet [data-act=map-rename]'); assert await pg.input_value('#ask-in') == 'mini-geo'
+        await pg.fill('#ask-in', 'Pit Utara Des'); await pg.press('#ask-in', 'Enter')
         await pg.wait_for_selector('#sheet >> text=Pit Utara Des')
 
         # a second map; order: the newer one on top, then moved down
@@ -86,16 +85,16 @@ async def run():
         order = await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).map(l => l.id)")
         assert len(order) == 2
         newest = order[1]  # drawn last = on top
-        await pg.click(f'#sheet [data-act=map-down][data-map="{newest[4:]}"]')
+        await pg.click(f'#sheet li:has([data-map="{newest[4:]}"]) summary'); await pg.click(f'#sheet [data-act=map-down][data-map="{newest[4:]}"]')
         await pg.wait_for_function(f"window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-'))[0].id === '{newest}'")
         order2 = await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).map(l => l.id)")
         assert order2 == [order[1], order[0]], (order, order2)
-        await pg.goto(URL + '#/titik'); await pg.goto(URL + '#/peta')
+        assert await pg.is_visible(f'#sheet [data-act=map-down][data-map="{newest[4:]}"]')  # its settings stay open for the next tap
+        await pg.goto(URL + '#/data'); await pg.wait_for_selector('#rows', state='attached'); await pg.goto(URL + '#/peta')
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).length === 2")
         assert await pg.evaluate("window.__map.getStyle().layers.filter(l => l.id.startsWith('pdf-')).map(l => l.id)") == order2, 'order kept after reopening'
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await pg.click('[data-act=layers]'); await pg.wait_for_selector(f'#sheet [data-act=map-del][data-map="{newest[4:]}"]')
-        await pg.click(f'#sheet [data-act=map-del][data-map="{newest[4:]}"]')
+        await pg.click('[data-act=layers]'); await pg.click(f'#sheet li:has([data-map="{newest[4:]}"]) summary')
+        await pg.click(f'#sheet [data-act=map-del][data-map="{newest[4:]}"]'); await pg.click('[data-ask=yes]')
         await pg.wait_for_function(f"!window.__map.getLayer('{newest}')")
         await pg.click('[data-act=close]')
 
@@ -111,19 +110,18 @@ async def run():
 
         # opacity, hide, survives reopening the map, delete
         await pg.click('[data-act=layers]')
-        await pg.wait_for_selector('#sheet input[type=range]')
+        await pg.click('#sheet li:has([data-map]) summary'); await pg.wait_for_selector('#sheet input[type=range]')
         await pg.eval_on_selector('#sheet input[type=range]', "el => { el.value = 0; el.dispatchEvent(new Event('input', { bubbles: true })); }")
         lid = await pg.evaluate("window.__map.getStyle().layers.find(l => l.id.startsWith('pdf-')).id")
         assert await pg.evaluate(f"window.__map.getPaintProperty('{lid}', 'raster-opacity')") == 0
         await pg.uncheck('#sheet input[type=checkbox][data-map]')
         assert await pg.evaluate(f"window.__map.getLayoutProperty('{lid}', 'visibility')") == 'none'
-        await pg.goto(URL + '#/titik'); await pg.goto(URL + '#/peta')
+        await pg.goto(URL + '#/data'); await pg.wait_for_selector('#rows', state='attached'); await pg.goto(URL + '#/peta')
         await pg.wait_for_function("window.__map && window.__map.loaded()")
         await pg.wait_for_function(f"window.__map.getLayer('{lid}') && window.__map.getLayoutProperty('{lid}', 'visibility') === 'none'")
         await pg.click('[data-act=layers]')
-        await pg.wait_for_selector('#sheet [data-act=map-del]')
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await pg.click('#sheet [data-act=map-del]')
+        await pg.click('#sheet li:has([data-map]) summary')
+        await pg.click('#sheet [data-act=map-del]'); await pg.click('[data-ask=yes]')
         await pg.wait_for_function(f"!window.__map.getLayer('{lid}')")
         await pg.wait_for_selector('#sheet [data-act=map-del]', state='detached')  # list re-drawn after the delete finished
         assert await pg.evaluate("window.__listMaps().then(m => m.length)") == 0

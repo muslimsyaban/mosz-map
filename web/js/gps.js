@@ -8,15 +8,16 @@ const nativeGps = () => (globalThis.window?.Capacitor?.isNativePlatform?.() ? wi
 // Error codes follow the browser: 1 refused, 2 unavailable, 3 timeout (keep waiting)
 export function watchPosition(onFix, onError = () => {}, geo = globalThis.navigator?.geolocation, plugin = nativeGps()) {
   if (plugin) { // APK: Android GPS + network directly; the WebView's own geolocation can hang on phones without Google services
-    let handle = null, stopped = false;
-    (async () => {
-      try {
-        handle = await plugin.addListener('fix', onFix);
-        if (stopped) return handle.remove();
-        await plugin.watch();
-      } catch (e) { onError({ code: e?.code === 'DENIED' ? 1 : 2, message: e?.message }); }
-    })();
-    return () => { stopped = true; plugin.unwatch().catch(() => {}).finally(() => handle?.remove()); };
+    let handle = null, stopped = false, again = null;
+    const begin = async () => {
+      try { await plugin.watch(); } catch (e) {
+        onError({ code: e?.code === 'DENIED' ? 1 : 2, message: e?.message });
+        if (e?.code !== 'DENIED' && !stopped) again = setTimeout(begin, 4000); // Lokasi was off on the phone: goes on by itself once it is on
+      }
+    };
+    // `age` says how old the fix is whatever the phone's clock says; Android's first one can be from hours ago
+    plugin.addListener('fix', (f) => onFix(f.age == null ? f : { ...f, t: Date.now() - f.age })).then((h) => { handle = h; if (stopped) h.remove(); else begin(); });
+    return () => { stopped = true; clearTimeout(again); plugin.unwatch().catch(() => {}).finally(() => handle?.remove()); };
   }
   if (!geo) { onError({ code: 2 }); return () => {}; }
   const id = geo.watchPosition((p) => onFix(toFix(p)), onError, GEO_OPTS);

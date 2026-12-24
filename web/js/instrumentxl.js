@@ -1,6 +1,6 @@
 // The owner's three instrument workbooks: read them (first import, with history) and write the same layouts (export).
 // Uses the global XLSX (vendored SheetJS), so it runs in the browser and in Node. Pure, tested in node.
-import { gwlRows, crackRows, drainRows, crackLevel, LEVELS } from './instruments.js';
+import { gwlRows, crackRows, drainRows, crackLevel, LEVELS, hasLimits } from './instruments.js';
 
 const X = () => globalThis.XLSX;
 const pad = (n) => String(n).padStart(2, '0');
@@ -132,7 +132,7 @@ export function writeInstrumentBook(kind, instruments, readings, rainfall = []) 
       add(sheet([['FORM PENGUKURAN CRACK'], ['x', ':', i.e, 'ID Crack Meter', `: ${i.id}`], ['y', ':', i.n, 'Lokasi', `: ${i.location || (i.pit ? `Pit ${i.pit}` : '')}`], ['z', ':', i.z], [],
         ['No', 'Tanggal', 'Field Measurement (cm)', null, 'Total Pergerakan Harian', null, 'Total Displacement'],
         ['No', 'Tanggal', 'Horizontal', 'Vertikal', 'Δ H', 'Δ V', 'Laju per hari (cm/hari)', 'Total Displacement (cm)', 'Status'],
-        ...rs.map((r, k) => [k + 1, r.date, r.h, r.v, r.dh, r.dv, r.rate, r.total, LEVELS[crackLevel(r, i.limits)].label])], [1], 7), i.id);
+        ...rs.map((r, k) => [k + 1, r.date, r.h, r.v, r.dh, r.dv, r.rate, r.total, hasLimits(i.limits) ? LEVELS[crackLevel(r, i.limits)].label : 'Batas belum diisi'])], [1], 7), i.id);
     }
   }
   return new Uint8Array(X().write(wb, { type: 'array', bookType: 'xlsx' }));

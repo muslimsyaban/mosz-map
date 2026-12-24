@@ -2,7 +2,7 @@
 const KEY = 'outbox';
 const BATCH = 60000; // characters per request: on weak signal a small part that arrives beats a big one that never does
 
-export function createOutbox(storage, api) {
+export function createOutbox(storage, api, keep = () => {}) { // keep(rows): the server's version goes into this phone's copy before the row leaves here
   const read = (k) => { try { return JSON.parse(storage.get(k) || '[]'); } catch { return []; } };
   const load = () => read(KEY), denied = () => read('denied');
   const save = (rows) => storage.set(KEY, JSON.stringify(rows)), saveDenied = (rows) => storage.set('denied', JSON.stringify(rows));
@@ -33,6 +33,7 @@ export function createOutbox(storage, api) {
           else if (r.status === 'stale') out.stale.push(r.row);
           else bad.push(rows.find((x) => x.id === r.id));
         }
+        keep(res.map((r) => r.row));
         if (bad.length) { out.denied.push(...bad); saveDenied([...denied().filter((x) => !done.has(x.id)), ...bad]); }
         save(load().filter((x) => !done.has(x.id) || x.updated_at !== rows.find((y) => y.id === x.id)?.updated_at)); // changed while the upload was running: stays queued
       }

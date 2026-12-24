@@ -8,6 +8,7 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -39,7 +40,7 @@ public class GpsPlugin extends Plugin {
     private boolean liveWanted = false; // paused with the app, resumed after
 
     private final LocationListener liveListener = new LocationListener() {
-        @Override public void onLocationChanged(Location l) { notifyListeners("fix", fix(l)); }
+        @Override public void onLocationChanged(Location l) { notifyListeners("fix", aged(l)); }
         @Override public void onStatusChanged(String p, int s, Bundle b) {}
         @Override public void onProviderEnabled(String p) {}
         @Override public void onProviderDisabled(String p) {}
@@ -53,6 +54,11 @@ public class GpsPlugin extends Plugin {
         o.put("acc", l.hasAccuracy() ? l.getAccuracy() : 999);
         o.put("alt", l.hasAltitude() ? l.getAltitude() : JSONObject.NULL);
         return o;
+    }
+
+    // how old it is in ms, by the phone's own running time: its wall clock can be wrong
+    static JSObject aged(Location l) {
+        return fix(l).put("age", (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000L);
     }
 
     @PluginMethod
@@ -88,7 +94,7 @@ public class GpsPlugin extends Plugin {
                 Location last = lm.getLastKnownLocation(p);
                 if (last != null && (best == null || last.getTime() > best.getTime())) best = last;
             }
-            if (best != null) notifyListeners("fix", fix(best)); // show something at once; fresh fixes follow
+            if (best != null) notifyListeners("fix", aged(best)); // show something at once; fresh fixes follow
         } catch (SecurityException e) {
             live = null;
         }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
 const sh = (c) => execSync(c, { encoding: 'utf8', timeout: 20000 }).trim();
-setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 660000).unref();
+setTimeout(() => { console.log('FAIL whole test timed out'); process.exit(2); }, 840000).unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const focused = () => sh('adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true');
 const inApp = () => focused().includes('id.mosz.map');
@@ -78,6 +78,7 @@ async function tapEl(sel) {
   // scroll only the panel the element sits in (as a thumb would), then make sure nothing covers it
   const r = await js(`(() => { const el = document.querySelector('${sel}'); if (!el) return null; const box = el.closest('.sheet');
     if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
+    else if (!el.closest('.save, .ask, header, .mapwrap')) el.scrollIntoView({ block: 'center' });
     return { d: devicePixelRatio, w: innerWidth, h: innerHeight }; })()`);
   if (!r) return false;
   await sleep(500);
@@ -93,6 +94,14 @@ async function tapEl(sel) {
   sh(`adb shell input tap ${x} ${y}`);
   return true;
 }
+// type into a field with the phone's own keyboard: tap it, type, close the keyboard
+async function typeIn(sel, text) {
+  if (!(await tapEl(sel))) return false;
+  await sleep(1200); sh(`adb shell input text ${text}`); await sleep(700);
+  if (/mInputShown=true/.test(sh('adb shell dumpsys input_method | grep -m1 -o "mInputShown=[a-z]*" || true'))) { sh('adb shell input keyevent 4'); await sleep(900); } // Back first closes the keyboard
+  return (await js(`document.querySelector('${sel}').value`)) === text;
+}
+const cells = () => js("[...document.querySelectorAll('#cc-cells > div')].filter((d) => d.offsetParent).map((d) => [...d.children].map((x) => x.textContent).join(' ')).join(', ')");
 // tap a point of the page (CSS pixels) on the real screen, e.g. a marker on the map
 async function tapAt(cssX, cssY) {
   const r = await js('({ w: innerWidth })');
@@ -104,6 +113,7 @@ async function tapAt(cssX, cssY) {
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
+sh('adb exec-out screencap -p > emu-masuk.png'); // the first thing people see, against the live server's address
 console.log('pages:', await (await fetch('http://127.0.0.1:9222/json').catch(() => null))?.text?.());
 await connect();
 await cdp('Runtime.enable');
@@ -187,8 +197,8 @@ for (let i = 0; i < 4; i++) { await sleep(1500); await ping(`${(i + 1) * 1.5} s 
 console.log('  readout timing:', await js(`(async () => { const { listDesigns } = await import('./js/tilestore.js'); const { designReadout } = await import('./js/designmap.js');
   const d = await listDesigns(), t = performance.now(), line = designReadout(d, 577000, 129110); return JSON.stringify({ n: d.length, ms: Math.round(performance.now() - t), line }); })()`));
 console.log(sh("adb logcat -d | grep -iE 'ANR|not responding|FATAL|Choreographer.*Skipped' | tail -5 || true"));
-const readout = await js("[document.querySelector('#cc-dsg'), document.querySelector('#cc-z')].map((el) => el.hidden ? '(hidden)' : el.textContent).join(' | ')");
-check(readout === 'Crest 10 m S · Toe 10 m U | Z desain 115,0', `crosshair readout: ${readout}`);
+const readout = await cells();
+check(readout === 'Crest 10 m S, Toe 10 m U, Desain 115,0', `crosshair readout: ${readout}`);
 sh('adb exec-out screencap -p > emu-design.png');
 
 // 4c. EOM (XYZ) through the picker, built in a worker; Z under the crosshair 2 m above the design
@@ -202,8 +212,8 @@ check(eomMsg.includes('mini-eom siap dipakai'), `EOM imported (${eomMsg})`);
 await js("document.querySelector('[data-act=close]')?.click()"); await sleep(600);
 await js(`import('./js/utm.js').then(({ fromUtm50 }) => { const p = fromUtm50(577000, 129110); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })`);
 await sleep(1500);
-const zline = await js("document.querySelector('#cc-z').hidden ? '(hidden)' : document.querySelector('#cc-z').textContent");
-check(zline === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0', `EOM line: ${zline}`);
+const zline = await cells();
+check(zline === 'Crest 10 m S, Toe 10 m U, Desain 115,0, EOM 117,0, Selisih +2,0', `title block: ${zline}`);
 sh('adb exec-out screencap -p > emu-eom.png');
 const relief = await js(`(async () => {
   const [{ listSurfaces }, { reliefTile }, { fromUtm50 }] = await Promise.all([import('./js/tilestore.js'), import('./js/surfacemap.js'), import('./js/utm.js')]);
@@ -220,7 +230,8 @@ check(relief > 1000, `relief tile drawn in this WebView (${relief} shaded pixels
 await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
   const m = (await api.codes()).find((c) => c.code === 'GAM-7K3P-Q9XD').member_id; await api.setPermission(m, 'rockmass', true, true);
   await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
-await js("location.hash = '#/catat'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
+await js("location.hash = '#/peta'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
+await until("JSON.parse(localStorage.gp_types || '[]').some((t) => t.code === 'rockmass')", 20000); await js("location.hash = '#/catat'");
 await until("!!document.querySelector('#type option[value=rockmass]')", 20000);
 await js("(() => { const t = document.querySelector('#type'); t.value = 'rockmass'; t.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#e').value = '577000'; document.querySelector('#n').value = '129300'; document.querySelector('[data-act=save]').click(); })()");
 await until("window.__memoryApi.features().then((fs) => fs.some((f) => f.type_code === 'rockmass'))", 20000);
@@ -263,7 +274,7 @@ await js(`(async () => { const api = window.__memoryApi; await api.signOut(); aw
   await api.saveReadings([{ instrument_id: 'CM_P6_01', date: '2026-10-08', vals: { h: 6.3, v: 6 } }, { instrument_id: 'CM_P6_01', date: '2026-10-09', vals: { h: 13.9, v: 13.2 } }]);
   const m = (await api.codes()).find((c) => c.code === 'GAM-7K3P-Q9XD').member_id; await api.setPermission(m, 'crack', true, true);
   await api.signOut(); await api.redeem('GAM-7K3P-Q9XD', 'emu'); return 1; })()`);
-await js("location.hash = '#/titik'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
+await js("location.hash = '#/data'; location.reload()"); await sleep(4000); await connect(); await cdp('Runtime.enable');
 await js("location.hash = '#/peta'");
 await until("window.__map && window.__map.loaded() && !!window.__map.getLayer('inst')", 30000);
 if (await js("document.querySelector('#btn-follow')?.classList.contains('on')")) await tapEl('#btn-follow'); // stop following GPS, as a finger pan would
@@ -321,7 +332,7 @@ const dms = await js("document.querySelector('#cc-en').textContent");
 check(/^\d+°\d\d'\d\d\.\d" [NS], \d+°\d\d'\d\d\.\d" [EW]$/.test(dms), `coordinate bar shows DMS (${dms})`);
 await tapEl('#center-chip'); await until("!!document.querySelector('#sheet [data-f=utm]')", 10000); await tapEl('#sheet [data-f=utm]'); await sleep(800);
 const utm = await js("document.querySelector('#cc-en').textContent"); // the emulator's GPS is in California, zone 10N
-check(/^\d+[NS] E \d{6}  N \d+$/.test(utm), `back to UTM, zone named (${utm})`);
+check(/^E \d{6} N \d+ \d+[NS]$/.test(utm.replace(/\s+/g, ' ')), `back to UTM, zone named (${utm})`);
 
 // 4j. satellite on Chrome 91: the layer goes in at the bottom with its credit (Esri also serves tiles for this made-up key)
 await js("document.querySelector('[data-act=layers]').click()"); await until("document.querySelector('#bm-sel') && !document.querySelector('#bm-sel').options[1].disabled", 15000);
@@ -335,7 +346,7 @@ await js("(() => { const s = document.querySelector('#bm-sel'); s.value = ''; s.
 // 4i. Ubah on a real point with finger taps: blue star; a phone-only track drawn thick and dashed (data-driven dash on this WebView)
 await js(`localStorage.setItem('gp_tracks_local', JSON.stringify([{ id: 'emu-track', name: 'Track emu', startedAt: Date.now(), distance: 100,
   line: [[576950, 129250], [577050, 129350]], style: { color: '#7c3aed', width: 6, dash: 'dash' } }]))`);
-await js("location.hash = '#/titik'"); await sleep(500); await js("location.hash = '#/peta'");
+await js("location.hash = '#/data'"); await sleep(500); await js("location.hash = '#/peta'");
 await until('window.__map && window.__map.loaded()', 20000);
 await js("(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(1500);
 check(await tapEl('[data-act=layers]'), 'tapped Lapisan');
@@ -343,21 +354,44 @@ await until("!!document.querySelector('#sheet [data-tab=titik]')", 10000); await
 check(await tapEl('#sheet [data-tab=titik]'), 'tapped the Titik tab');
 await until(`!!document.querySelector('#list li[data-id="${rmId}"] [data-act=feat-edit]')`, 10000);
 check(await tapEl(`#list li[data-id="${rmId}"] [data-act=feat-edit]`), 'tapped Ubah on our rock mass point');
-await until("!!document.querySelector('#fe-sym')", 10000);
-check(await tapEl('#sheet .sw input[value="#2563eb"]'), 'tapped the blue swatch');
+await until("!!document.querySelector('#fe-sym')", 10000); await sleep(500);
+check(await tapEl('#look summary'), 'opened Warna dan simbol'); await sleep(500);
+check(await tapEl('.sw input[value="#2563eb"]'), 'tapped the blue swatch');
 await js("(() => { const s = document.querySelector('#fe-sym'); s.value = 'star'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()"); // a native <select> list is Android's own UI
-check(await tapEl('[data-act=feat-save]'), 'tapped Simpan');
-await until("document.querySelector('#sheet .tab.on')?.textContent === 'Titik'", 10000);
-await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(800);
+check(await tapEl('[data-act=save]'), 'tapped Simpan');
+await until("location.hash === '#/peta' && window.__map && window.__map.loaded()", 20000);
 if (await js("document.querySelector('#btn-follow')?.classList.contains('on')")) await tapEl('#btn-follow'); // GPS follow would pull the map back to the emulator's position
 await js("(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(2500);
-const drawn = await js(`JSON.stringify({ star: window.__map.hasImage('sym:star:#2563eb:0') || window.__map.hasImage('sym:star:#2563eb:1'),
+const drawn = await js(`JSON.stringify({ star: window.__map.hasImage('sym:star:#2563eb:0:rockmass') || window.__map.hasImage('sym:star:#2563eb:1:rockmass'),
   pts: window.__map.queryRenderedFeatures({ layers: ['pts'] }).filter((f) => f.properties.sym === 'star').length,
   dashed: window.__map.queryRenderedFeatures({ layers: ['lines'] }).filter((f) => f.properties.dash === 'dash' && f.properties.w === 6).length })`);
 const dr = JSON.parse(drawn);
 check(dr.star && dr.pts > 0, `our point drawn as a blue star (${drawn})`);
 check(dr.dashed > 0, `phone-only track drawn thick and dashed (${drawn})`);
 sh('adb exec-out screencap -p > emu-style.png');
+
+// 4l. a member with permission puts in a new crack meter himself, typing on the phone's keyboard
+await js("(() => { const p = window.__fromUtm(577040, 129280); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(1000);
+check(await tapEl('[data-act=plus]'), 'tapped +'); await until("!!document.querySelector('.tile[data-type=crack]')", 10000); await sleep(600);
+sh('adb exec-out screencap -p > emu-tambah.png');
+check(await tapEl('.tile[data-type=crack]'), 'tapped Crack meter'); await until("!!document.querySelector('#fr-h')", 10000); await sleep(600);
+check(await tapEl('[data-act=id-next]') && await js("document.querySelector('#name').value") === 'CM_P6_02', `the next ID is filled in (${await js("document.querySelector('#name').value")})`);
+check(await typeIn('#fr-h', '2.5') && await typeIn('#fr-v', '1'), 'typed the first reading with the keyboard');
+sh('adb exec-out screencap -p > emu-form.png');
+check(await tapEl('[data-act=save]'), 'tapped Simpan'); await until("location.hash === '#/peta'", 10000); await sleep(2500);
+const cm = await js("Promise.all([window.__memoryApi.instruments(), window.__memoryApi.readings()]).then(([is, rs]) => { const i = is.find((x) => x.id === 'CM_P6_02'); return JSON.stringify(i && [Math.round(i.e), Math.round(i.n), i.limits.rate, rs.find((r) => r.instrument_id === i.id)?.vals]); })");
+check(cm === '[577040,129280,[1,2,5],{"h":2.5,"v":1}]', `instrument and first reading on the server, limits taken from CM_P6_01 (${cm})`);
+
+// 4m. the table saved as a file on the phone, in Download, as any app would
+await js("location.hash = '#/data'"); await until("!!document.querySelector('#rows tr')", 15000); await sleep(600);
+sh('adb exec-out screencap -p > emu-data.png');
+check(await tapEl('[data-act=xlsx]'), 'tapped Excel'); await until("!!document.querySelector('#ask')", 20000);
+const files = sh('adb shell ls -l /sdcard/Download/ | grep Data_lapangan || true');
+check(/Data_lapangan_titik_[\d-]+\.xlsx/.test(files) && +files.trim().split(/\s+/)[4] > 4000, `Excel file in Download (${files})`);
+sh('adb exec-out screencap -p > emu-simpan-file.png');
+check(await tapEl('[data-ask=yes]'), 'tapped Bagikan'); let share = false; for (let i = 0; i < 15 && !share; i++) { await sleep(1000); share = /chooser|resolver/i.test(focused()); }
+check(share, `Android's share sheet opens (${focused().split('\n')[0]})`); sh('adb shell input keyevent 4'); await sleep(1500);
+await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000);
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);

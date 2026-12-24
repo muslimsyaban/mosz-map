@@ -45,3 +45,30 @@ export function drainRows(inst, readings, rain = []) {
     return { date, debit: vals.debit ?? null, hours: r?.hours ?? null, rain: r?.mm ?? null };
   });
 }
+
+// what a reading of each kind holds
+export const FIELDS = { gwl: [['depth', 'Water depth', 'm']], drainhole: [['debit', 'Debit', 'liter/detik']], crack: [['h', 'Horizontal', 'cm'], ['v', 'Vertikal', 'cm']] };
+
+const NUMBERED = /^(.*?)(\d+)$/;
+// the ID that comes after the last one of this kind (in this pit when there is one): NGP_25_07 in 2026 -> NGP_26_01, CM_P6_07 -> CM_P6_08
+export function nextId(list, kind, pit, year = new Date().getFullYear() % 100) {
+  const of = list.filter((i) => i.kind === kind && NUMBERED.test(i.id)), here = of.filter((i) => i.pit === pit);
+  const last = (here.length ? here : of).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })).pop(); if (!last) return '';
+  const [, old, no] = last.id.match(NUMBERED), stem = old.replace(/_(2\d)_$/, (m, y) => (Number(y) < year ? `_${year}_` : m));
+  const used = list.map((i) => i.id.match(NUMBERED)).filter((m) => m && m[1].toUpperCase() === stem.toUpperCase()).map((m) => Number(m[2]));
+  return stem + String(Math.max(0, ...used) + 1).padStart(no.length, '0');
+}
+
+export const hasLimits = (l) => ['rate', 'total'].some((k) => Array.isArray(l?.[k]) && l[k].some((x) => x != null));
+// a new crack meter starts with the warning limits of the newest one in its pit (or anywhere); null when nobody set any
+export function borrowedLimits(list, pit) {
+  const of = list.filter((i) => i.kind === 'crack' && hasLimits(i.limits)).sort((a, b) => (b.pit === pit) - (a.pit === pit) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  return of[0] ? { from: of[0].id, limits: of[0].limits } : null;
+}
+
+// the admin's three limits as typed: "1, 2, 5", "0,5; 1; 2", "1,2,5". [] when empty, null when it is not three rising numbers (or fewer)
+export function parseLimits(text) {
+  const s = String(text || '').trim(); if (!s) return [];
+  const parts = (s.includes(';') ? s.split(';') : /\s/.test(s) ? s.split(/,?\s+/) : s.split(',')).map((x) => x.trim()).filter(Boolean), v = parts.map((x) => Number(x.replace(',', '.')));
+  return v.length <= 3 && v.every((x, i) => x >= 0 && (!i || x > v[i - 1])) ? v : null;
+}

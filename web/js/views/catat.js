@@ -1,34 +1,75 @@
-import { $, esc, setBar, toast, PITS, fmtTime } from '../ui.js';
+// One form for everything recorded in the field: a new point, a line just drawn, a new instrument with its first reading,
+// and correcting any of them later.   #/catat?e=&n=&type=   ?garis&type=   ?id=<point, line, track>   ?iid=<instrument>
+import { $, esc, setBar, toast, ask, num, numEN, today, PITS, READONLY } from '../ui.js';
 import { toUtm50, toUtm, fromUtm, fromUtm50, zoneOf, zoneName } from '../utm.js';
 import { watchPosition } from '../gps.js';
+import { badge, icon } from '../icons.js';
+import { TYPE_COLORS, STYLE, styleOf } from '../maplayers.js';
+import { FIELDS, nextId, borrowedLimits } from '../instruments.js';
+import { instData, pullInst, KIND_COLOR, canFix } from './instrumen.js';
+import { updateLocalTrack, deleteLocalTrack } from './track.js';
+import { listSurfaces } from '../tilestore.js';
+import { surfaceZ } from '../surfacemap.js';
 
-const READONLY = ['tamu', 'kantor'];
+const LAST = 'gp_last', DRAFT = 'gp_draft_line';
+const json = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+let F = null; // the form on screen: { f, inst, line, types, insts, busy, stopGps }
 
-function fieldInput(f) {
-  const id = `f-${f.key}`;
-  if (f.type === 'choice') return `<label class="field">${esc(f.label)}<select id="${id}" data-attr="${f.key}"><option value=""></option>${f.options.map((o) => `<option>${esc(o)}</option>`).join('')}</select></label>`;
-  return `<label class="field">${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ''}<input id="${id}" data-attr="${f.key}" ${f.type === 'number' ? 'inputmode="decimal"' : ''}></label>`;
+const colorOf = (t) => KIND_COLOR[t] || TYPE_COLORS[t] || '#4b5f6b';
+const opt = (o, cur) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${String(k) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
+const typeNow = () => F.types.find((t) => t.code === ($('type')?.value || F.f?.type_code || F.inst?.kind));
+
+function fieldInput(f, v = '') {
+  const label = `${esc(f.label)}${f.unit ? ` <small>${esc(f.unit)}</small>` : ''}`;
+  if (f.type === 'choice') return `<label class="field"><span>${label}</span><select data-attr="${f.key}">${['', ...f.options].map((o) => `<option ${o === String(v) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+  return `<label class="field${f.type === 'number' ? '' : ' w2'}"><span>${label}</span><input data-attr="${f.key}" ${f.type === 'number' ? 'inputmode="decimal" data-num' : ''} value="${esc(String(v).replace('.', f.type === 'number' ? ',' : '.'))}"></label>`;
+}
+// colour and symbol (or thickness and dash), the same choices for every kind of point, line and track
+function lookHtml(f, code, line) {
+  const s = styleOf(f || { type_code: code }), own = f?.attrs?.style?.color ? s.color : '';
+  return `<details class="fold"><summary>Warna dan ${line ? 'garis' : 'simbol'} di peta</summary>
+    <fieldset class="swatches"><legend>Warna</legend>
+      <label class="sw"><input type="radio" name="fe-color" value="" ${own ? '' : 'checked'} aria-label="Warna bawaan jenis"><span style="background:${colorOf(code)}">B</span></label>
+      ${STYLE.colors.map((c) => `<label class="sw"><input type="radio" name="fe-color" value="${c}" ${c === own ? 'checked' : ''} aria-label="Warna ${c}"><span style="background:${c}"></span></label>`).join('')}</fieldset>
+    ${line ? `<div class="row2"><label class="field">Tebal<select id="fe-w">${opt(STYLE.widths, s.w)}</select></label><label class="field">Garis<select id="fe-dash">${opt(STYLE.dashes, s.dash)}</select></label></div>`
+    : `<label class="field">Simbol<select id="fe-sym">${opt(STYLE.symbols, s.sym)}</select></label>`}
+    <p class="hint">B = warna bawaan jenis. Tim melihat warna dan simbol yang sama.</p></details>`;
 }
 
 export async function catatView(ctx) {
-  setBar('Catat titik', '#/peta', '‹ Peta');
-  if (READONLY.includes(ctx.me.role)) return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p><a class="btn" href="#/data">Buka data</a></div>';
-  const types = (await ctx.types()).filter((t) => t.kind === 'titik' && t.can_write);
-  const pits = ctx.me.pits || PITS;
-  return `<div class="narrow">
-    <h1>Catat titik</h1>
-    <label class="field">Jenis<select id="type" data-change="type">${types.map((t) => `<option value="${t.code}">${esc(t.label)}</option>`).join('')}</select></label>
-    <label class="field">Pit<select id="pit">${pits.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>
-    <div class="row2">
-      <label class="field"><span>Easting <small class="zone">50N</small></span><input id="e" inputmode="decimal" class="mono"></label>
-      <label class="field"><span>Northing <small class="zone">50N</small></span><input id="n" inputmode="decimal" class="mono"></label>
-    </div>
-    <button class="btn" data-act="gps">Ambil lokasi</button>
-    <p class="msg" id="gps-msg"></p>
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  F?.stopGps?.(); F = null;
+  if (READONLY.includes(ctx.me.role)) { setBar('Catat titik', '#/peta'); return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p><a class="btn" href="#/data">Buka data</a></div>'; }
+  const all = await ctx.types(), insts = all.some((t) => t.kind === 'instrumen') ? (await instData(ctx)).instruments : [];
+  const f = q.get('id') ? ctx.feature(q.get('id')) : null, inst = q.get('iid') ? insts.find((i) => i.id === q.get('iid')) : null;
+  if ((q.get('id') && !f) || (q.get('iid') && !inst)) { setBar('Ubah', '#/peta'); return '<div class="narrow"><h1>Data tidak ada di HP ini</h1><p class="lead">Mungkin sudah dihapus, atau belum terunduh. Buka peta saat ada sinyal, lalu coba lagi.</p><a class="btn" href="#/peta">Kembali ke peta</a></div>'; }
+  const line = q.has('garis') || f?.geom.type === 'LineString', kind = line ? 'garis' : 'titik', last = json(LAST) || {};
+  const types = all.filter((t) => (t.can_write && (t.kind === kind || (!f && !line && t.kind === 'instrumen'))) || t.code === (f?.type_code || inst?.kind));
+  F = { f, inst, line, types, insts, draft: q.has('garis') ? json(DRAFT) : null };
+  if (q.has('garis') && !(F.draft?.length > 1)) { setBar('Simpan garis', '#/peta'); return '<div class="narrow"><h1>Belum ada garis</h1><p class="lead">Gambar garisnya dulu di peta.</p><a class="btn primary" href="#/garis">Gambar garis</a></div>'; }
+  const code = f?.type_code || inst?.kind || [q.get('type'), last[kind]].find((c) => types.some((t) => t.code === c)) || types[0]?.code;
+  const title = f ? `Ubah ${f.name || 'titik'}` : inst ? `Betulkan ${inst.id}` : line ? 'Simpan garis' : 'Catat titik';
+  setBar(title, q.has('garis') ? `#/garis${q.get('type') ? `?type=${q.get('type')}` : ''}` : '#/peta');
+  if (!types.length) return '<div class="narrow"><h1>Belum ada izin mengisi</h1><p class="lead">Minta admin mencentang jenis titik untuk akun Anda.</p></div>';
+  const pits = ctx.me.pits || PITS, pit = f?.pit || inst?.pit || (pits.includes(last.pit) ? last.pit : pits[0]), own = !inst || canFix(ctx, inst);
+  const group = (k, l) => { const ts = types.filter((t) => t.kind === k); return ts.length ? `<optgroup label="${l}">${ts.map((t) => `<option value="${t.code}" ${t.code === code ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</optgroup>` : ''; };
+  const lock = (v) => (own || v == null || v === '' ? '' : 'readonly');
+  return `<div class="narrow form">
+    <h1 class="vh">${esc(title)}</h1>
+    ${f?.local || inst ? '' : `<div class="typ"><span id="type-mk"></span><label class="field">Jenis<select id="type">${line ? group('garis', 'Garis') : `${group('titik', 'Titik')}${group('instrumen', 'Instrumen baru')}`}</select></label></div>`}
+    ${inst ? `<p class="hint">${own ? 'Bacaan yang sudah ada tidak berubah.' : 'Posisi yang sudah terisi hanya bisa diubah pembuatnya, supervisor, atau admin. Yang masih kosong boleh Anda isi.'}</p>` : `<label class="field"><span id="name-l">Nama</span><input id="name" maxlength="60" value="${esc(f?.name || '')}" autocomplete="off"></label>
+    <p class="msg" id="name-msg"></p>`}
+    ${f?.local || inst ? '' : `<label class="field">Pit<select id="pit">${pits.map((p) => `<option ${p === pit ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>`}
+    ${line ? '' : `<fieldset class="pos"><legend>Posisi <small class="zone">50N</small></legend>
+      <div class="row2"><label class="field">Easting<input id="e" inputmode="decimal" autocomplete="off" ${lock(inst?.e)}></label><label class="field">Northing<input id="n" inputmode="decimal" autocomplete="off" ${lock(inst?.n)}></label></div>
+      <label class="field"><span>Elevasi <small>mdpl, boleh kosong</small></span><input id="z" inputmode="decimal" autocomplete="off" value="${esc(String((f || inst)?.z ?? '').replace('.', ','))}" ${lock(inst?.z)}></label>
+      <p class="hint" id="z-eom"></p>
+      <div class="btns"><button type="button" class="btn small" data-act="gps">${icon('follow', 19)}Ambil lokasi</button>${f || inst ? '<button type="button" class="btn small" data-act="centre">Dari tanda + di peta</button>' : ''}</div>
+      <p class="msg" id="gps-msg" role="status"></p></fieldset>`}
     <div id="fields"></div>
-    <label class="field">Catatan<textarea id="note" rows="3"></textarea></label>
-    <p class="hint">Foto disimpan di HP saja dan dikirim manual bila perlu.</p>
-    <button class="btn primary" data-act="save">Simpan titik</button>
+    ${f?.local ? '' : `<label class="field"><span id="note-l">Catatan</span><textarea id="note" rows="2" ${lock(inst?.location)}>${esc(f?.note || inst?.location || '')}</textarea></label>`}
+    ${inst ? '' : `<div id="look">${lookHtml(f, code, line)}</div>`}
+    <div class="save"><button type="button" class="btn primary big-btn" data-act="save">Simpan</button>${f?.local && all.some((t) => t.code === 'track' && t.can_write) ? '<button type="button" class="btn" data-act="to-server">Kirim ke server</button>' : ''}${f || (inst && inst.created_by === ctx.me.member_id) ? '<button type="button" class="btn danger" data-act="remove">Hapus</button>' : ''}</div>
   </div>`;
 }
 
@@ -37,66 +78,149 @@ let zone = { zone: 50, south: false };
 function fillEN(e, n) {
   const p = fromUtm50(e, n); zone = zoneOf(p.lat, p.lon);
   const u = zoneName(zone) === '50N' ? { e, n } : toUtm(p.lat, p.lon, zone);
-  $('e').value = u.e.toFixed(1); $('n').value = u.n.toFixed(1);
+  if (!$('e').readOnly) $('e').value = u.e.toFixed(1).replace('.', ','); if (!$('n').readOnly) $('n').value = u.n.toFixed(1).replace('.', ',');
   document.querySelectorAll('.zone').forEach((el) => { el.textContent = zoneName(zone); });
+  showEom();
+}
+function readEN() {
+  const p = numEN($('e').value, $('n').value); if (!p || zoneName(zone) === '50N') return p;
+  const g = fromUtm(p.e, p.n, zone), u = toUtm50(g.lat, g.lon); return { e: Math.round(u.e * 100) / 100, n: Math.round(u.n * 100) / 100 };
+}
+// the surveyed surface under the point is closer to the truth than the phone's own altitude: offered, never filled in by itself
+let eomTurn = 0;
+async function showEom() {
+  const out = $('z-eom'), p = out && readEN(), turn = ++eomTurn; if (!out) return;
+  let z = null; try { z = p && !$('z').readOnly ? await surfaceZ(await listSurfaces(), p.e, p.n) : null; } catch { /* storage busy */ }
+  if (turn !== eomTurn || !$('z-eom')) return;
+  out.innerHTML = z == null ? '' : `EOM di titik ini ${z.toFixed(1).replace('.', ',')}. <button type="button" class="link" data-act="z-eom" data-z="${z.toFixed(1)}">Pakai</button>`;
 }
 
 export async function catatMounted(ctx) {
   zone = { zone: 50, south: false };
-  const sel = $('type'); if (!sel) return;
-  const q = new URLSearchParams(location.hash.split('?')[1] || ''); // from the map: GPS or map centre
-  if (q.get('e') && q.get('n')) fillEN(Number(q.get('e')), Number(q.get('n')));
-  const draw = async () => { const t = (await ctx.types()).find((x) => x.code === sel.value); $('fields').innerHTML = (t?.fields || []).map(fieldInput).join(''); };
-  sel.addEventListener('change', draw); await draw();
+  if (!F || !$('fields')) return;
+  const { f, inst } = F, q = new URLSearchParams(location.hash.split('?')[1] || ''); // from the map: GPS or map centre
+  const at = f?.geom.type === 'Point' ? f.geom.coordinates : inst?.e != null ? [inst.e, inst.n] : q.get('e') && q.get('n') ? [Number(q.get('e')), Number(q.get('n'))] : null;
+  if (at && $('e')) fillEN(at[0], at[1]);
+  for (const id of ['e', 'n']) $(id)?.addEventListener('input', () => { F.stopGps?.(); showEom(); }); // a typed number is not overwritten by the next GPS fix
+  $('type')?.addEventListener('change', drawFields); $('pit')?.addEventListener('change', drawPit);
+  drawFields();
+}
+// what changes with the type: symbol, name or ID, its own fields, and for an instrument the first reading
+function drawFields() {
+  const t = typeNow(); if (!t || !F) return;
+  const isInst = t.kind === 'instrumen', f = F.f;
+  if ($('type-mk')) $('type-mk').innerHTML = badge(t.code, f && !isInst ? styleOf({ ...f, type_code: t.code }).color : colorOf(t.code), isInst);
+  if (F.inst || f?.local) return;
+  $('name-l').innerHTML = isInst ? 'ID instrumen' : 'Nama <small>kosongkan untuk nomor otomatis</small>';
+  $('name').placeholder = `contoh ${t.prefix}-04`; $('name').autocapitalize = isInst ? 'characters' : 'sentences'; $('name-msg').textContent = '';
+  $('note-l').textContent = isInst ? 'Lokasi atau keterangan' : 'Catatan';
+  if ($('look')) $('look').hidden = isInst;
+  if (!isInst) { $('fields').innerHTML = (t.fields || []).map((x) => fieldInput(x, f?.attrs?.[x.key] ?? '')).join(''); return; }
+  $('fields').innerHTML = `<fieldset class="pos w2"><legend>Bacaan pertama <small>boleh dikosongkan</small></legend><div class="row2">
+    <label class="field w2">Tanggal<input type="date" id="fr-date" value="${today()}" max="${today()}"></label>
+    ${FIELDS[t.code].map(([k, label, unit], _, all) => `<label class="field${all.length === 1 ? ' w2' : ''}"><span>${label} <small>${unit}</small></span><input id="fr-${k}" inputmode="decimal" autocomplete="off"></label>`).join('')}</div></fieldset>
+    ${t.code === 'crack' ? '<p class="hint w2" id="lim-hint"></p>' : t.code === 'gwl' ? '<p class="hint w2">Elevasi pipa dipakai untuk menghitung muka air. Kalau belum diukur, bisa diisi belakangan.</p>' : ''}`;
+  drawPit();
+}
+// what a new instrument takes from its pit: the next ID, and a crack meter's limits (what was typed already stays)
+function drawPit() {
+  const t = typeNow(), pit = $('pit')?.value; if (!F || t?.kind !== 'instrumen' || F.inst) return;
+  const next = nextId(F.insts, t.code, pit);
+  $('name').placeholder = `contoh ${next || `${t.prefix}_${new Date().getFullYear() % 100}_01`}`;
+  $('name-msg').innerHTML = next ? `<button type="button" class="link" data-act="id-next" data-id="${esc(next)}">Pakai ${esc(next)}</button>` : '';
+  if (!$('lim-hint')) return;
+  const lim = borrowedLimits(F.insts, pit), l = (k) => (lim.limits[k] || []).map((x) => String(x).replace('.', ',')).join(', ') || '-';
+  $('lim-hint').textContent = lim ? `Batas waspada, siaga, awas mengikuti ${lim.from}: laju ${l('rate')} cm/hari, total ${l('total')} cm. Admin bisa mengubahnya.` : 'Belum ada batas waspada, siaga, awas. Tanpa itu tidak ada peringatan; minta admin mengisinya di halaman Instrumen.';
 }
 
+const leave = (ctx, text) => { F.stopGps?.(); toast(text); ctx.back('#/peta', /^#\/(garis|catat)/); }; // back to where it started, not to the drawing screen or an older form
+const savedText = (ctx) => (navigator.onLine === false ? 'Tersimpan di HP, dikirim saat ada sinyal' : 'Tersimpan');
 export const catatActions = {
   gps() {
-    const msg = $('gps-msg'); msg.textContent = 'Mencari GPS...';
-    let done = false, stop = () => {}, timer = null; // declared first: the error callback can fire before watchPosition returns
-    const finish = (text) => { if (done) return; done = true; stop(); clearTimeout(timer); msg.textContent = text; };
+    const msg = $('gps-msg'); F.stopGps?.(); msg.textContent = 'Mencari GPS...';
+    let best = null, stop = () => {}, timer = null; // declared first: the error callback can fire before watchPosition returns
+    const end = (text) => { F.stopGps = null; stop(); clearTimeout(timer); const m = $('gps-msg'); if (m && text) m.textContent = text; };
+    F.stopGps = () => end('');
+    const acc = () => `Akurasi GPS ±${Math.round(best.acc)} m`;
     stop = watchPosition((f) => {
-      const u = toUtm50(f.lat, f.lon);
-      fillEN(u.e, u.n);
-      finish(`Akurasi GPS ±${Math.round(f.acc)} m`);
-    }, (err) => { if (err?.code !== 3) finish('GPS tidak tersedia, isi E dan N manual'); });
-    if (done) stop(); // failed synchronously: stop() was not assigned yet inside finish
-    else timer = setTimeout(() => finish('GPS tidak tersedia, isi E dan N manual'), 30000);
+      if (!$('gps-msg')) return end('');
+      if (Date.now() - f.t > 20000 || (best && f.acc >= best.acc)) return; // Android first hands over its last known position, maybe hours old
+      best = f; const u = toUtm50(f.lat, f.lon); fillEN(u.e, u.n);
+      if (f.acc <= 5) end(acc()); else msg.textContent = `${acc()}, menunggu yang lebih teliti...`;
+    }, (err) => { if (err?.code !== 3) end(err?.code === 1 ? 'Izin lokasi ditolak. Isi E dan N manual, atau izinkan lokasi di pengaturan HP.' : 'GPS tidak tersedia, isi E dan N manual'); });
+    if (!F.stopGps) stop(); // failed at once: stop was not assigned yet inside end()
+    else timer = setTimeout(() => end(best ? `${acc()}, terbaik dalam 30 detik` : 'GPS tidak tersedia, isi E dan N manual'), 30000);
   },
+  centre() { F.stopGps?.(); const v = json('gp_view')?.center; if (!v) return toast('Buka peta dulu'); const u = toUtm50(v[1], v[0]); fillEN(u.e, u.n); },
+  'z-eom'(ctx, el) { $('z').value = el.dataset.z.replace('.', ','); },
+  'id-next'(ctx, el) { $('name').value = el.dataset.id; },
   async save(ctx) {
-    let e = Number($('e').value.replace(',', '.')), n = Number($('n').value.replace(',', '.'));
-    if (!$('e').value || !$('n').value || !Number.isFinite(e) || !Number.isFinite(n)) return toast('Isi Easting dan Northing');
-    if (zoneName(zone) !== '50N') { const p = fromUtm(e, n, zone), u = toUtm50(p.lat, p.lon); e = Math.round(u.e * 100) / 100; n = Math.round(u.n * 100) / 100; }
-    const attrs = {};
-    document.querySelectorAll('[data-attr]').forEach((el) => { if (el.value !== '') attrs[el.dataset.attr] = el.inputMode === 'decimal' ? Number(el.value.replace(',', '.')) : el.value; });
-    ctx.outbox.add({ type_code: $('type').value, pit: $('pit').value, geom: { type: 'Point', coordinates: [e, n] }, attrs, note: $('note').value.trim() });
-    await ctx.sync();
-    if (location.hash.includes('?')) ctx.back('#/peta'); // opened from the map or a track: return there
-    else ctx.go('#/titik');
+    if (!F || F.busy) return; // a second tap must not save it twice
+    const { f, inst, line } = F, t = typeNow(), name = $('name')?.value.trim() || '';
+    let geom = f?.geom || null, z = f?.z ?? null;
+    if ($('e')) {
+      const p = readEN();
+      if (!p) { toast(!$('e').value && !$('n').value ? 'Isi posisi, atau tekan Ambil lokasi' : 'Easting harus 6 angka, dan Northing diisi'); return $('e').focus(); }
+      z = num($('z').value); if (Number.isNaN(z)) { toast('Elevasi harus angka'); return $('z').focus(); }
+      geom = { type: 'Point', coordinates: [p.e, p.n] };
+    } else if (F.draft) geom = { type: 'LineString', coordinates: F.draft };
+    if (inst || t.kind === 'instrumen') return saveInstrument(ctx, t, name, geom.coordinates, z);
+
+    const color = document.querySelector('[name=fe-color]:checked')?.value || '', pick = (id, plain) => ($(id) && $(id).value !== plain ? $(id).value : null);
+    const style = { ...(color ? { color } : {}), ...(line ? { width: Number($('fe-w').value), dash: $('fe-dash').value } : pick('fe-sym', 'circle') ? { symbol: $('fe-sym').value } : {}) };
+    if (f?.local) { F.busy = true; updateLocalTrack(f.id, { name: name || f.name, style }); return leave(ctx, 'Tersimpan di HP'); }
+    const attrs = { ...f?.attrs, style }; let bad = null; if (!Object.keys(style).length) delete attrs.style;
+    for (const x of f && f.type_code !== t.code ? F.types.find((y) => y.code === f.type_code)?.fields || [] : []) delete attrs[x.key]; // answers of the old type
+    document.querySelectorAll('[data-attr]').forEach((el) => {
+      const v = 'num' in el.dataset ? num(el.value) : el.value.trim();
+      if (Number.isNaN(v)) bad ||= el; else if (v === '' || v === null) delete attrs[el.dataset.attr]; else attrs[el.dataset.attr] = v;
+    });
+    if (bad) { toast('Isian ini harus angka'); return bad.focus(); }
+    F.busy = true;
+    const typed = name && name !== f?.name; // an automatic name that was left alone stays automatic
+    ctx.outbox.add({ ...f, type_code: t.code, pit: $('pit').value, name: name || f?.name || '', name_locked: Boolean(typed || (name && f?.name_locked)), geom, z, attrs, note: $('note').value.trim() });
+    localStorage.setItem(LAST, JSON.stringify({ ...json(LAST), [t.kind]: t.code, pit: $('pit').value }));
+    localStorage.removeItem(DRAFT);
+    leave(ctx, savedText(ctx)); ctx.sync();
+  },
+  async 'to-server'(ctx) {
+    const { f } = F; if (F.busy) return; F.busy = true;
+    const pits = ctx.me.pits || PITS, last = json(LAST)?.pit, name = $('name').value.trim() || f.name;
+    ctx.outbox.add({ id: f.id, type_code: 'track', name, name_locked: true, pit: pits.includes(last) ? last : pits[0], geom: f.geom, attrs: f.attrs, note: '' });
+    deleteLocalTrack(f.id); leave(ctx, savedText(ctx)); ctx.sync();
+  },
+  async remove(ctx) {
+    const { f, inst } = F, name = f?.name || inst?.id || 'data ini';
+    if (!(await ask(`Hapus ${name}?`, { text: inst ? 'Bacaannya ikut terhapus.' : f.local ? 'Track ini hanya ada di HP ini.' : 'Admin masih bisa memulihkannya.', ok: 'Hapus', danger: true }))) return;
+    if (inst) {
+      if (inst.pending) ctx.readq.remove(`i|${inst.id}`); else await ctx.api.deleteInstrument(inst.id);
+      await pullInst(ctx);
+    } else removeFeature(ctx, f);
+    leave(ctx, `${name} dihapus`); ctx.sync();
   },
 };
 
-export async function titikView(ctx) {
-  setBar('Titik saya', '#/peta', '‹ Peta');
-  const types = await ctx.types();
-  const label = (c) => types.find((t) => t.code === c)?.label || c;
-  const pending = ctx.outbox.pending();
-  const denied = ctx.outbox.denied();
-  let sent = [];
-  try { sent = (await ctx.featureCache.all()).filter((f) => f.created_by === ctx.me.member_id && !pending.some((p) => p.id === f.id)); } catch { /* offline: show queue only */ }
-  const item = (f, status) => `<li><div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}, ${esc(f.pit || '')}<br><small>${fmtTime(f.updated_at)}${f.note ? `, ${esc(f.note)}` : ''}</small></div><span class="tag ${status === 'Terkirim' ? 'ok' : status === 'Ditolak' ? 'bad' : 'warn'}">${status}</span>${status === 'Terkirim' ? `<button class="btn small danger" data-act="del" data-id="${f.id}" aria-label="Hapus ${esc(f.name)}">Hapus</button>` : ''}</li>`;
-  ctx.lastSent = sent;
-  return `<div class="narrow">
-    <h1>Titik saya</h1>
-    <div class="btns"><a class="btn primary" href="#/catat">Catat titik baru</a><button class="btn" data-act="flush">Kirim sekarang</button></div>
-    ${denied.length ? `<p class="hint">${denied.length} titik ditolak server karena tidak ada izin. Isinya tetap tersimpan di sini, salin bila perlu.</p>` : ''}<ul id="list" class="list">${denied.map((f) => item(f, 'Ditolak')).join('')}${pending.map((f) => item(f, 'Belum terkirim')).join('')}${sent.slice().reverse().map((f) => item(f, 'Terkirim')).join('') || (pending.length ? '' : '<li class="empty">Belum ada titik</li>')}</ul>
-  </div>`;
+export function removeFeature(ctx, f) {
+  if (f.local) deleteLocalTrack(f.id);
+  else if (ctx.outbox.denied().some((x) => x.id === f.id) && !ctx.featureCache.saved().some((x) => x.id === f.id)) ctx.outbox.remove(f.id); // never reached the server
+  else ctx.outbox.add({ ...f, deleted: true });
 }
 
-export const titikActions = {
-  async flush(ctx) { await ctx.sync(true); ctx.render(); },
-  async del(ctx, el) {
-    const f = ctx.lastSent?.find((x) => x.id === el.dataset.id); if (!f || !confirm(`Hapus ${f.name}? Admin masih bisa memulihkannya.`)) return;
-    ctx.outbox.add({ ...f, deleted: true }); await ctx.sync(true); ctx.render();
-  },
-};
+async function saveInstrument(ctx, t, name, [e, n], z) {
+  const place = $('note').value.trim();
+  if (F.inst) { F.busy = true; ctx.readq.instrument({ id: F.inst.id, fix: true, e, n, z, location: place }); leave(ctx, savedText(ctx)); return ctx.sync(); }
+  const id = name.toUpperCase().replace(/\s+/g, ' '), say = (text) => { $('name-msg').textContent = text; $('name').focus(); };
+  if (!/^[A-Z0-9][A-Z0-9 _./-]{0,39}$/.test(id)) return say(id ? 'ID hanya huruf, angka, spasi, dan tanda _ . / -' : 'Isi ID instrumennya, misalnya sesuai papan nama di lapangan.');
+  const same = F.insts.find((i) => i.id.toUpperCase() === id);
+  if (same) return say(`${same.id} sudah ada di Pit ${same.pit || '-'}. Pakai ID lain, atau buka instrumennya di peta untuk mengisi bacaan.`);
+  const vals = {}; let some = false;
+  for (const [k, label] of FIELDS[t.code]) { const v = num($(`fr-${k}`).value); if (Number.isNaN(v)) { toast(`${label} harus angka`); return $(`fr-${k}`).focus(); } vals[k] = v; if (v != null) some = true; }
+  const empty = some && FIELDS[t.code].find(([k]) => vals[k] == null);
+  if (empty) { toast(`Isi juga ${empty[1]}`); return $(`fr-${empty[0]}`).focus(); }
+  F.busy = true;
+  const pit = $('pit').value;
+  ctx.readq.instrument({ id, kind: t.code, pit, e, n, z, location: place, limits: (t.code === 'crack' && borrowedLimits(F.insts, pit)?.limits) || {}, created_by: ctx.me.member_id });
+  if (some) ctx.readq.reading({ instrument_id: id, date: $('fr-date').value || today(), vals });
+  localStorage.setItem(LAST, JSON.stringify({ ...json(LAST), pit }));
+  leave(ctx, `${id}: ${savedText(ctx).toLowerCase()}`); ctx.sync();
+}

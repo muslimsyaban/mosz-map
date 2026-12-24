@@ -23,6 +23,16 @@ async def open_layers(pg):  # tap Lapisan and wait until the panel is on screen,
     await pg.wait_for_selector('#sheet [data-act=dxf-pick]', state='visible')
 
 
+async def cells(pg, **want):  # the title block: crest, toe, dz (design), eom, diff; '–' = nothing here
+    for k, v in want.items():
+        try: await pg.wait_for_function("([k, v]) => { const d = document.querySelector(`#cc-${k}`); return (d.offsetParent ? d.querySelector('dd').textContent : null) === v; }", arg=[k, v], timeout=20000)
+        except Exception: raise AssertionError((k, 'want', v, 'have', await pg.inner_text('.kop')))
+
+
+async def more(pg, name):  # the three dots of one layer
+    li = pg.locator('#sheet li', has_text=name); await li.locator('summary').click(); return li
+
+
 async def centre_at(pg, e, n, zoom=17):
     await pg.evaluate(f"new Promise(r => {{ const p = window.__fromUtm({e}, {n}); window.__map.once('moveend', r); window.__map.jumpTo({{ center: [p.lon, p.lat], zoom: {zoom} }}); }})")
 
@@ -34,8 +44,14 @@ async def run():
         ctx = await b.new_context(viewport={'width': 800, 'height': 1000})
         await ctx.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js'))
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
-        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('text=Hubungkan')
+        await pg.goto(URL); await pg.fill('#code', 'GAM-7K3P-Q9XD'); await pg.click('[data-act=redeem]')
         await pg.wait_for_function("window.__map && window.__map.loaded()")
+
+        # a tall panel that scrolls: the map above it is still drawn (Chromium drops a canvas under an opaque scrolling panel)
+        await pg.set_viewport_size({'width': 360, 'height': 560}); await open_layers(pg); await pg.wait_for_timeout(600)
+        top = await pg.evaluate("[document.querySelector('#map').getBoundingClientRect().top, document.querySelector('#sheet').getBoundingClientRect().top, document.querySelector('#sheet').scrollHeight - document.querySelector('#sheet').clientHeight]"); assert top[2] > 0, top
+        seen = Image.open(io.BytesIO(await pg.screenshot())).convert('RGB').crop((30, int(top[0]) + 25, 280, int(top[1]) - 4)); assert len(seen.getcolors(100000)) > 1, 'the map vanished above the panel'
+        await pg.click('[data-act=close]'); await pg.set_viewport_size({'width': 800, 'height': 1000}); await pg.wait_for_timeout(300)
 
         # a file that is not a DXF is refused in plain words
         await open_layers(pg)
@@ -57,31 +73,27 @@ async def run():
 
         # crosshair between crest 120 and toe 110
         await centre_at(pg, 577000, 129110)
-        await pg.wait_for_function("document.querySelector('#cc-dsg').textContent.includes('Crest 10 m S')")
-        line = await pg.inner_text('#cc-dsg')
-        assert line == 'Crest 10 m S · Toe 10 m U', line
-        assert await pg.inner_text('#cc-z') == 'Z desain 115,0'
-        assert await pg.is_visible('#cc-dsg')
+        await cells(pg, crest='10 m S', toe='10 m U', dz='115,0', eom=None, diff=None)  # no EOM on this phone: no empty cells for it
         # the lines are drawn: crest green under the crosshair's south
         feats = await pg.evaluate("window.__map.queryRenderedFeatures({ layers: window.__map.getStyle().layers.filter(l => l.id.startsWith('dsg-') && l.type === 'line').map(l => l.id) }).map(f => f.properties.role)")
         assert {'crest', 'toe', 'batas'} <= set(feats), set(feats)
-        # far away: no design line in the bar
+        # far away: dashes, and the block keeps its height
         await centre_at(pg, 572000, 129110)
-        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden")
+        await cells(pg, crest='–', toe='–', dz='–')
 
         # hidden design: no layer drawn, no readout; kept after reopening the map
         await centre_at(pg, 577000, 129110)
         await open_layers(pg)
         await pg.uncheck('#sheet input[data-design]')
-        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden")
-        await pg.goto(URL + '#/titik'); await pg.goto(URL + '#/peta')
+        await cells(pg, crest=None, dz=None)
+        await pg.goto(URL + '#/data'); await pg.wait_for_selector('#rows', state='attached'); await pg.goto(URL + '#/peta')
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getStyle().layers.some(l => l.id.startsWith('dsg-'))")
         lid = await pg.evaluate("window.__map.getStyle().layers.find(l => l.id.startsWith('dsg-')).id")
         assert await pg.evaluate(f"window.__map.getLayoutProperty('{lid}', 'visibility')") == 'none'
         await open_layers(pg); await pg.check('#sheet input[data-design]')
         await pg.click('[data-act=close]')
         await centre_at(pg, 577000, 129110)
-        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0'")
+        await cells(pg, dz='115,0')
 
         # EOM: a file that is not XYZ is refused; the mini EOM gives Z 117 here, 2 m above the design
         await open_layers(pg)
@@ -90,9 +102,12 @@ async def run():
         await pg.set_input_files('#eom-file', os.path.join(ROOT, 'tests', 'fixtures', 'mini-eom.xyz'))
         await pg.wait_for_selector('#layer-msg >> text=mini-eom siap dipakai', timeout=60000)
         await pg.click('[data-act=close]')
-        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0'")
+        await cells(pg, dz='115,0', eom='117,0', diff='+2,0'); assert 'cut' in await pg.get_attribute('#cc-diff', 'class')
+        # the phone's own altitude is not needed: the form offers the EOM's height at this spot
+        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#z-eom >> text=117,0'); await pg.click('[data-act=z-eom]'); assert await pg.input_value('#z') == '117,0'
+        await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
         await centre_at(pg, 576800, 129330)  # pit floor, 140 m from any design line: EOM only
-        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'EOM 115,0'")
+        await cells(pg, dz='–', eom='115,0', diff='–')
         # cross-section A-A' from the measure tool: north-south through the benches at E 577000
         await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=plus]'); await pg.click('[data-act=plus]'); await pg.click('#sheet [data-act=penampang]'); await pg.wait_for_selector('#btn-section'); await pg.wait_for_function("window.__map && window.__map.loaded()")
         for nn in (129050, 129200):
@@ -112,9 +127,9 @@ async def run():
         box = await pg.locator('.sec-svg').bounding_box()  # touch the chart at 60 m: crest 120 to toe 110 midway, EOM 117
         WW = await pg.evaluate("document.querySelector('.sec-svg').viewBox.baseVal.width")
         at = lambda d, a=0, b=150: box['x'] + box['width'] * (40 + ((d - a) / (b - a)) * (WW - 52)) / WW
-        await pg.mouse.click(at(60), box['y'] + box['height'] / 2); await pg.wait_for_function("document.querySelector('#sec-read').textContent.startsWith('60 m')")
-        read = await pg.inner_text('#sec-read')
-        assert read.startswith('60 m') and 'EOM 117,00' in read and 'desain 115,00' in read and 'belum tergali 2,00 m' in read, read
+        await pg.mouse.click(at(60), box['y'] + box['height'] / 2); await pg.wait_for_function("document.querySelector('#sec-read dd')?.textContent === '60 m'")
+        read = await pg.evaluate("Object.fromEntries([...document.querySelectorAll('#sec-read > div')].map((d) => [d.children[0].textContent, d.children[1].textContent]))")
+        assert read == {'Jarak': '60 m', 'EOM': '117,00', 'Desain': '115,00', 'Belum tergali': '2,00 m'}, read
         async with pg.expect_download() as dl:
             await pg.click('[data-act=sec-csv]')
         rows = open(await (await dl.value).path()).read().splitlines()
@@ -154,21 +169,20 @@ async def run():
         async with pg.expect_download() as dl3: await pg.click('[data-act=sec-csv]')
         assert open(await (await dl3.value).path()).read().split('\n')[0].endswith('Z desain final,EOM - final')
         # a narrow phone: chart drawn at its size (text not shrunk), and a two-finger pinch zooms it
-        await pg.set_viewport_size({'width': 360, 'height': 740}); await pg.wait_for_function("document.querySelector('.sec-svg').viewBox.baseVal.width < 340")
+        await pg.set_viewport_size({'width': 360, 'height': 740}); await pg.wait_for_function("document.querySelector('.sec-svg').viewBox.baseVal.width <= 360")
         await pg.evaluate('''() => { const b = document.querySelector('#sec-chart'), r = b.getBoundingClientRect(), y = r.top + 80, ev = (t, id, x) => b.dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: r.left + x, clientY: y, bubbles: true, pointerType: 'touch' }));
           ev('pointerdown', 11, 140); ev('pointerdown', 12, 200); ev('pointermove', 11, 80); ev('pointermove', 12, 260); ev('pointerup', 11, 80); ev('pointerup', 12, 260); }''')
         await pg.wait_for_function(lab + ".match(/jarak (\\d+) sampai (\\d+)/).slice(1).reduce((a, b) => b - a) < 80")
         await pg.screenshot(path='/tmp/section-phone.png', full_page=True)
         await pg.set_viewport_size({'width': 800, 'height': 1000})
         await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await open_layers(pg); await pg.locator('#sheet li', has_text='Final 2027').locator('[data-act=design-del]').click()
+        await open_layers(pg); await (await more(pg, 'Final 2027')).locator('[data-act=design-del]').click(); await pg.click('[data-ask=yes]')
         await pg.wait_for_function("!document.querySelector('#sheet').textContent.includes('Final 2027')"); await pg.click('[data-act=close]')
 
         # relief: off by default, shades the ground where the EOM is when switched on
         await centre_at(pg, 576600, 129330)  # the EOM's west edge (E 576500) on screen
         before = await pixel(pg, 576700, 129320)
-        await open_layers(pg); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
+        await open_layers(pg); await more(pg, 'mini-eom'); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
         await pg.wait_for_function("window.__map.getLayoutProperty(window.__map.getStyle().layers.find(l => l.id.startsWith('relief-')).id, 'visibility') === 'visible'")
         await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000); await pg.wait_for_timeout(500)
         after = await pixel(pg, 576700, 129320)
@@ -176,13 +190,12 @@ async def run():
         outside = await pixel(pg, 576440, 129320)  # 60 m west of the EOM edge, still on screen: untouched
         assert abs(outside[0] - before[0]) < 6, ('no relief outside the EOM', before, outside)
         await centre_at(pg, 575000, 129400)  # outside both
-        await pg.wait_for_function("document.querySelector('#cc-z').hidden && document.querySelector('#cc-dsg').hidden")
+        await cells(pg, crest='–', eom='–')
         # EOM switched off, then deleted
         await centre_at(pg, 577000, 129110)
         await open_layers(pg); await pg.uncheck('#sheet input[data-surface]')
-        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z desain 115,0'")
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await pg.click('#sheet [data-act=surface-del]')
+        await cells(pg, dz='115,0', eom=None)
+        await (await more(pg, 'mini-eom')).locator('[data-act=surface-del]').click(); await pg.click('[data-ask=yes]')
         await pg.wait_for_selector('#sheet [data-act=surface-del]', state='detached')
         await pg.click('[data-act=close]')
 
@@ -193,15 +206,15 @@ async def run():
         assert await pg.eval_on_selector('[data-colour="6"]', 'el => el.value') == 'batas'
         assert await pg.eval_on_selector('[data-colour="30"]', 'el => el.value') == 'abaikan'
         await pg.click('#sheet [data-act=layers]')  # Batal
-        await pg.wait_for_selector('#sheet [data-act=design-del]')
+        await pg.wait_for_selector('#sheet >> text=Desain Des')
 
         # delete
-        pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        await pg.click('#sheet [data-act=design-del]')
+        await (await more(pg, 'Desain Des')).locator('[data-act=design-del]').click(); await pg.click('[data-ask=no]'); assert 'Desain Des' in await pg.inner_text('#sheet')
+        await pg.click('#sheet [data-act=design-del]'); await pg.click('[data-ask=yes]')
         await pg.wait_for_selector('#sheet [data-act=design-del]', state='detached')
         assert not await pg.evaluate("window.__map.getStyle().layers.some(l => l.id.startsWith('dsg-'))")
         await pg.click('[data-act=close]')
-        await pg.wait_for_function("document.querySelector('#cc-dsg').hidden && document.querySelector('#cc-z').hidden")
+        await cells(pg, crest=None, eom=None)
 
         real = os.environ.get('E2E_DXF')
         if real:  # the owner's design: imports, readout appears on a crest vertex
@@ -218,8 +231,8 @@ async def run():
             if at:
                 e, n = map(float, at.split()[:2])
                 await centre_at(pg, e + 6, n + 6, 18)
-                await pg.wait_for_function("!document.querySelector('#cc-dsg').hidden")
-                print('  readout 8 m off a crest vertex:', (await pg.inner_text('#center-chip')).replace('\n', ' | '))
+                await pg.wait_for_function("document.querySelector('#cc-crest dd').textContent !== '–'")
+                print('  readout 8 m off a crest vertex:', (await pg.inner_text('.kop')).replace('\n', ' | '))
             eom = os.environ.get('E2E_EOM')  # the owner's EOM XYZ, locally only
             if eom:
                 await open_layers(pg)
@@ -230,9 +243,9 @@ async def run():
                 await pg.click('[data-act=close]')
                 if at:
                     await centre_at(pg, e + 6, n + 6, 18)
-                    await pg.wait_for_function("!document.querySelector('#cc-z').hidden && document.querySelector('#cc-z').textContent.includes('EOM')", timeout=20000)
-                    print('  readout with EOM:', (await pg.inner_text('#center-chip')).replace('\n', ' | '))
-                    await open_layers(pg); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
+                    await pg.wait_for_function("document.querySelector('#cc-eom dd').textContent !== '–'", timeout=20000)
+                    print('  readout with EOM:', (await pg.inner_text('.kop')).replace('\n', ' | '))
+                    await open_layers(pg); await pg.click('#sheet li:has(input[data-relief]) summary'); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
                     await centre_at(pg, e + 6, n + 6, 16)
                     t1 = time.time()
                     await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=60000); await pg.wait_for_timeout(800)

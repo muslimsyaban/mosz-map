@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { featureSheets, toCsv, toKml, lineStats } from '../web/js/export.js';
+import { featureRow, featureSheets, toCsv, toKml, lineStats } from '../web/js/export.js';
 import { TYPES } from '../web/js/types.js';
 
 const f = (o) => ({ id: o.name, type_code: 'failure', name: 'F-01', pit: 'Utara', geom: { type: 'Point', coordinates: [576861.36, 129615.03] }, z: null,
@@ -31,4 +31,10 @@ test('csv quotes commas and starts with a BOM', () => {
 test('kml point at the zone origin is 117,0', () => {
   const k = toKml([f({ geom: { type: 'Point', coordinates: [500000, 0] } })], TYPES);
   assert.match(k, /<coordinates>117(\.0+)?,0(\.0+)?<\/coordinates>/);
+});
+
+test('a field with the same name as a fixed column never replaces it', () => {
+  const type = { code: 'failure', kind: 'titik', label: 'Lokasi failure', fields: [{ key: 'jenis', label: 'Jenis', type: 'choice' }] };
+  const r = featureRow({ name: 'F-01', type_code: 'failure', geom: { type: 'Point', coordinates: [577000, 129300] }, attrs: { jenis: 'Busur' } }, type);
+  assert.equal(r.Jenis, 'Lokasi failure'); assert.equal(r['Jenis rinci'], 'Busur');
 });

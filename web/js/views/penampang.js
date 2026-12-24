@@ -1,5 +1,5 @@
 // Cross-section A-A' (Tahap 3b): EOM vs design (and the previous EOM) every metre, from the measure tool.
-import { $, esc, setBar, toast } from '../ui.js';
+import { $, esc, setBar, today } from '../ui.js';
 import { samplePoints, buildProfile, summarize, toCsv, oneToOne, clampWin } from '../section.js';
 import { listDesigns, listSurfaces } from '../tilestore.js';
 import { slopeWalls } from '../slopegeom.js';
@@ -22,17 +22,17 @@ const geoPref = () => { try { return { line: 'design', all: true, dim: true, ...
 const deg = (v) => `${n1(v)}°`, met = (v) => `${n1(v)} m`;
 
 export function penampangView() {
-  setBar('Penampang', '#/peta', '‹ Peta');
+  setBar('Penampang', '#/garis?ukur&penampang');
   return `<div class="wide section-page">
     <h1>Penampang A–A′</h1>
     <p class="lead" id="sec-head">Menghitung...</p>
     <label class="field" id="sec-vs" hidden>Bandingkan EOM dengan<select id="sec-against"></select></label>
     <div id="sec-chart" class="sec-chart"></div>
-    <p class="mono" id="sec-read" role="status">Sentuh grafik untuk membaca nilai.</p>
-    <div class="btns sec-zoom"><button class="btn small" data-act="sec-in" aria-label="Perbesar">+</button><button class="btn small" data-act="sec-out" aria-label="Perkecil">−</button><button class="btn small" data-act="sec-all">Semua</button><small>Cubit untuk zoom, geser untuk pindah</small></div>
-    <details class="card" id="sec-geo" open><summary><b>Geometri lereng</b></summary>
+    <dl class="cells" id="sec-read" role="status"><p class="hint">Sentuh grafik untuk membaca nilai.</p></dl>
+    <div class="btns sec-zoom"><button type="button" class="btn small" data-act="sec-in" aria-label="Perbesar">+</button><button type="button" class="btn small" data-act="sec-out" aria-label="Perkecil">−</button><button type="button" class="btn small" data-act="sec-all">Semua</button><small>Cubit untuk zoom, geser untuk pindah</small></div>
+    <details class="fold" id="sec-geo" open><summary>Geometri lereng</summary>
       <label class="field">Ukur dari garis<select id="geo-line"></select></label>
-      <div class="geo-show">${Object.entries(SHOW).map(([k, t]) => `<label class="lrow"><input type="checkbox" data-geo="${k}" ${geoPref()[k] ? 'checked' : ''}>${t}</label>`).join('')}</div>
+      <div class="geo-show">${Object.entries(SHOW).map(([k, t]) => `<label class="lname"><input type="checkbox" data-geo="${k}" ${geoPref()[k] ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
       <div id="geo-tbl"></div>
       <p class="hint">Sudut yang benar didapat kalau garis A–A′ tegak lurus lereng. Muka lebih landai dari 12° dihitung sebagai berm atau lantai.</p></details>
     <div id="sec-sum"></div>
@@ -106,7 +106,7 @@ function geoSvg(ws, X, Y, d0, d1, [top, bottom]) {
   for (const w of ws) {
     if (w.to.d < d0 || w.from.d > d1) continue;
     if ((p.all || p.dim) && seen(w.from) && seen(w.to)) {
-      const t = [p.all && deg(w.deg), p.dim && `T ${met(w.h)}`, p.dim && `L ${met(w.w)}`].filter(Boolean).join(' · ');
+      const t = [p.all && deg(w.deg), p.dim && `T ${met(w.h)}`, p.dim && `L ${met(w.w)}`].filter(Boolean).join(', ');
       const x = (X(w.from.d) + X(w.to.d)) / 2, half = t.length * 3.4;
       const tx = Math.min(Math.max(x, X(d0) + half), X(d1) - half); let ty = Math.max(top + 12, Math.min(Y(w.from.z), Y(w.to.z)) - 10);
       while (used.some((u) => Math.abs(u.x - tx) < u.half + half && Math.abs(u.y - ty) < 13)) ty += ty - 14 > top + 12 ? -14 : bottom; // stack instead of overprinting
@@ -131,7 +131,8 @@ function draw() {
   W = Math.max(300, Math.min(900, Math.round(box.clientWidth) || 900));
   box.innerHTML = chartSvg(cur, W); box.classList.toggle('zoomed', !!cur.win);
   const r = cur.read; if (!r) return;
-  $('sec-read').textContent = `${n1(r.d, 0)} m · EOM ${n1(r.eom, 2)} · desain ${n1(r.design, 2)}${r.final != null ? ` · final ${n1(r.final, 2)}` : ''}${r.diff != null ? ` · ${r.diff > 0 ? WORDS[cur.against].under : r.diff < 0 ? WORDS[cur.against].over : 'sesuai'} ${n1(Math.abs(r.diff), 2)} m` : ''}`;
+  const word = r.diff > 0 ? WORDS[cur.against].under : r.diff < 0 ? WORDS[cur.against].over : 'sesuai';
+  $('sec-read').innerHTML = [['Jarak', `${n1(r.d, 0)} m`], ['EOM', n1(r.eom, 2)], ['Desain', n1(r.design, 2)], ...(r.final != null ? [['Final', n1(r.final, 2)]] : []), ...(r.diff != null ? [[word[0].toUpperCase() + word.slice(1), `${n1(Math.abs(r.diff), 2)} m`, r.diff > 0 ? 'cut' : r.diff < 0 ? 'over' : '']] : [])].map(([l, v, c = '']) => `<div class="${c}"><dt>${l}</dt><dd>${v}</dd></div>`).join('');
 }
 let frame = 0;
 const redraw = () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); };
@@ -186,34 +187,39 @@ function chartSvg({ rows: all, sum, win, prevName, against, read, walls, geoLine
   const fin = all.some((r) => r.final != null), w = WORDS[against], cap = (t) => t[0].toUpperCase() + t.slice(1);
   const line = (c, dash) => `<line x2="18" y1="6" y2="6" stroke="${c}" stroke-width="2"${dash ? ' stroke-dasharray="6 4"' : ''}/>`, sw = (c) => `<rect width="12" height="12" class="${c}"/>`;
   let lx = PAD.l + 6, ly = PAD.t;
-  const legend = [[line('#111827'), 'EOM', 22], [line('#16a34a', 1), 'Desain', 22], ...(fin ? [[line('#c026d3', 1), 'Final', 22]] : []), ...(prevName ? [[line('#9ca3af'), 'EOM lama', 22]] : []), [sw('under'), cap(w.under), 16], [sw('over'), cap(w.over), 16]]
-    .map(([mark, t, dx]) => { const len = dx + t.length * 6.6 + 12; if (lx + len > W - PAD.r) { lx = PAD.l + 6; ly += 17; } const g = `<g transform="translate(${lx},${ly})">${mark}<text x="${dx}" y="10">${t}</text></g>`; lx += len; return g; }).join('');
-  const at = read && read.d >= d0 && read.d <= d1 ? `<line id="sec-cursor" x1="${X(read.d)}" x2="${X(read.d)}" y1="${PAD.t}" y2="${H - PAD.b}" stroke="#111827" stroke-width="1"/>` : '';
+  const legend = [[line('#10263a'), 'EOM', 22], [line('#16a34a', 1), 'Desain', 22], ...(fin ? [[line('#c026d3', 1), 'Final', 22]] : []), ...(prevName ? [[line('#93a4ae'), 'EOM lama', 22]] : []), [sw('under'), cap(w.under), 16], [sw('over'), cap(w.over), 16]]
+    .map(([mark, t, dx]) => { const len = dx + t.length * 5.9 + 14; if (lx + len > W - PAD.r) { lx = PAD.l + 6; ly += 17; } const g = `<g transform="translate(${lx},${ly})">${mark}<text x="${dx}" y="10">${t}</text></g>`; lx += len; return g; }).join('');
+  const at = read && read.d >= d0 && read.d <= d1 ? `<line id="sec-cursor" x1="${X(read.d)}" x2="${X(read.d)}" y1="${PAD.t}" y2="${H - PAD.b}" stroke="#10263a" stroke-width="1"/>` : '';
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="sec-svg" role="img" aria-label="Penampang EOM dan desain, jarak ${Math.round(d0)} sampai ${Math.round(d1)} m">
-    <style>.sec-svg text{font:12px system-ui,sans-serif;fill:#4b5563}.grid{stroke:#e5e7eb}.under{fill:rgba(220,38,38,.28)}.over{fill:rgba(37,99,235,.28)}.sec-svg .geo-t{font-size:11px;fill:#111827;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}.geo-l{stroke:#b45309;stroke-width:1.5;stroke-dasharray:2 3}</style>
+    <style>.sec-svg text{font:500 12.5px 'Fira Sans Condensed',system-ui,sans-serif;fill:#4b5f6b}.grid{stroke:#d5dee2}.under{fill:rgba(220,38,38,.28)}.over{fill:rgba(37,99,235,.28)}.sec-svg .geo-t{font-size:12px;fill:#10263a;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}.geo-l{stroke:#b45309;stroke-width:1.5;stroke-dasharray:2 3}</style>
     <rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>${ticks.join('')}${fills.join('')}
-    <path d="${path('prev')}" fill="none" stroke="#9ca3af" stroke-width="1.5"/>
+    <path d="${path('prev')}" fill="none" stroke="#93a4ae" stroke-width="1.5"/>
     <path d="${path('final')}" fill="none" stroke="#c026d3" stroke-width="2" stroke-dasharray="6 4"/>
     <path d="${path('design')}" fill="none" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 4"/>
-    <path d="${path('eom')}" fill="none" stroke="#111827" stroke-width="2.2"/>${geoSvg(walls[geoLine] || [], X, Y, d0, d1, [ly + 14, H - PAD.b])}${at}
+    <path d="${path('eom')}" fill="none" stroke="#10263a" stroke-width="2.2"/>${geoSvg(walls[geoLine] || [], X, Y, d0, d1, [ly + 14, H - PAD.b])}${at}
     <text x="${PAD.l}" y="${H - 4}">${d0 === 0 ? 'A' : ''}</text><text x="${W - PAD.r}" y="${H - 4}" text-anchor="end">${d1 === sum.length ? 'A′ (m)' : '(m)'}</text>
     <text x="${W / 2}" y="${H - 4}" text-anchor="middle">${Math.abs(fit.ve - 1) < 0.01 ? 'Skala 1:1' : `Skala tegak ×${n1(fit.ve, 2)}`}</text>${legend}
   </svg>`;
 }
 
-const fname = (ext) => `Penampang_${new Date().toISOString().slice(0, 10)}.${ext}`;
+const fname = (ext) => `Penampang_${today()}.${ext}`;
 export const penampangActions = {
-  'sec-csv'() { if (cur) download(fname('csv'), toCsv(cur.rows), 'text/csv'); },
+  'sec-csv'() { if (cur) return download(fname('csv'), toCsv(cur.rows), 'text/csv'); },
   'sec-in'() { if (cur) zoomBy(0.5); }, 'sec-out'() { if (cur) zoomBy(2); }, 'sec-all'() { if (cur) { cur.win = null; draw(); } },
   async 'sec-png'() { // what is on screen, always at full width
     if (!cur) return;
     const box = document.createElement('div'); box.innerHTML = chartSvg(cur, 900);
     const svg = box.querySelector('svg'); if (!svg) return;
+    try { // a picture of an svg only knows the fonts it carries
+      const f = new Uint8Array(await (await fetch('fonts/fira-sans-condensed-latin-500-normal.woff2')).arrayBuffer()); let t = ''; for (const b of f) t += String.fromCharCode(b);
+      svg.querySelector('style').textContent += `@font-face{font-family:'Fira Sans Condensed';font-weight:100 900;src:url(data:font/woff2;base64,${btoa(t)})}`;
+    } catch { /* the system's own font then */ }
     const w = 1800, h = svg.viewBox.baseVal.height * 2;
     const img = new Image(), url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
     await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
     c.getContext('2d').drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url);
-    c.toBlob((b) => (b ? download(fname('png'), b, 'image/png') : toast('Gagal membuat gambar')), 'image/png');
+    const png = await new Promise((r) => c.toBlob(r, 'image/png')); if (!png) throw new Error('Gagal membuat gambar');
+    return download(fname('png'), png, 'image/png');
   },
 };

@@ -264,7 +264,7 @@ insert into feature_type(code, label, kind, category, prefix, sort, fields) valu
  ('pengamatan','Pengamatan','titik','dasar','P',1,
   '[{"key":"kondisi","label":"Kondisi","type":"text"},{"key":"lereng","label":"Kategori lereng","type":"choice","options":["Highwall","Lowwall","Sidewall","Disposal","Jalan"]}]'),
  ('failure','Lokasi failure','titik','dasar','F',2,
-  '[{"key":"jenis","label":"Jenis","type":"choice","options":["Bidang","Baji","Toppling","Busur","Rockfall"]},{"key":"status","label":"Status","type":"choice","options":["Aktif","Bergerak lambat","Berhenti"]},{"key":"lebar","label":"Lebar","type":"number","unit":"m"},{"key":"tinggi","label":"Tinggi","type":"number","unit":"m"},{"key":"volume","label":"Perkiraan volume","type":"number","unit":"m³"}]'),
+  '[{"key":"jenis","label":"Jenis failure","type":"choice","options":["Bidang","Baji","Toppling","Busur","Rockfall"]},{"key":"status","label":"Status","type":"choice","options":["Aktif","Bergerak lambat","Berhenti"]},{"key":"lebar","label":"Lebar","type":"number","unit":"m"},{"key":"tinggi","label":"Tinggi","type":"number","unit":"m"},{"key":"volume","label":"Perkiraan volume","type":"number","unit":"m³"}]'),
  ('tension_crack','Tension crack','titik','dasar','T',3,
   '[{"key":"bukaan","label":"Bukaan","type":"number","unit":"cm"},{"key":"arah","label":"Arah umum","type":"text"},{"key":"beda_tinggi","label":"Beda tinggi","type":"number","unit":"cm"}]'),
  ('rembesan','Rembesan air','titik','dasar','R',4,
@@ -282,6 +282,8 @@ insert into feature_type(code, label, kind, category, prefix, sort, fields) valu
  ('batas','Batas area','garis','dasar','BA',12,'[{"key":"keterangan","label":"Keterangan","type":"text"}]'),
  ('garis_lain','Garis lain','garis','dasar','GL',13,'[{"key":"keterangan","label":"Keterangan","type":"text"}]')
 on conflict (code) do nothing;
+-- it was called just "Jenis", the same as the column with the point's type
+update feature_type set fields = jsonb_set(fields, '{0,label}', '"Jenis failure"') where code = 'failure' and fields->0->>'key' = 'jenis';
 
 create table if not exists member_permission (
   member_id uuid not null references member(id) on delete cascade,

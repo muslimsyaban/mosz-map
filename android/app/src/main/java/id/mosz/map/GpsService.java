@@ -81,7 +81,8 @@ public class GpsService extends Service implements LocationListener {
         return new NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("mosz map merekam track")
             .setContentText("Ketuk untuk membuka")
-            .setSmallIcon(getApplicationInfo().icon)
+            .setSmallIcon(R.drawable.ic_track)
+            .setColor(0xFF10263A)
             .setOngoing(true)
             .setContentIntent(pi)
             .build();

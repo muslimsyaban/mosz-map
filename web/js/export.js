@@ -1,5 +1,6 @@
 // Exports for points and lines: Excel sheets (one per type), CSV, KML.
 import { fromUtm50, toUtm, zoneOf, zoneName, localPts } from './utm.js';
+import { ask } from './ui.js';
 
 export function lineStats(stored) {
   const coords = localPts(stored);
@@ -20,7 +21,7 @@ export function featureRow(f, type, names = {}) {
   const show = ([e, n]) => { if (home) return [e, n]; const p = fromUtm50(e, n), u = toUtm(p.lat, p.lon, z); return [u.e, u.n]; }, c = show(first);
   const row = { Nama: f.name, Jenis: type?.label || f.type_code, Pit: f.pit || '', Easting: r1(c[0]), Northing: r1(c[1]), ...(home ? {} : { 'Zona UTM': zoneName(z) }), Z: r1(f.z),
     Tanggal: stamp(f.created_at), 'Dibuat oleh': names[f.created_by] || '', Catatan: f.note || '' };
-  for (const fl of type?.fields || []) row[fl.unit ? `${fl.label} (${fl.unit})` : fl.label] = f.attrs?.[fl.key] ?? '';
+  for (const fl of type?.fields || []) { const h = fl.unit ? `${fl.label} (${fl.unit})` : fl.label; row[h in row ? `${h} rinci` : h] = f.attrs?.[fl.key] ?? ''; } // a field must never replace a fixed column
   if (line) {
     const s = lineStats(f.geom.coordinates);
     Object.assign(row, { 'Panjang (m)': s.length, 'Arah umum': s.bearing, Koordinat: f.geom.coordinates.map(show).map(([e, n]) => `${r1(e)} ${r1(n)}`).join('; ') });
@@ -57,8 +58,14 @@ export function toKml(features, types) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Titik lapangan</name>${marks.join('')}</Document></kml>`;
 }
 
-export function download(name, data, type) {
-  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+export async function download(name, data, type) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type }), files = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.Files;
+  if (files) { // in the APK: into the Download folder, then to WhatsApp or anywhere else if wanted
+    const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); }), mime = blob.type || type || 'application/octet-stream';
+    const { uri, downloads } = await files.save({ name, type: mime, data: b64 });
+    if (!downloads || await ask('Tersimpan di folder Download', { text: name, ok: 'Bagikan', no: 'Tutup' })) await files.share({ uri, type: mime });
+    return;
+  }
+  const url = URL.createObjectURL(blob), a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

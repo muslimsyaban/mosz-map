@@ -36,9 +36,8 @@ export function removeDesignLayer(map, id) {
 }
 
 const index = (rec) => { if (!indexes.has(rec.id)) indexes.set(rec.id, makeDesignIndex(rec.design)); return indexes.get(rec.id); };
-const m = (v) => `${Math.round(v)} m`;
 const z1 = (v) => v.toFixed(1).replace('.', ',');
-// for the coordinate bar, from the designs switched on: { near: 'Crest .. · Toe ..' or '', z: design Z or null }
+// for the title block, from the designs switched on: { crest: 'dist compass' or '', toe: same, z: design Z or null }
 export function designReadout(recs, e, n, far = 500) {
   let crest = null, toe = null, z = null;
   for (const rec of recs) {
@@ -47,19 +46,16 @@ export function designReadout(recs, e, n, far = 500) {
     if (t && (!toe || t.dist < toe.dist)) toe = t;
     z ??= ix.zAt(e, n);
   }
-  const parts = [];
-  if (crest && crest.dist <= far) parts.push(`Crest ${m(crest.dist)} ${crest.compass}`);
-  if (toe && toe.dist <= far) parts.push(`Toe ${m(toe.dist)} ${toe.compass}`);
-  return { near: parts.join(' · '), z };
+  const text = (x) => (x && x.dist <= far ? `${Math.round(x.dist)} m ${x.compass}` : '');
+  return { crest: text(crest), toe: text(toe), z };
 }
-// 'Z desain 115,0 · EOM 117,0 · EOM−desain +2,0' with whatever is known here; '' when nothing
-export function zLine(designZ, eomZ) {
-  const parts = [];
-  if (designZ != null) parts.push(`Z desain ${z1(designZ)}`);
-  if (eomZ != null) parts.push(`EOM ${z1(eomZ)}`);
-  if (designZ != null && eomZ != null) { const d = (Math.round(eomZ * 10) - Math.round(designZ * 10)) / 10; parts.push(`EOM−desain ${d >= 0.05 ? '+' : d <= -0.05 ? '−' : ''}${z1(Math.abs(d))}`); }
-  return parts.join(' · ');
+// EOM minus design, from the rounded numbers people see: { text: '+2,0', sign: 1 (still to dig) | -1 (dug too deep) | 0 }
+export function zDiff(designZ, eomZ) {
+  if (designZ == null || eomZ == null) return null;
+  const d = (Math.round(eomZ * 10) - Math.round(designZ * 10)) / 10, sign = d >= 0.05 ? 1 : d <= -0.05 ? -1 : 0;
+  return { text: `${['−', '', '+'][sign + 1]}${z1(Math.abs(d))}`, sign };
 }
+export const zText = (v) => (v == null ? '' : z1(v));
 
 // design Z of the first design (of those given) that has a surface here, or null
 export function designZAt(recs, e, n) {

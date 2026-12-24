@@ -13,13 +13,13 @@ async def run():
         b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']); errors = []
         ctx = await b.new_context(viewport={'width': 1366, 'height': 768}, accept_downloads=True)
         a = await ctx.new_page(); a.on('pageerror', lambda e: errors.append(str(e)))
-        await a.goto(URL); await a.fill('#code', 'GAM-7K3P-Q9XD'); await a.click('text=Hubungkan'); await a.wait_for_function("location.hash === '#/peta'")
+        await a.goto(URL); await a.fill('#code', 'GAM-7K3P-Q9XD'); await a.click('[data-act=redeem]'); await a.wait_for_function("location.hash === '#/peta'")
         for pit in ('Utara', 'Selatan'):
-            await a.goto(URL + '#/catat'); await a.wait_for_selector('#type')
-            await a.select_option('#type', 'failure'); await a.select_option('#pit', pit)
-            await a.fill('#e', '576861.4'); await a.fill('#n', '129615.0'); await a.click('text=Simpan titik'); await a.wait_for_selector('text=Titik saya')
+            await a.goto(URL + '#/catat'); await a.wait_for_selector('#note')
+            await a.select_option('#type', 'failure'); await a.select_option('#pit', pit); await a.select_option('[data-attr=jenis]', 'Rockfall')
+            await a.fill('#e', '576861.4'); await a.fill('#n', '129615.0'); await a.click('[data-act=save]'); await a.wait_for_function("location.hash === '#/peta'")
         k = await ctx.new_page(); k.on('pageerror', lambda e: errors.append(str(e)))
-        await k.goto(URL + '#/kode'); await k.fill('#code', 'GAM-KNTR-2222'); await k.click('text=Hubungkan')
+        await k.goto(URL + '#/kode'); await k.fill('#code', 'GAM-KNTR-2222'); await k.click('[data-act=redeem]')
         await k.wait_for_selector('h1:has-text("Data lapangan")')
         await k.wait_for_function("document.querySelectorAll('#rows tr').length === 2")
         await k.select_option('#f-pit', 'Selatan')
@@ -30,7 +30,12 @@ async def run():
         path = os.path.join('/tmp', d.suggested_filename); await d.save_as(path)
         wb = openpyxl.load_workbook(path)
         assert 'Lokasi failure' in wb.sheetnames, wb.sheetnames
-        assert wb['Lokasi failure'].max_row == 2, wb['Lokasi failure'].max_row  # header + one Selatan row
+        ws = wb['Lokasi failure']; assert ws.max_row == 2, ws.max_row  # header + one Selatan row
+        got = dict(zip([c.value for c in ws[1]], [c.value for c in ws[2]])); assert got['Jenis'] == 'Lokasi failure' and got['Jenis failure'] == 'Rockfall' and got['Pit'] == 'Selatan', got
+        # an office account only looks: no form, no waiting data; the point opens on the map
+        assert await k.is_hidden('#status') and 'Status kirim' not in await k.inner_text('#nav')
+        await k.click('#rows tr'); await k.wait_for_function("location.hash === '#/peta' && document.querySelector('#cc-en')?.textContent.includes('576861')")
+        assert await k.locator('[data-act=pin], [data-act=plus]').count() == 0
         await b.close()
     assert not errors, errors
     print('E2E DATA PASS')

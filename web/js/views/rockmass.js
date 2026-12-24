@@ -6,20 +6,16 @@ import { stationForPoint, syncedCopy, changed } from '../rockmasslink.js';
 const RM = '../../rockmass/js/';
 let open = null; // { ctx, f, entry }
 
-async function findPoint(ctx, id) {
-  const queued = ctx.outbox.pending().find((x) => x.id === id);
-  if (queued) return queued;
-  return (await ctx.featureCache.all()).find((x) => x.id === id) || null;
-}
+// from this phone when it is here (weak signal would keep the page waiting), otherwise from the server
+const findPoint = async (ctx, id) => ctx.feature(id) || (await ctx.featureCache.all()).find((x) => x.id === id) || null;
 
 export function rockmassView() {
-  setBar('Rock mass', '#/peta', '‹ Peta');
+  setBar('Rock mass', '#/peta');
   return `<div class="rm-wrap"><p class="msg" id="rm-msg" role="status"></p><iframe id="rm-frame" title="Rock mass"></iframe></div>`;
 }
-// the top bar's "‹ Peta" leaves through closeRockmass, so the station is sent first
+// the top bar's back arrow leaves through closeRockmass, so the station is sent first
 document.getElementById('back')?.addEventListener('click', (e) => {
-  if (!location.hash.startsWith('#/rm?')) return;
-  e.preventDefault(); if (open) closeRockmass(); else history.back();
+  if (open && location.hash.startsWith('#/rm?')) { e.preventDefault(); closeRockmass(); }
 });
 
 export async function rockmassMounted(ctx) {
@@ -34,7 +30,7 @@ export async function rockmassMounted(ctx) {
   await store.saveSession(session);
   if (!$('rm-frame')) return; // the user left meanwhile
   open = { ctx, f, entry: `#/st/${encodeURIComponent(st.id)}` };
-  setBar(`Rock mass ${f.name || st.id}`, '#/peta', '‹ Peta');
+  setBar(`Rock mass ${f.name || st.id}`, '#/peta');
   $('rm-frame').src = `rockmass/index.html${open.entry}`;
 }
 

@@ -97,3 +97,17 @@ test('native live position failure reaches the error handler', async () => {
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(errs[0].code, 1);
 });
+
+test('Lokasi switched on later: the live position starts by itself; an old fix is dated by its real age', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { watchPosition } = await import('../web/js/gps.js');
+  let on = false, tries = 0, emit; const errors = [], fixes = [];
+  const plugin = { addListener: async (_, cb) => { emit = cb; return { remove() {} }; }, unwatch: async () => {}, watch: async () => { tries++; if (!on) throw Object.assign(new Error('Lokasi HP mati'), { code: 'GPS_OFF' }); } };
+  const stop = watchPosition((f) => fixes.push(f), (e) => errors.push(e.code), null, plugin);
+  const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  await settle(); assert.deepEqual([tries, errors.length], [1, 1]);
+  on = true; t.mock.timers.tick(4000); await settle(); assert.deepEqual([tries, errors.length], [2, 1]);
+  emit({ lat: 1, lon: 117, acc: 4, t: 5, age: 3600000 }); // last known position, an hour old, on a phone with a wrong clock
+  assert.ok(Math.abs(Date.now() - 3600000 - fixes[0].t) < 1000);
+  stop();
+});

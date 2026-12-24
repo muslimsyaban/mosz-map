@@ -37,7 +37,7 @@ export const TYPES = [
   "fields": [
    {
     "key": "jenis",
-    "label": "Jenis",
+    "label": "Jenis failure",
     "type": "choice",
     "options": [
      "Bidang",

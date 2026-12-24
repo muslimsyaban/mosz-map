@@ -7,15 +7,23 @@ export function createFeatureCache({ api, storage, now = Date.now }) {
   const load = () => { try { return JSON.parse(storage.get(KEY)); } catch { return null; } };
   // shortcut: localStorage holds about 5 MB (roughly 8 000 features); move the copy to IndexedDB if the team gets there
   const save = (v) => { try { storage.set(KEY, JSON.stringify(v)); } catch { /* storage full: work without a copy */ } };
+  let puts = []; // what the server accepted from this phone lately: a list asked for before that does not have it yet
+  const lay = (rows, mine) => { const byId = new Map(rows.map((r) => [r.id, r])); for (const { row } of mine) if (row.deleted) byId.delete(row.id); else byId.set(row.id, row); return [...byId.values()]; };
   const maxSynced = (rows, prev) => rows.reduce((m, r) => (r.synced_at && r.synced_at > m ? r.synced_at : m), prev || '');
   return {
     saved: () => load()?.rows || [], // what this phone has, without asking the server
+    // accepted just now: in the copy at once, because on weak signal the next download may not come
+    put(rows) {
+      const mine = rows.filter(Boolean).map((row) => ({ at: now(), row })), c = load() || {};
+      puts = [...puts.filter((p) => now() - p.at < 600_000), ...mine];
+      save({ ...c, rows: lay(c.rows || [], mine) });
+    },
     async all() {
-      const c = load();
+      const c = load(), asked = now();
       try {
         if (!c?.since || now() - c.fullAt >= DAY) {
-          const rows = await api.features();
-          save({ since: maxSynced(rows), fullAt: now(), rows });
+          const got = await api.features(), rows = lay(got, puts.filter((p) => p.at >= asked));
+          save({ since: maxSynced(got), fullAt: now(), rows });
           return rows;
         }
         const since = new Date(Date.parse(c.since) - OVERLAP).toISOString();
@@ -23,7 +31,7 @@ export function createFeatureCache({ api, storage, now = Date.now }) {
         const byId = new Map(c.rows.map((r) => [r.id, r]));
         for (const r of changed) byId.set(r.id, r);
         for (const id of gone) byId.delete(id);
-        const rows = [...byId.values()];
+        const rows = lay([...byId.values()], puts.filter((p) => p.at >= asked));
         save({ since: maxSynced(changed, c.since), fullAt: c.fullAt, rows });
         return rows;
       } catch (e) {

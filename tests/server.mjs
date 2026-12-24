@@ -1,6 +1,7 @@
 // A stand-in for the live server: the real supabase/schema.sql in PGlite behind the few Supabase URLs the app calls,
 // plus the web app itself. The signal can be turned bad on purpose. Usage: node tests/server.mjs <port>
-//   POST /__test/net {"mode":"ok"|"down"|"hang"}   down = connection refused, hang = weak signal (no answer ever comes)
+//   POST /__test/net {"mode":"ok"|"down"|"hang"|"up"}   down = connection refused, hang = weak signal (no answer ever comes),
+//                                                       up = what the phone sends arrives, the lists it asks for do not
 //   POST /__test/sql {"sql":"...","params":[],"as":"admin"|"db"}
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -55,6 +56,7 @@ createServer(async (req, res) => {
       if (mode === 'down') return req.socket.destroy();
       if (mode === 'hang') return; // the request sits there, as it does at the edge of the pit
       const path = url.pathname;
+      if (mode === 'up' && !/\/rpc\/(upsert|add|fix|save|delete)_[a-z]+$/.test(path)) return;
       if (path === '/auth/v1/signup') return send(200, session(uid(nextUser++), true));
       if (path === '/auth/v1/token') {
         const b = body();
