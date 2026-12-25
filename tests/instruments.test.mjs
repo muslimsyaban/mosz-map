@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gwlRows, crackRows, drainRows, crackLevel, LEVELS } from '../web/js/instruments.js';
+import { gwlRows, crackRows, drainRows, crackLevel, LEVELS, crackOther } from '../web/js/instruments.js';
 import { nextId, borrowedLimits, parseLimits } from '../web/js/instruments.js';
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} vs ${b}`);
@@ -56,4 +56,12 @@ test('a new crack meter borrows the limits of its own pit first', () => {
 
 test('limits as an admin types them; anything unclear is refused instead of switching the warning off', () => {
   for (const [t, v] of [['1, 2, 5', [1, 2, 5]], ['0,5; 1; 2', [0.5, 1, 2]], ['0,5, 1, 2,5', [0.5, 1, 2.5]], ['1,2,5', [1, 2, 5]], ['0.5 1 2', [0.5, 1, 2]], ['10', [10]], ['', []], ['5, 2, 1', null], ['satu', null], ['1, 2, 3, 4', null], ['1, 1, 2', null]]) assert.deepEqual(parseLimits(t), v, t);
+});
+
+test('a crack meter read either way: the total gives the movement and the movement gives the total, also after days without a reading', () => {
+  assert.equal(crackOther(13.3, { moved: 0.6 }), 13.9); assert.equal(crackOther(13.3, { total: 13.9 }), 0.6);
+  assert.equal(crackOther(null, { total: 2 }), 2); assert.equal(crackOther(5, { total: 4.2 }), -0.8);
+  // read on the 20th, forgotten for four days: the total of the 25th brings the rate per day back
+  const [, r] = crackRows([{ date: '2026-12-20', vals: { h: 10, v: 4 } }, { date: '2026-12-25', vals: { h: crackOther(10, { moved: 2.5 }), v: 4 } }]);
+  assert.deepEqual([r.h, r.days, r.rate], [12.5, 5, 0.5]);
 });

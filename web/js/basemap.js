@@ -16,6 +16,7 @@ let credit = null;
 export function setBasemap(map, key) {
   if (map.getLayer('basemap')) { map.removeLayer('basemap'); map.removeSource('basemap'); }
   if (credit) { try { map.removeControl(credit); } catch { /* belonged to a closed map */ } credit = null; }
+  map.getContainer().parentElement.toggleAttribute('data-sat', !!key); // the scale bar makes room for the credit
   if (!key) return;
   map.addSource('basemap', { type: 'raster', tiles: [tileUrl(key)], tileSize: 256, maxzoom: 18 }); // closer zooms enlarge z18
   map.addLayer({ id: 'basemap', type: 'raster', source: 'basemap', paint: { 'raster-fade-duration': 100 } }, map.getStyle().layers[1]?.id); // right above the background

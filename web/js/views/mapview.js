@@ -66,8 +66,13 @@ export function addPdfLayer(map, m, st) {
   map.addSource(`pdf-${m.id}`, { type: 'raster', tiles: [`mosz://${m.id}/{z}/{x}/{y}`], tileSize: 256, bounds: m.bounds, minzoom: m.minzoom, maxzoom: m.maxzoom });
   map.addLayer({ id: `pdf-${m.id}`, type: 'raster', source: `pdf-${m.id}`, layout: { visibility: s.on ? 'visible' : 'none' }, paint: { 'raster-opacity': s.opacity, 'raster-fade-duration': 100 } }, 'grid');
 }
+export const GRID = [['off', 'Mati'], ['grey', 'Abu-abu'], ['white', 'Putih'], ['clear', 'Transparan']];
+export const gridOf = (st) => (st.grid === false ? 'off' : st.grid === true ? 'grey' : st.grid); // it was only on or off before v70
 export function applyToggles(map, st) {
-  map.setLayoutProperty('grid', 'visibility', st.grid ? 'visible' : 'none');
+  const g = gridOf(st);
+  map.setLayoutProperty('grid', 'visibility', g === 'off' ? 'none' : 'visible');
+  map.setPaintProperty('grid', 'line-color', { white: '#ffffff', clear: '#9fb0b9' }[g] || '#b7c4cb'); map.setPaintProperty('grid', 'line-opacity', g === 'clear' ? 0.5 : 1);
+  document.querySelector('.mapbox')?.setAttribute('data-grid', g); // the frame with the numbers follows the lines
   for (const l of ['pts', 'lines', 'labels', 'labels-line']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
   const off = Object.keys(st.instOff || {});
   for (const l of ['inst', 'inst-lbl']) if (map.getLayer(l)) map.setFilter(l, ['!', ['in', ['get', 'kind'], ['literal', off]]]);
@@ -79,11 +84,13 @@ export const freshFix = () => { const f = lastFix.value; return f && f.acc <= 30
 
 export const ll = (e, n) => { const p = fromUtm50(e, n); return [p.lon, p.lat]; };
 const m3 = (v) => { const s = Math.round(v).toString(); return s.length > 3 ? `${s.slice(0, -3)}<i>${s.slice(-3)}</i>` : s; }; // thousands set apart by a gap, not a character: the text stays 577012
-export const utmText = (lat, lon) => { const z = zoneOf(lat, lon), u = toUtm(lat, lon, z); return `E ${Math.round(u.e)} N ${Math.round(u.n)} ${zoneName(z)}`; };
-export function coordHtml(lat, lon, withZone = true) {
+export const utmText = (lat, lon, h = null) => { const z = zoneOf(lat, lon), u = toUtm(lat, lon, z); return `E ${Math.round(u.e)} N ${Math.round(u.n)}${h == null ? '' : ` Z ${zText(h)}`} ${zoneName(z)}`; };
+// what the copy buttons put on the clipboard: E N Z for a message or a table, or plain lat, lon that Google Maps takes
+export const copyable = (lat, lon, h) => (coordFmt() === 'utm' ? utmText(lat, lon, h) : fmtLatLon(lat, lon, coordFmt()));
+export function coordHtml(lat, lon) {
   if (coordFmt() !== 'utm') return `<span class="ll">${esc(fmtLatLon(lat, lon, coordFmt()))}</span>`;
   const z = zoneOf(lat, lon), u = toUtm(lat, lon, z);
-  return `<span><em>E</em> ${m3(u.e)}</span> <span><em>N</em> ${m3(u.n)}</span>${withZone ? ` <small>${zoneName(z)}</small>` : ''}`;
+  return `<span><em>E</em> ${m3(u.e)}</span> <span><em>N</em> ${m3(u.n)}</span> <small>${zoneName(z)}</small>`;
 }
 
 function accuracyRing(e, n, r) {
@@ -92,22 +99,42 @@ function accuracyRing(e, n, r) {
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} };
 }
 
-// the title block's cells, after each move: nearest crest/toe, design Z, EOM Z and their difference
-export const kopHtml = (pin) => `<div class="kop"><div class="k1"><button type="button" id="center-chip" data-act="coord-fmt" aria-label="Koordinat tanda +, sentuh untuk ganti format"><span id="cc-en"></span></button>${pin ? `<button type="button" class="kp" data-act="pin" aria-label="Catat titik di tanda +">${icon('pin', 26)}</button>` : ''}</div>
-  <dl class="cells" id="cc-cells" hidden>${[['crest', 'Crest', 'd'], ['toe', 'Toe', 'd'], ['dz', 'Desain', 'd'], ['eom', 'EOM', 's'], ['diff', 'Selisih', 'd s']].map(([id, label, cls]) => `<div id="cc-${id}" class="${cls}"><dt>${label}</dt><dd>–</dd></div>`).join('')}</dl></div>`;
+// the block under the map: E, N and Z at the crosshair and a button that copies them. Swiped up or tapped it opens: crest, toe, design, difference.
+let open = false; // as left, until the app is closed
+export const kopHtml = () => `<div id="kop" class="kop${open ? ' open' : ''}"><div class="k1">
+    <button type="button" id="center-chip" data-act="coord-more" aria-expanded="${open}" aria-controls="cc-more"><span id="cc-xyz"><span id="cc-en"></span><span id="cc-z" hidden></span></span>${icon('up', 20)}</button>
+    <button type="button" class="kp" data-act="coord-copy" aria-label="Salin koordinat">${icon('copy', 24)}</button></div>
+  <div id="cc-more"><dl class="cells" id="cc-cells" hidden>${[['crest', 'Crest'], ['toe', 'Toe'], ['dz', 'Desain'], ['diff', 'Selisih']].map(([id, label]) => `<div id="cc-${id}"><dt>${label}</dt><dd>–</dd></div>`).join('')}</dl>
+    <div class="kf"><span id="cc-src"></span><button type="button" class="link" data-act="coord-fmt">Format koordinat</button></div></div></div>`;
+export function openKop(on = !open) { open = on; $('kop')?.classList.toggle('open', on); $('center-chip')?.setAttribute('aria-expanded', String(on)); }
+export function bindKop(k = $('kop')) {
+  let y0 = null, swiped = false;
+  k.addEventListener('pointerdown', (e) => { y0 = e.clientY; swiped = false; });
+  k.addEventListener('pointermove', (e) => { const dy = y0 == null ? 0 : e.clientY - y0; if (Math.abs(dy) > 16) { y0 = null; swiped = true; openKop(dy < 0); } });
+  k.addEventListener('pointerup', () => { y0 = null; });
+  k.addEventListener('click', (e) => { if (swiped) { swiped = false; e.stopPropagation(); } }, true); // the end of a swipe is not a tap
+}
+// height of the EOM at the crosshair, while the map moves too: its tiles are in memory
+let zSeq = 0;
+async function showZ() {
+  const el = $('cc-z'), from = live?.zFrom || []; if (!el || !live) return null;
+  const seq = ++zSeq, here = live, { e, n } = mapCentreEN(); let z = null;
+  try { z = from.length ? await surfaceZ(from, e, n) : null; } catch { /* storage busy: shown on the next move */ }
+  if (seq === zSeq && live === here) { here.z = z; el.hidden = !from.length; el.innerHTML = `<em>Z</em> ${zText(z) || '–'}`; }
+  return z;
+}
 let infoSeq = 0;
 export async function showDesignInfo() {
   const box = $('cc-cells'); if (!box || !live) return;
   const seq = ++infoSeq, st = layerState(), { e, n } = mapCentreEN();
-  const designs = (live.designs || []).filter((d) => !d.final && designOn(st, d, live.designs)), surfaces = (live.surfaces || []).filter((s) => surfaceOn(st, s.id));
-  box.hidden = !designs.length && !surfaces.length; box.className = `cells${designs.length ? '' : ' nod'}${surfaces.length ? '' : ' nos'}`; // the block keeps its height while the map moves
-  const d = designs.length ? designReadout(designs, e, n) : { crest: '', toe: '', z: null };
-  let eom = null;
-  try { eom = surfaces.length ? await surfaceZ(surfaces, e, n) : null; } catch { /* storage busy: shown on the next move */ }
+  const designs = (live.designs || []).filter((d) => !d.final && designOn(st, d, live.designs)); live.zFrom = (live.surfaces || []).filter((s) => surfaceOn(st, s.id));
+  $('cc-src').textContent = live.zFrom.length ? `Z dari EOM ${live.zFrom.map((x) => x.name).join(', lalu ')}` : designs.length ? 'Belum ada EOM untuk Z' : 'Crest, toe, dan Z muncul kalau ada desain dan EOM di Lapisan';
+  box.hidden = !designs.length; $('cc-diff').hidden = !live.zFrom.length; // the block keeps its height while the map moves
+  const eom = await showZ(), d = designs.length ? designReadout(designs, e, n) : { crest: '', toe: '', z: null };
   if (seq !== infoSeq || !$('cc-cells')) return; // a newer move already answered
   const diff = zDiff(d.z, eom), set = (id, v) => { $(id).lastElementChild.textContent = v || '–'; };
-  set('cc-crest', d.crest); set('cc-toe', d.toe); set('cc-dz', zText(d.z)); set('cc-eom', zText(eom)); set('cc-diff', diff?.text);
-  $('cc-diff').className = `d s${diff?.sign > 0 ? ' cut' : diff?.sign < 0 ? ' over' : ''}`;
+  set('cc-crest', d.crest); set('cc-toe', d.toe); set('cc-dz', zText(d.z)); set('cc-diff', diff?.text);
+  $('cc-diff').className = diff?.sign > 0 ? 'cut' : diff?.sign < 0 ? 'over' : '';
 }
 
 export function unmountMap() {
@@ -117,17 +144,13 @@ export function unmountMap() {
   live.stopGps?.(); live.map.remove(); live = null;
 }
 export function setFollow(on) { if (live) live.following = on; $('btn-follow')?.classList.toggle('on', on); $('btn-follow')?.setAttribute('aria-pressed', String(on)); }
-// the GPS readout in the header: go to where I stand, or try again after a refusal
-export function gpsTap() {
-  if (!live) return;
-  const f = lastFix.value; if (f && !live.gpsBad) return live.map.easeTo({ center: [f.lon, f.lat], zoom: Math.max(live.map.getZoom(), 16), duration: 400 });
-  live.startGps?.();
-}
 
-// what is under and around every map screen
-export const mapHtml = (inner = '') => `<div class="mapbox"><div id="map"></div><div id="collar" aria-hidden="true"></div>
+// what is under and around every map screen. On a phone there is no header: the corner button opens the menu, or goes back.
+export const mapHtml = (inner = '', back = '', chips = '') => `<div class="mapbox" data-grid="${gridOf(layerState())}"><div id="map"></div><div id="collar" aria-hidden="true"></div>
   <svg class="crosshair" viewBox="0 0 36 36" aria-hidden="true"><path class="h" d="M18 0v13M18 23v13M0 18h13M23 18h13"/><path d="M18 0v13M18 23v13M0 18h13M23 18h13"/><circle cx="18" cy="18" r="2"/></svg>
-  <div id="scalebar" aria-hidden="true"></div>${inner}</div>`;
+  <div id="scalebar" aria-hidden="true"></div>
+  ${back ? `<a class="fab corner" href="${back}" aria-label="Kembali">${icon('back', 24)}</a>` : `<button type="button" class="fab corner" data-act="menu" aria-label="Menu">${icon('menu', 24)}</button>`}
+  <div class="chips">${chips}<button type="button" id="gps-chip" class="mapchip" aria-live="polite" hidden></button><div id="render-chip" class="mapchip" hidden role="status"></div></div>${inner}</div>`;
 
 const STEPS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
@@ -181,7 +204,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   map.addLayer({ id: 'nav-target', type: 'circle', source: 'nav', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#0b62d6', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'sel', type: 'circle', source: 'sel', paint: { 'circle-radius': 19, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#10263a', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'gps', type: 'circle', source: 'gps', paint: { 'circle-radius': 7.5, 'circle-color': '#0b62d6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
-  const showCentre = () => { const c = $('cc-en'); if (!c) return; const m = map.getCenter().wrap(); c.innerHTML = coordHtml(m.lat, m.lng); };
+  const showCentre = () => { const c = $('cc-en'); if (!c) return; const m = map.getCenter().wrap(); c.innerHTML = coordHtml(m.lat, m.lng); if (live?.zFrom?.length) showZ(); };
   drawGrid(); showCentre();
   let frame = 0;
   map.on('move', () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (live?.map === map) { drawGrid(); showCentre(); } }); }); // the frame can land after the map was closed
@@ -196,25 +219,25 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
 
   live.startGps = () => {
     live.stopGps?.(); live.gpsBad = false;
-    const chip = (html, cls = '') => { const c = $('gps-chip'); if (c) { c.innerHTML = html; c.className = cls; } };
-    if (!lastFix.value) chip('Mencari GPS...');
+    const chip = (text) => { const c = $('gps-chip'); if (c) { c.textContent = text; c.hidden = !text; } }; // only while there is no position; after that the blue dot says it
+    chip(lastFix.value ? '' : 'Mencari GPS...');
     live.stopGps = watchPosition((f) => {
       if (live?.map !== map) return; // a last fix can still arrive after the map was closed
       const { e, n } = toUtm50(f.lat, f.lon);
       lastFix.value = { ...f, e, n }; live.gpsBad = false;
       map.getSource('gps')?.setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lon, f.lat] }, properties: {} });
       map.getSource('acc')?.setData(accuracyRing(e, n, f.acc));
-      chip(`<b>${coordHtml(f.lat, f.lon, false)}</b><small>±${Math.round(f.acc)} m${f.alt != null ? `, Z GPS ${Math.round(f.alt)} m` : ''}</small>`, 'on');
+      chip('');
       if (live.following) map.easeTo({ center: [f.lon, f.lat], duration: 400 });
       updateNav();
       onFix?.(lastFix.value);
     }, (err) => {
       if (live?.map !== map || (err?.code === 3 && lastFix.value)) return;
       live.gpsBad = err?.code !== 3;
-      chip(err?.code === 1 ? '<b>Izin lokasi ditolak</b><small>Ketuk untuk coba lagi</small>' : err?.code === 3 ? 'Menunggu sinyal GPS...' : `<b>GPS tidak tersedia</b><small>${esc(err?.message || 'Ketuk untuk coba lagi')}</small>`);
+      chip(err?.code === 1 ? 'Izin lokasi ditolak. Ketuk untuk coba lagi' : err?.code === 3 ? 'Menunggu sinyal GPS...' : `GPS tidak tersedia. ${err?.message || 'Ketuk untuk coba lagi'}`);
     });
   };
-  live.startGps(); updateNav();
+  live.startGps(); $('gps-chip')?.addEventListener('click', () => live?.startGps()); updateNav();
 
   tileProtocol();
   const st = layerState(), maps = await listMaps();

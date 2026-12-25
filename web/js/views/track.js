@@ -55,7 +55,7 @@ async function startView(ctx) {
 }
 
 function runView() {
-  return `<div class="mapwrap">${mapHtml()}
+  return `<div class="mapwrap">${mapHtml('', '#/peta')}
     <div class="deck">
       <dl class="cells two">
         <div><dt>Jarak</dt><dd id="t-dist">0 m</dd></div><div><dt>Bergerak</dt><dd id="t-moving">0:00:00</dd></div>

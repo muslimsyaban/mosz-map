@@ -65,8 +65,19 @@ async def run():
         await pg.mouse.click(xy[0], xy[1])
         await pg.wait_for_selector('#sheet >> text=Bacaan terakhir 9 Okt')
         last = lambda: pg.evaluate("Object.fromEntries([...document.querySelectorAll('#sheet dl.cells > div')].map((d) => [d.children[0].textContent, d.children[1].textContent]))")
-        got = await last(); assert got['Horizontal'] == '13,9 cm' and got['Vertikal'] == '13,2 cm' and got['Status'], got
-        await pg.fill('#rd-date', '2026-10-10'); await pg.fill('#rd-h', '20'); await pg.fill('#rd-v', '20.5')
+        got = await last(); assert got['H total'] == '13,9 cm' and got['V total'] == '13,2 cm' and got['Status'], got
+        # read either way: the total gives the movement since the last reading, the movement gives the total
+        val = lambda *ids: pg.evaluate("(ids) => ids.map((i) => document.getElementById(i).value)", list(ids))
+        await pg.fill('#rd-date', '2026-10-10'); assert await pg.inner_text('#rd-since') == 'Harian, sejak 9 Okt'
+        await pg.fill('#rd-dh', '0,6'); await pg.fill('#rd-v', '13,5'); assert await val('rd-h', 'rd-dv') == ['14,5', '0,3'], await val('rd-h', 'rd-dv')
+        # it turns out to be the 14th: days were skipped, the total stays and the rate is spread over them
+        await pg.fill('#rd-h', '15,9'); await pg.fill('#rd-v', '13,2'); await pg.fill('#rd-date', '2026-10-14')
+        assert await pg.inner_text('#rd-since') == 'Gerak 5 hari, sejak 9 Okt' and await val('rd-h', 'rd-v', 'rd-dh', 'rd-dv') == ['15,9', '13,2', '2', '0'], await val('rd-h', 'rd-v', 'rd-dh', 'rd-dv')
+        assert 'Laju 0,40 cm/hari (rata-rata 5 hari), total displacement 20,67 cm' in await pg.inner_text('#rd-calc'), await pg.inner_text('#rd-calc')
+        await pg.fill('#rd-date', '2026-10-09'); assert await val('rd-h', 'rd-dh') == ['13,9', '7,6']  # a day that has a reading shows that reading
+        await pg.fill('#rd-date', '2026-10-08'); assert await pg.is_hidden('#rd-day')  # the first one has nothing before it
+        await pg.fill('#rd-date', '2026-10-10'); assert await val('rd-h', 'rd-dh') == ['', '']
+        await pg.fill('#rd-dh', '6,1'); await pg.fill('#rd-dv', '7.3'); assert await val('rd-h', 'rd-v') == ['20', '20,5']
         await pg.wait_for_selector('#rd-calc >> text=Awas')
         await pg.evaluate("window.__toasts = []; new MutationObserver(() => window.__toasts.push(document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), { childList: true, characterData: true, subtree: true })")
         await pg.click('[data-act=rd-save]')
@@ -114,7 +125,7 @@ async def run():
         await pg.fill('#rd-date', '2025-05-30'); await pg.fill('#rd-depth', '24.79')
         await pg.wait_for_selector('#rd-calc >> text=Muka air 109,90 mdpl')
         await pg.click('[data-act=rd-save]')
-        await pg.wait_for_function("window.__toasts.some(t => t.includes('Bacaan tersimpan'))", timeout=10000); assert await pg.inner_text('#status') == '1\nbelum terkirim' or '1' in await pg.inner_text('#status')
+        await pg.wait_for_function("window.__toasts.some(t => t.includes('Bacaan tersimpan'))", timeout=10000); assert await pg.evaluate("document.body.classList.contains('q-wait')")
         assert await pg.evaluate("JSON.parse(localStorage.getItem('gp_readq')).length") == 1
         await pg.evaluate("window.__memoryApi.offline = false")
         await pg.evaluate("window.dispatchEvent(new Event('online'))")

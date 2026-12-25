@@ -19,14 +19,16 @@ async def run():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=GL)
         errors = []
-        ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation'])
+        ctx = await b.new_context(viewport={'width': 412, 'height': 915}, geolocation=GEO, permissions=['geolocation', 'clipboard-read', 'clipboard-write'])
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
         await login(pg, 'GAM-7K3P-Q9XD')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.wait_for_selector('#map canvas')
-        await pg.wait_for_function("document.querySelector('#gps-chip').textContent.includes('±')")
-        chip = await pg.inner_text('#gps-chip')
-        assert 'E ' in chip and 'N ' in chip, chip
+        await pg.wait_for_selector('#gps-chip', state='hidden')  # a position: the blue dot says it, no second coordinate on screen
+        assert await pg.is_hidden('.bar') and await pg.evaluate("document.querySelector('#map').getBoundingClientRect().top") <= 40, 'on a phone the map takes the header place (36 px is the demo notice)'
+        assert await pg.locator('#status').count() == 0 and await pg.is_hidden('#cc-more')
+        await pg.click('.corner'); await pg.wait_for_selector('#nav >> text=Status kirim'); assert await pg.evaluate('window.__onBack()') is True  # the menu opens from the corner
+        await pg.wait_for_function("!document.body.classList.contains('nav-open')")
 
         # + -> Pengamatan opens the form with E/N from the map
         await pg.click('[data-act=plus]')
@@ -46,7 +48,7 @@ async def run():
         await pg.goto(URL + '#/peta')
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').length >= 1", timeout=15000)
 
-        # Avenza style: pan the map, the pin button puts a point at the centre crosshair
+        # Avenza style: pan the map, + puts a point at the centre crosshair
         await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([150, -90], { duration: 0 }); })")
         # a server that never answers must not hold the panel back
         await pg.evaluate("window.__surf = window.__memoryApi.surfaces; window.__memoryApi.surfaces = () => new Promise(() => {}); window.__bk = window.__memoryApi.basemapKey; window.__memoryApi.basemapKey = () => new Promise(() => {}); document.querySelector('[data-act=layers]').click(); 0")
@@ -56,7 +58,7 @@ async def run():
         assert not await pg.evaluate("document.querySelector('#btn-follow').classList.contains('on')"), 'the map never follows the GPS by itself'
         await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([10, 0], { duration: 0 }); })")
         import re; centre = re.fullmatch(r'E (\d{6}) N (\d+) 50N', ' '.join((await pg.text_content('#cc-en')).split())).groups()
-        await pg.click('[data-act=pin]')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0')
         await pg.wait_for_function("location.hash.startsWith('#/catat')")
         await pg.wait_for_function("document.querySelector('#e')?.value")
         e_val, n_val = await pg.input_value('#e'), await pg.input_value('#n')
@@ -91,19 +93,30 @@ async def run():
         await pg.reload(); await pg.wait_for_function("window.__map && window.__map.loaded()")
         await pg.wait_for_function('''window.__map.querySourceFeatures('features').some(f => f.properties.name === 'P-01' && f.properties.sym === 'triangle')''', timeout=15000)
         await pg.click('[data-act=close]') if await pg.is_visible('#sheet') else None
-        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#type')
 
         # the top-left link always leads back to the map
         await pg.click('#back')
-        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=pin]')
+        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=plus]')
         await pg.goto(URL + '#/kirim'); await pg.wait_for_selector('#list >> text=P-01')
         await pg.click('#back')
-        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=pin]')
+        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=plus]')
         await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.querySourceFeatures('features').length >= 1", timeout=15000)
         xy = await pg.evaluate("(() => { const f = window.__map.querySourceFeatures('features')[0]; const p = window.__map.project(f.geometry.coordinates); const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; })()")
         await pg.mouse.click(xy[0], xy[1])
         await pg.wait_for_selector('#sheet >> text=P-01')
         assert await pg.is_visible('#sheet >> text=Pengamatan')
+        await pg.click('#sheet [data-act=copy]'); await pg.wait_for_selector('#toast.show >> text=Disalin: E 57')  # a point's own coordinate too
+
+        # the grid: off takes its frame along; white, or see-through over a satellite; kept on this device, also from before there was a choice
+        await pg.click('[data-act=close]'); look = lambda: pg.evaluate("[window.__map.getLayoutProperty('grid', 'visibility'), window.__map.getPaintProperty('grid', 'line-color'), window.__map.getPaintProperty('grid', 'line-opacity'), !!document.querySelector('#collar').offsetHeight]")
+        await pg.click('[data-act=layers]'); assert await pg.input_value('#grid-sel') == 'grey'
+        await pg.select_option('#grid-sel', 'off'); assert (await look())[::3] == ['none', False], await look()
+        await pg.select_option('#grid-sel', 'white'); assert await look() == ['visible', '#ffffff', 1, True], await look()
+        await pg.select_option('#grid-sel', 'clear'); assert (await look())[2] == 0.5 and await pg.evaluate("getComputedStyle(document.querySelector('#collar .ct')).backgroundColor") == 'rgba(0, 0, 0, 0)'
+        await pg.reload(); await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getPaintProperty('grid', 'line-opacity') === 0.5")
+        await pg.evaluate("localStorage.gp_layers = JSON.stringify({ ...JSON.parse(localStorage.gp_layers), grid: false })"); await pg.reload(); await pg.wait_for_function("window.__map && window.__map.loaded() && window.__map.getLayoutProperty('grid', 'visibility') === 'none'")
+        await pg.click('[data-act=layers]'); assert await pg.input_value('#grid-sel') == 'off'; await pg.select_option('#grid-sel', 'grey')
 
         # Android Back asks the app first (window.__onBack): close a sheet, then step back, leave only from the map
         await pg.click('[data-act=close]')  # the point's info sheet from above
@@ -142,10 +155,25 @@ async def run():
         # a coordinate typed the way the total station prints it
         await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]'); await pg.fill('#goto-e', '577.210'); await pg.fill('#goto-n', '129.510'); await pg.click('[data-act=goto-go]'); await shown('E 577210 N 129510 50N')
         # recording something on the way does not stop the navigation
-        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#note'); await pg.click('#back'); await pg.wait_for_selector('#nav-chip:not([hidden])'); assert 'E 577210' in await pg.inner_text('#nav-chip')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#note'); await pg.click('#back'); await pg.wait_for_selector('#nav-chip:not([hidden])'); assert 'E 577210' in await pg.inner_text('#nav-chip')
         await pg.wait_for_function("window.__map && window.__map.loaded()"); await pg.click('[data-act=nav-stop]')
-        # coordinate format, like Avenza: tap the bar, pick DMS; go-to then takes lat/lon
-        await pg.click('#center-chip'); await pg.click('#sheet [data-act=coord-set][data-f=dms]')
+        # the coordinate goes to the clipboard, and back into Ke koordinat in one paste
+        await pg.click('[data-act=coord-copy]'); await pg.wait_for_selector('#toast.show >> text=Disalin: E 577210 N 129510 50N')
+        assert await pg.evaluate('navigator.clipboard.readText()') == 'E 577210 N 129510 50N'
+        await pg.evaluate("new Promise(r => { window.__map.once('moveend', r); window.__map.panBy([200, 0], { duration: 0 }); })")
+        await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]'); await pg.fill('#goto-n', '1'); await pg.fill('#goto-z', '51S'); await pg.click('#goto-e'); await pg.keyboard.press('Control+a'); await pg.keyboard.press('Control+v')
+        assert [await pg.input_value(x) for x in ('#goto-e', '#goto-n', '#goto-z')] == ['577210', '129510', '50N'], await pg.input_value('#goto-e')
+        await pg.click('[data-act=goto-go]'); await shown('E 577210 N 129510 50N'); await pg.click('[data-act=nav-stop]')
+        # the block under the map opens with a tap or a swipe up, and shuts with a swipe down; what is under the crosshair stays
+        before = await pg.text_content('#cc-en'); h = await pg.evaluate("document.querySelector('#map').clientHeight")
+        await pg.click('#center-chip'); assert await pg.is_visible('.kf') and await pg.get_attribute('#center-chip', 'aria-expanded') == 'true'
+        async def swipe(dy):
+            box = await pg.locator('#center-chip').bounding_box(); x, y = box['x'] + 60, box['y'] + 30
+            await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x, y + dy / 2); await pg.mouse.move(x, y + dy); await pg.mouse.up()
+        await swipe(40); await pg.wait_for_selector('#cc-more', state='hidden'); assert await pg.evaluate("document.querySelector('#map').clientHeight") == h
+        await swipe(-60); await pg.wait_for_selector('.kf'); assert await pg.text_content('#cc-en') == before
+        # coordinate format, like Avenza; go-to then takes lat/lon
+        await pg.click('[data-act=coord-fmt]'); await pg.click('#sheet [data-act=coord-set][data-f=dms]')
         await pg.wait_for_function('''/^1°10'\\d\\d\\.\\d" N, 117°\\d\\d'\\d\\d\\.\\d" E$/.test(document.querySelector('#cc-en').textContent)''')
         await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
         await pg.fill('#goto-ll', '1.171, 117.69'); await pg.click('[data-act=goto-go]')
@@ -154,7 +182,9 @@ async def run():
         await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
         await pg.fill('#goto-ll', '577200 129500'); await pg.click('[data-act=goto-go]')
         await pg.wait_for_selector('text=Lintang dan bujur tidak terbaca'); await pg.click('[data-act=close]')
-        await pg.click('#center-chip'); await pg.click('#sheet [data-act=coord-set][data-f=utm]')
+        await pg.click('[data-act=coord-fmt]'); await pg.click('#sheet [data-act=coord-set][data-f=dd]'); await pg.wait_for_function("document.querySelector('#cc-en').textContent === '1.171000, 117.690000'")
+        await pg.click('[data-act=coord-copy]'); await pg.wait_for_selector('#toast.show >> text=1.171000, 117.690000'); assert await pg.evaluate('navigator.clipboard.readText()') == '1.171000, 117.690000'  # as Google Maps takes it
+        await pg.click('[data-act=coord-fmt]'); await pg.click('#sheet [data-act=coord-set][data-f=utm]')
         await pg.wait_for_function("document.querySelector('#cc-en').textContent.replace(/\\s+/g, ' ').startsWith('E 576766')")
         # another zone by its own numbers: Banjarbaru, 50S; Lahat, 48S by lat/lon, a point there is kept in local numbers
         await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
@@ -164,7 +194,7 @@ async def run():
         await pg.click('[data-act=plus]'); await pg.click('[data-act=goto]')
         await pg.fill('#goto-z', '48S'); await pg.fill('#goto-e', '333422'); await pg.fill('#goto-n', '9579820'); await pg.click('[data-act=goto-go]')
         await shown('E 333422 N 9579820 48S')
-        await pg.click('[data-act=nav-stop]'); await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
+        await pg.click('[data-act=nav-stop]'); await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#type')
         assert (await pg.input_value('#e'))[:6] in ('333421', '333422') and await pg.inner_text('.zone >> nth=0') == '48S', await pg.input_value('#e')
         await pg.fill('#e', '333500'); await pg.select_option('#type', 'pengamatan'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'")
@@ -187,13 +217,14 @@ async def run():
         await pg2.wait_for_function("location.hash === '#/data'")
         await pg2.click('#menu'); await pg2.click('#nav a[href="#/peta"]')
         await pg2.wait_for_selector('#map canvas')
-        assert await pg2.locator('[data-act=plus]').count() == 0 and await pg2.locator('[data-act=pin]').count() == 0
+        assert await pg2.locator('[data-act=plus]').count() == 0
 
         # GPS refused
         ctx3 = await b.new_context(viewport={'width': 412, 'height': 915})
         pg3 = await ctx3.new_page(); pg3.on('pageerror', lambda e: errors.append(str(e)))
         await login(pg3, 'GAM-7K3P-Q9XD')
         await pg3.wait_for_selector('#gps-chip >> text=Izin lokasi ditolak', timeout=15000)
+        await ctx3.grant_permissions(['geolocation']); await ctx3.set_geolocation(GEO); await pg3.click('#gps-chip'); await pg3.wait_for_selector('#gps-chip', state='hidden', timeout=15000)  # allowed after all: one tap is enough
         await b.close()
     assert not errors, errors
     print('E2E PETA PASS')

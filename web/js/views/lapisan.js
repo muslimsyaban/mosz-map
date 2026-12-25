@@ -11,7 +11,7 @@ import { parseDxf, swatch } from '../dxf.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
 import { limitRings, clipDesign, knownRows, OUTSIDE } from '../pitlimit.js';
 import { badge, icon } from '../icons.js';
-import { live, layerState, saveLayers, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, sheetHead } from './mapview.js';
+import { live, layerState, saveLayers, GRID, gridOf, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, sheetHead } from './mapview.js';
 
 const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',')} MB`;
 const mapById = async (id) => (await listMaps()).find((x) => x.id === id), designById = async (id) => (await listDesigns()).find((x) => x.id === id), surfaceById = async (id) => (await listSurfaces()).find((x) => x.id === id);
@@ -174,6 +174,7 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
   const tick = (attr, id, on) => `<input type="checkbox" data-${attr}="${id}" ${on ? 'checked' : ''}>`, btn = (act, attr, id, text, cls = '') => `<button type="button" class="btn small ${cls}" data-act="${act}" data-${attr}="${id}">${text}</button>`;
   sheet(`${head}
     <label class="lrow bm-row"><b>Latar satelit</b><select id="bm-sel" aria-label="Latar peta"><option value="">Kosong</option><option value="sat" ${st.basemap === 'sat' && bkey ? 'selected' : ''} ${bkey ? '' : 'disabled'}>Satelit${bkey ? '' : ' (belum diatur admin)'}</option></select></label>
+    <label class="lrow bm-row"><b>Grid UTM</b><select id="grid-sel" aria-label="Grid UTM">${GRID.map(([k, l]) => `<option value="${k}" ${k === gridOf(st) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     ${group('Peta PDF', maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return row(tick('map', m.id, s.on), m.name, `${m.serverId ? 'Dari admin, ' : ''}<span data-size="${m.id}">${mb(m.size)}</span>`,
       `<label class="op">Transparansi<input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}"></label>
       <div class="btns">${btn('map-zoom', 'map', m.id, 'Lihat')}<button type="button" class="btn small" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''}>Naikkan</button><button type="button" class="btn small" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''}>Turunkan</button>${btn('map-rename', 'map', m.id, 'Ganti nama')}${btn('map-clear', 'map', m.id, 'Hapus detail')}${btn('map-del', 'map', m.id, 'Hapus', 'danger')}</div>`, m.id === openMap); }))}
@@ -182,7 +183,7 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
       `<div class="btns">${btn('design-zoom', 'design', d.id, 'Lihat')}${d.server ? '' : btn('design-del', 'design', d.id, 'Hapus', 'danger')}</div>`)))}
     ${group('EOM', surfaces.map((x) => row(tick('surface', x.id, surfaceOn(st, x.id)), x.name, `EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}`,
       `<label class="lname"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}><span>Relief</span></label><div class="btns">${btn('surface-zoom', 'surface', x.id, 'Lihat')}${x.server ? '' : btn('surface-del', 'surface', x.id, 'Hapus', 'danger')}</div>`)))}
-    ${group('Yang tampil di peta', [['team', 'Titik dan garis tim', st.team], ['grid', 'Garis grid UTM', st.grid], ...(designs.length ? [['vertex', 'Vertex desain', st.vertex]] : [])].map(([k, l, on]) => `<li><label class="lname"><input type="checkbox" data-toggle="${k}" ${on ? 'checked' : ''}><span><b>${l}</b></span></label></li>`))}
+    ${group('Yang tampil di peta', [['team', 'Titik dan garis tim', st.team], ...(designs.length ? [['vertex', 'Vertex desain', st.vertex]] : [])].map(([k, l, on]) => `<li><label class="lname"><input type="checkbox" data-toggle="${k}" ${on ? 'checked' : ''}><span><b>${l}</b></span></label></li>`))}
     <h3>Tambah ke HP ini</h3>
     <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden><input type="file" id="dxf-file" hidden><input type="file" id="eom-file" hidden>
     <div class="btns three"><button type="button" class="btn" data-act="pdf-pick">Peta PDF</button><button type="button" class="btn" data-act="dxf-pick">Desain DXF</button><button type="button" class="btn" data-act="eom-pick">EOM XYZ</button></div>
@@ -205,6 +206,7 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
     if (k && layerState().basemap === 'sat') $('bm-sel').value = 'sat';
   });
   $('bm-sel').addEventListener('change', (ev) => { const st2 = layerState(); st2.basemap = ev.target.value; saveLayers(st2); if (live) live.bmTold = false; if (map) setBasemap(map, st2.basemap ? bkey : ''); });
+  $('grid-sel').addEventListener('change', (ev) => { const st2 = layerState(); st2.grid = ev.target.value; saveLayers(st2); if (map) applyToggles(map, st2); });
   const on = (sel, ev, fn) => s.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, () => { const st2 = layerState(); fn(el, st2); saveLayers(st2); }));
   on('[data-map][type=checkbox]', 'change', (el, st2) => { st2.maps[el.dataset.map] = { opacity: 1, ...st2.maps[el.dataset.map], on: el.checked }; map?.setLayoutProperty(`pdf-${el.dataset.map}`, 'visibility', el.checked ? 'visible' : 'none'); });
   on('[data-op]', 'input', (el, st2) => { st2.maps[el.dataset.op] = { on: true, ...st2.maps[el.dataset.op], opacity: Number(el.value) }; map?.setPaintProperty(`pdf-${el.dataset.op}`, 'raster-opacity', Number(el.value)); });

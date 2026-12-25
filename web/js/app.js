@@ -4,6 +4,7 @@ import { makeApi } from './api.js';
 import { createOutbox } from './sync.js';
 import { createReadingQueue } from './readq.js';
 import { createFeatureCache } from './featcache.js';
+import { createSentLog } from './sentlog.js';
 import { $, esc, toast, banner, ask, READONLY } from './ui.js';
 import { icon } from './icons.js';
 import { VERSION } from './version.js';
@@ -11,11 +12,11 @@ import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions } from './views/catat.js';
 import { kirimView, kirimActions } from './views/kirim.js';
 import { dataView, dataActions, dataChanges } from './views/data.js';
-import { petaView, petaMounted, petaActions, unmountMap, closeSheet, loadFeatures, showInstruments, gpsTap } from './views/peta.js';
+import { petaView, petaMounted, petaActions, unmountMap, closeSheet, loadFeatures, showInstruments } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions, localTracks } from './views/track.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges, instrumenView } from './views/admin.js';
-import { instrumenAdminActions, instrumenAdminChanges, keepInst } from './views/instrumen.js';
+import { instrumenAdminActions, instrumenAdminChanges, keepInst, pullInst } from './views/instrumen.js';
 import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './views/rockmass.js';
 import { pembaruanView, pembaruanActions, pembaruanMounted } from './views/pembaruan.js';
 import { penampangView, penampangActions, penampangMounted } from './views/penampang.js';
@@ -26,7 +27,8 @@ const store = { get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => loca
 const queue = { get: store.get, set(k, v) { try { store.set(k, v); } catch { store.remove('feat_cache'); store.remove('inst'); store.set(k, v); } showStatus(); } };
 const featureCache = createFeatureCache({ api, storage: store });
 const outbox = createOutbox(queue, api, featureCache.put);
-const readq = createReadingQueue(queue, api, (e) => keepInst(ctx, e));
+const sentLog = createSentLog(store);
+const readq = createReadingQueue(queue, api, (e) => { keepInst(ctx, e); sentLog.add(e); });
 // who uses this phone and what they may fill in stays on the phone, so the app opens with no signal
 const kept = (k) => { try { return JSON.parse(store.get(k)); } catch { return null; } };
 let me = kept('me'), typesCache = me && kept('types'), checkedAt = 0, notice = '';
@@ -34,11 +36,11 @@ const routes = [];
 export const addRoute = (re, view, actions = {}, mounted, changes = {}) => routes.push({ re, view, actions, mounted, changes });
 
 const ctx = {
-  api, outbox, readq, featureCache,
+  api, outbox, readq, featureCache, sentLog,
   get me() { return me; },
   get notice() { return notice; }, // why the sign-in page is showing, when it was not the person's own choice
   setMe(m) {
-    if (m?.member_id !== me?.member_id) { featureCache.clear(); ['types', 'inst', 'names'].forEach(store.remove); typesCache = null; }
+    if (m?.member_id !== me?.member_id) { featureCache.clear(); ['types', 'inst', 'names', 'sentlog'].forEach(store.remove); typesCache = null; }
     me = m; notice = ''; if (m) store.set('me', JSON.stringify(m)); else store.remove('me');
     showStatus();
   },
@@ -53,6 +55,15 @@ const ctx = {
   feature: (id) => outbox.pending().find((f) => f.id === id) || outbox.denied().find((f) => f.id === id) || featureCache.saved().find((f) => f.id === id) || localTracks().find((f) => f.id === id),
   // Sends what waits on this phone. Never wait for it before moving on: with weak signal an answer can take a minute.
   sync() { return (syncing ||= sendAll().finally(() => { syncing = null; showStatus(); })); },
+  // Asked for by hand, both ways: send what waits here, then fetch what the team and the admin changed. Throws when the server does not answer.
+  async syncNow(say) {
+    say('Mengirim...'); const r = await ctx.sync();
+    if (r.error) throw Object.assign(new Error('Belum bisa dikirim'), { code: r.error });
+    say('Mengambil data tim...'); await featureCache.all(true); if ((await ctx.types()).some((t) => t.kind === 'instrumen') && !(await pullInst(ctx))) throw Object.assign(new Error('offline'), { code: 'offline' });
+    say('Mengecek EOM dan desain...'); await (await import('./surfacesync.js')).syncSurfaces(api);
+    checkedAt = 0; await checkAccess();
+    return r.sent;
+  },
 };
 let syncing = null;
 async function sendAll() {
@@ -63,6 +74,7 @@ async function sendAll() {
     if (rq.denied.length) toast(`${rq.denied.length} data instrumen ditolak server. Lihat Status kirim.`);
     if (r.stale?.length) toast(`${r.stale.length} data sudah diubah orang lain lebih baru, versi server dipakai`);
     if (r.denied?.length) toast(`${r.denied.length} data ditolak server. Lihat Status kirim.`);
+    if (r.rows?.length) sentLog.feature(r.rows);
     sent += r.applied + rq.sent; r = { ...r, error: r.error || rq.error, sent };
     if (r.applied || r.stale?.length || r.denied?.length) loadFeatures(ctx);
     if (rq.sent || rq.denied.length) showInstruments(ctx);
@@ -88,13 +100,11 @@ async function checkAccess() {
   if (!first && JSON.stringify([m, t]) !== before && ($('sheet')?.hidden ?? location.hash === home())) { toast('Izin akun ini diperbarui'); render(); }
   api.members().then((ms) => { const had = store.get('names'); store.set('names', JSON.stringify(Object.fromEntries(ms.map((x) => [x.id, x.name])))); if (!had && location.hash === '#/data') render(); }).catch(() => {});
 }
-// top right on every page: is everything I typed safe on the server?
+// what I typed that is not on the server yet: a dot on the menu button, the number beside Status kirim in the menu
 function showStatus() {
-  const s = $('status'), wait = outbox.pending().length + readq.all().filter((e) => !e.refused).length, bad = outbox.denied().length + readq.refused().length;
-  s.hidden = !me || READONLY.includes(me.role);
-  s.className = bad ? 'bad' : wait ? 'wait' : 'ok';
-  s.innerHTML = bad ? `${icon('alert', 18)}<b>${bad}</b><span>ditolak</span>` : wait ? `${icon('wait', 18)}<b>${wait}</b><span>belum terkirim</span>` : icon('done', 18);
-  s.setAttribute('aria-label', bad ? `${bad} data ditolak server` : wait ? `${wait} data belum terkirim` : 'Semua data sudah terkirim');
+  const q = $('q'), mine = me && !READONLY.includes(me.role), wait = mine ? outbox.pending().length + readq.all().filter((e) => !e.refused).length : 0, bad = mine ? outbox.denied().length + readq.refused().length : 0;
+  document.body.classList.toggle('q-bad', bad > 0); document.body.classList.toggle('q-wait', !bad && wait > 0);
+  if (q) { q.hidden = !(bad || wait); q.className = `tag ${bad ? 'bad' : 'wait'}`; q.innerHTML = `<b>${bad || wait}</b> <span>${bad ? 'ditolak' : 'belum terkirim'}</span>`; }
 }
 
 addRoute(/^#\/kode$/, kodeView, kodeActions);
@@ -159,8 +169,9 @@ function drawNav(hash = location.hash) {
   $('menu').hidden = !me; openNav(false);
   const links = [['#/peta', 'Peta', 'layers'], ['#/data', 'Data', 'table'], ...(READONLY.includes(me?.role) ? [] : [['#/kirim', 'Status kirim', 'send']]), ...(me?.role === 'admin' ? [['#/admin', 'Admin', 'person']] : []), ['#/pembaruan', 'Pembaruan', 'down']];
   $('nav').innerHTML = me ? `<div class="nav-in"><p class="who"><b>${esc(me.name)}</b><span>${ROLE[me.role] || ''}, ${me.pits?.length ? `Pit ${esc(me.pits.join(', '))}` : 'semua pit'}</span></p>
-    ${links.map(([h, t, i]) => `<a href="${h}"${hash === h || (h === '#/admin' && hash.startsWith(h)) ? ' aria-current="page"' : ''}>${icon(i)}<span>${t}</span></a>`).join('')}
+    ${links.map(([h, t, i]) => `<a href="${h}"${hash === h || (h === '#/admin' && hash.startsWith(h)) ? ' aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${h === '#/kirim' ? '<small id="q" hidden></small>' : ''}</a>`).join('')}
     <button type="button" id="logout">${icon('out')}<span>Keluar</span></button><small class="ver">mosz map ${esc(VERSION)}</small></div>` : '';
+  showStatus();
 }
 function openNav(on) { document.body.classList.toggle('nav-open', on); $('menu').setAttribute('aria-expanded', String(on)); if (on) $('nav').querySelector('a')?.focus(); }
 $('menu').addEventListener('click', () => openNav(!document.body.classList.contains('nav-open')));
@@ -172,7 +183,6 @@ $('nav').addEventListener('click', async (e) => {
   }
   if (e.target.closest('a') || !e.target.closest('.nav-in')) openNav(false);
 });
-$('title').addEventListener('click', (e) => { if (e.target.closest('[data-gps]')) gpsTap(); });
 
 $('view').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');

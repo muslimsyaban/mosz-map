@@ -23,9 +23,10 @@ async def open_layers(pg):  # tap Lapisan and wait until the panel is on screen,
     await pg.wait_for_selector('#sheet [data-act=dxf-pick]', state='visible')
 
 
-async def cells(pg, **want):  # the title block: crest, toe, dz (design), eom, diff; '–' = nothing here
+async def cells(pg, **want):  # the block under the map, opened: crest, toe, dz (design), diff, and eom = the Z beside E and N; '–' = nothing here
+    if await pg.is_hidden('#cc-more'): await pg.click('#center-chip')
     for k, v in want.items():
-        try: await pg.wait_for_function("([k, v]) => { const d = document.querySelector(`#cc-${k}`); return (d.offsetParent ? d.querySelector('dd').textContent : null) === v; }", arg=[k, v], timeout=20000)
+        try: await pg.wait_for_function("([k, v]) => { const d = document.querySelector(k === 'eom' ? '#cc-z' : `#cc-${k}`); return (d.offsetParent ? (d.querySelector('dd') || d).textContent.replace('Z ', '') : null) === v; }", arg=[k, v], timeout=20000)
         except Exception: raise AssertionError((k, 'want', v, 'have', await pg.inner_text('.kop')))
 
 
@@ -48,7 +49,7 @@ async def run():
         await pg.wait_for_function("window.__map && window.__map.loaded()")
 
         # a tall panel that scrolls: the map above it is still drawn (Chromium drops a canvas under an opaque scrolling panel)
-        await pg.set_viewport_size({'width': 360, 'height': 560}); await open_layers(pg); await pg.wait_for_timeout(600)
+        await pg.set_viewport_size({'width': 360, 'height': 560}); await open_layers(pg); await pg.wait_for_timeout(600); await pg.evaluate("document.querySelectorAll('.corner, .chips').forEach((x) => { x.style.visibility = 'hidden'; })")
         top = await pg.evaluate("[document.querySelector('#map').getBoundingClientRect().top, document.querySelector('#sheet').getBoundingClientRect().top, document.querySelector('#sheet').scrollHeight - document.querySelector('#sheet').clientHeight]"); assert top[2] > 0, top
         seen = Image.open(io.BytesIO(await pg.screenshot())).convert('RGB').crop((30, int(top[0]) + 25, 280, int(top[1]) - 4)); assert len(seen.getcolors(100000)) > 1, 'the map vanished above the panel'
         await pg.click('[data-act=close]'); await pg.set_viewport_size({'width': 800, 'height': 1000}); await pg.wait_for_timeout(300)
@@ -104,7 +105,7 @@ async def run():
         await pg.click('[data-act=close]')
         await cells(pg, dz='115,0', eom='117,0', diff='+2,0'); assert 'cut' in await pg.get_attribute('#cc-diff', 'class')
         # the phone's own altitude is not needed: the form offers the EOM's height at this spot
-        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#z-eom >> text=117,0'); await pg.click('[data-act=z-eom]'); assert await pg.input_value('#z') == '117,0'
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#z-eom >> text=117,0'); await pg.click('[data-act=z-eom]'); assert await pg.input_value('#z') == '117,0'
         await pg.goto(URL + '#/peta'); await pg.wait_for_function("window.__map && window.__map.loaded()")
         await centre_at(pg, 576800, 129330)  # pit floor, 140 m from any design line: EOM only
         await cells(pg, dz='–', eom='115,0', diff='–')
@@ -244,7 +245,7 @@ async def run():
                 await pg.click('[data-act=close]')
                 if at:
                     await centre_at(pg, e + 6, n + 6, 18)
-                    await pg.wait_for_function("document.querySelector('#cc-eom dd').textContent !== '–'", timeout=20000)
+                    await pg.wait_for_function("/\\d/.test(document.querySelector('#cc-z').textContent)", timeout=20000)
                     print('  readout with EOM:', (await pg.inner_text('.kop')).replace('\n', ' | '))
                     await open_layers(pg); await pg.click('#sheet li:has(input[data-relief]) summary'); await pg.check('#sheet input[data-relief]'); await pg.click('[data-act=close]')
                     await centre_at(pg, e + 6, n + 6, 16)

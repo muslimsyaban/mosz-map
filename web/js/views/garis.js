@@ -36,11 +36,11 @@ function redraw() {
 
 export async function garisView(ctx) {
   const name = sectioning() ? 'Penampang' : measuring() ? 'Ukur' : outlining() ? 'Batas area' : 'Gambar garis';
-  setBar(name, '#/peta', true);
-  if (!measuring() && READONLY.includes(ctx.me.role)) return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p></div>';
+  const no = !measuring() && READONLY.includes(ctx.me.role); setBar(name, '#/peta', !no);
+  if (no) return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p></div>';
   document.body.classList.add('fullmap');
   const main = sectioning() ? ' primary' : '';
-  return `<div class="mapwrap">${mapHtml()}
+  return `<div class="mapwrap">${mapHtml('', '#/peta')}
     <div class="deck">
       <p class="hint"><b>${name}.</b> ${sectioning() ? 'Taruh titik A, geser peta, taruh titik berikutnya. Boleh belok, titiknya bebas. Lalu tekan Penampang.' : measuring() ? 'Geser peta sampai tanda + tepat, lalu Tambah titik. Luas mulai 3 titik. Penampang mengikuti urutan titiknya.' : outlining() ? 'Kelilingi areanya: geser peta, Tambah titik di tiap sudut. Titik terakhir tersambung sendiri ke titik pertama.' : 'Geser peta sampai tanda + tepat, lalu Tambah titik. Atau Ikut GPS sambil berjalan.'}</p>
       <dl class="cells" id="line-stats" role="status"></dl>

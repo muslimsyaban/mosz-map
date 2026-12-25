@@ -18,12 +18,13 @@ export function createFeatureCache({ api, storage, now = Date.now }) {
       puts = [...puts.filter((p) => now() - p.at < 600_000), ...mine];
       save({ ...c, rows: lay(c.rows || [], mine) });
     },
-    async all() {
+    at: () => load()?.at || 0, // when the server last answered with the team's list
+    async all(strict) { // strict: fail without signal instead of showing the last copy
       const c = load(), asked = now();
       try {
         if (!c?.since || now() - c.fullAt >= DAY) {
           const got = await api.features(), rows = lay(got, puts.filter((p) => p.at >= asked));
-          save({ since: maxSynced(got), fullAt: now(), rows });
+          save({ since: maxSynced(got), fullAt: now(), at: now(), rows });
           return rows;
         }
         const since = new Date(Date.parse(c.since) - OVERLAP).toISOString();
@@ -32,10 +33,10 @@ export function createFeatureCache({ api, storage, now = Date.now }) {
         for (const r of changed) byId.set(r.id, r);
         for (const id of gone) byId.delete(id);
         const rows = lay([...byId.values()], puts.filter((p) => p.at >= asked));
-        save({ since: maxSynced(changed, c.since), fullAt: c.fullAt, rows });
+        save({ since: maxSynced(changed, c.since), fullAt: c.fullAt, at: now(), rows });
         return rows;
       } catch (e) {
-        if (c?.rows) return c.rows; // offline: show the last copy
+        if (c?.rows && !strict) return c.rows; // offline: show the last copy
         throw e;
       }
     },

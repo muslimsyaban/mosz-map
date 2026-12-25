@@ -1,5 +1,5 @@
 // The map screen: what a tap opens, the + menu, readings, and going somewhere.
-import { $, esc, setBar, fmtTime, toast, numEN, READONLY } from '../ui.js';
+import { $, esc, setBar, fmtTime, toast, numEN, copyText, READONLY } from '../ui.js';
 import { toUtm50, toUtm, fromUtm, fromUtm50, zoneOf, zoneName, parseZone } from '../utm.js';
 import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coordfmt.js';
 import { styleOf, navInfo, TYPE_COLORS } from '../maplayers.js';
@@ -11,26 +11,25 @@ import { forgetSurface, addReliefLayer, removeReliefLayer } from '../surfacemap.
 import { badge, icon } from '../icons.js';
 import { lineStats } from '../export.js';
 import { recorder } from '../gps.js';
-import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, navigateTo, sheet, closeSheet, sheetHead, bindSheetDrag, showInstruments } from './mapview.js';
+import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, copyable, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, openKop, bindKop, navigateTo, sheet, closeSheet, sheetHead, bindSheetDrag, showInstruments } from './mapview.js';
 import { lapisanActions, canEdit } from './lapisan.js';
 import { fotoActions, photosHtml, fillPhotos } from './foto.js';
 
-export { unmountMap, loadFeatures, showInstruments, closeSheet, gpsTap } from './mapview.js';
+export { unmountMap, loadFeatures, showInstruments, closeSheet } from './mapview.js';
 
 export async function petaView(ctx) {
   const ro = READONLY.includes(ctx.me.role), rec = (await recorder.status().catch(() => ({}))).running;
   setBar('Peta', '', true);
   document.body.classList.add('fullmap');
   return `<div class="mapwrap">${mapHtml(`
-    <div id="nav-chip" class="navchip" hidden><span id="nav-turn">${icon('go', 26)}</span><span id="nav-text" role="status"></span><button type="button" class="ib" data-act="nav-stop" aria-label="Selesai navigasi">${icon('close')}</button></div>
     <div class="mapbtns">
       <button type="button" id="btn-follow" class="fab" data-act="follow" aria-pressed="false" aria-label="Ikuti posisi GPS">${icon('follow', 24)}</button>
       <button type="button" class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${icon('layers', 24)}</button>
     </div>
-    <div id="render-chip" class="renderchip" hidden role="status">Menggambar peta...</div>
     ${rec ? '<a id="rec-pill" class="update-pill rec" href="#/track">Track sedang direkam</a>' : '<a id="update" class="update-pill" hidden></a>'}
-    ${ro ? '' : `<button type="button" class="fab plus" data-act="plus" aria-label="Tambah titik, garis, track, atau instrumen">${icon('plus', 30)}</button>`}`)}
-    ${kopHtml(!ro)}
+    ${ro ? '' : `<button type="button" class="fab plus" data-act="plus" aria-label="Tambah titik, garis, track, atau instrumen">${icon('plus', 30)}</button>`}`, '',
+    `<div id="nav-chip" class="navchip" hidden><span id="nav-turn">${icon('go', 26)}</span><span id="nav-text" role="status"></span><button type="button" class="ib" data-act="nav-stop" aria-label="Selesai navigasi">${icon('close')}</button></div>`)}
+    ${kopHtml()}
     <div id="sheet" class="sheet" hidden></div>
   </div>`;
 }
@@ -61,7 +60,7 @@ export async function petaMounted(ctx) {
     const a = $('update'); if (!u || !a) return;
     a.href = '#/pembaruan'; a.textContent = `Versi baru ${u.tag}. Ketuk untuk memperbarui.`; a.hidden = false;
   });
-  bindSheetDrag();
+  bindSheetDrag(); bindKop();
   await mountMap($('map'), ctx, { onTap: (p, ev, hit) => (!p ? sheet('') : p.iid ? openInstrument(ctx, p.iid) : featureSheet(ctx, p.id, hit?.geometry)) });
   pullSurfaces(ctx);
 }
@@ -78,7 +77,7 @@ async function featureSheet(ctx, id, geom) {
   const g = pt && fromUtm50(...f.geom.coordinates), n = pt && here && navInfo(here, { e: f.geom.coordinates[0], n: f.geom.coordinates[1] });
   const state = f.local ? 'hanya di HP ini' : ctx.outbox.denied().some((x) => x.id === id) ? 'ditolak server' : live.pendingIds?.has(id) ? 'belum terkirim' : '';
   sheet(`${sheetHead(esc(f.name || 'Belum bernama'), `${esc(t?.label || f.type_code)}${f.pit ? `, Pit ${esc(f.pit)}` : ''}`, badge(f.type_code, styleOf(f).color))}
-    ${pt ? `<p class="at">${coordHtml(g.lat, g.lon)}${n ? `<span>${n.dist < 1000 ? `${n.dist} m` : `${fmtV(n.dist / 1000)} km`} ${n.compass} dari Anda</span>` : ''}</p>` : ''}
+    ${pt ? `<p class="at">${coordHtml(g.lat, g.lon)}<button type="button" class="ib" data-act="copy" data-text="${esc(copyable(g.lat, g.lon, f.z))}" aria-label="Salin koordinat">${icon('copy', 20)}</button></p>${n ? `<p class="hint">${n.dist < 1000 ? `${n.dist} m` : `${fmtV(n.dist / 1000)} km`} ${n.compass} dari Anda</p>` : ''}` : ''}
     ${cells.length ? `<dl class="cells">${cells.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${f.note ? `<p>${esc(f.note)}</p>` : ''}
     ${photosHtml(f.id)}
@@ -104,14 +103,16 @@ export const petaActions = {
   close() { sheet(''); },
   follow() {
     if (!live) return;
+    if (live.gpsBad) live.startGps(); // refused before: asked again
     setFollow(!live.following);
-    const f = lastFix.value; if (live.following && f) live.map.easeTo({ center: [f.lon, f.lat], duration: 400 });
+    const f = lastFix.value; if (!live.following) return;
+    if (f) live.map.easeTo({ center: [f.lon, f.lat], duration: 400 }); else toast('Mencari GPS, peta pindah sendiri setelah ketemu');
   },
   // everything that can be recorded, one tap from its form; only the kinds this member may fill in
   async plus(ctx) {
     const { KIND_COLOR } = await import('./instrumen.js'), can = (await ctx.types()).filter((t) => t.can_write), of = (k) => can.filter((t) => t.kind === k);
     const part = (title, tiles) => (tiles ? `<h3>${title}</h3><div class="tiles">${tiles}</div>` : '');
-    const at = live?.following && freshFix() ? 'Dicatat di posisi GPS Anda' : 'Dicatat di tanda + di peta';
+    const f = live?.following && freshFix(), at = f ? `Dicatat di posisi GPS Anda, ±${Math.round(f.acc)} m` : 'Dicatat di tanda + di peta';
     sheet(`${sheetHead('Tambah', at)}
       ${part('Titik', of('titik').map((t) => tile('add-titik', badge(t.code, TYPE_COLORS[t.code] || '#4b5f6b'), t.label, `data-type="${t.code}"`)).join(''))}
       ${part('Garis', of('garis').map((t) => (t.code === 'track' ? tile('add-track', badge('track', TYPE_COLORS.track), 'Rekam track') : tile('add-garis', badge(t.code, TYPE_COLORS[t.code] || '#4b5f6b'), t.label, `data-type="${t.code}"`))).join(''))}
@@ -123,7 +124,6 @@ export const petaActions = {
     const { e, n } = (live?.following && freshFix()) || mapCentreEN();
     ctx.go(`#/catat?e=${e.toFixed(1)}&n=${n.toFixed(1)}${el?.dataset.type ? `&type=${el.dataset.type}` : ''}`);
   },
-  pin(ctx, el) { petaActions['add-titik'](ctx, el); },
   'add-garis'(ctx, el) { ctx.go(`#/garis${el.dataset.type ? `?type=${el.dataset.type}` : ''}`); },
   'add-track'(ctx) { ctx.go('#/track'); },
   ukur(ctx) { ctx.go('#/garis?ukur'); },
@@ -145,7 +145,11 @@ export const petaActions = {
   async rain(ctx) { const m = await import('./instrumen.js'); sheet(await m.rainSheetHtml(ctx)); await m.bindRain(ctx); },
   async 'rn-save'(ctx) { const m = await import('./instrumen.js'); if (await m.saveRain(ctx)) sheet(''); },
 
-  // coordinates and going there
+  menu() { $('menu').click(); },
+  // coordinates and going there. On a tablet the block is always open, so a tap goes to the format at once
+  'coord-more'() { if (matchMedia('(min-width: 900px)').matches) petaActions['coord-fmt'](); else openKop(); },
+  'coord-copy'() { const m = live.map.getCenter().wrap(); return copyText(copyable(m.lat, m.lng, live.z)); },
+  copy: (ctx, el) => copyText(el.dataset.text),
   'coord-fmt'() {
     const m = live.map.getCenter().wrap(), cur = coordFmt();
     sheet(`${sheetHead('Format koordinat')}<ul class="list rows">${FORMATS.map(([k, name]) => `<li data-act="coord-set" data-f="${k}" role="button" tabindex="0" aria-pressed="${k === cur}"><span class="radio${k === cur ? ' on' : ''}"></span><div><b>${name}</b><small>${esc(k === 'utm' ? utmText(m.lat, m.lng) : fmtLatLon(m.lat, m.lng, k))}</small></div></li>`).join('')}</ul>`);
@@ -161,6 +165,10 @@ export const petaActions = {
       <p class="hint">Desimal, derajat menit detik, atau derajat menit. Boleh pakai N/S/E/W.</p>`}
       <p class="msg bad" id="goto-msg" role="alert"></p>
       <button type="button" class="btn primary" data-act="goto-go">Pergi dan navigasi</button>`);
+    $('goto-e')?.addEventListener('input', (ev) => { // a coordinate copied from this app, or any "577476, 109111", pasted in one go
+      const p = ev.target.value.match(/(\d{6})(?:[.,]\d+)?\D+(\d{5,7})(?!\d)(?:.*?(\d{1,2}\s?[NS])\b)?/i); if (!p) return;
+      ev.target.value = p[1]; $('goto-n').value = p[2]; if (p[3]) $('goto-z').value = p[3].toUpperCase();
+    });
   },
   'goto-go'() {
     let p;

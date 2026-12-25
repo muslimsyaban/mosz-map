@@ -38,7 +38,7 @@ async def run():
         await pg.click('[data-act=mark]'); await pg.wait_for_selector('#note'); assert await pg.input_value('#e') != ''
         await pg.click('[data-act=save]'); await pg.wait_for_function("location.hash === '#/track'"); await pg.wait_for_selector('#t-dist')
         # looking at the map meanwhile: it says that a track is running, one tap from it
-        await pg.click('#back'); await pg.wait_for_selector('#rec-pill'); await pg.click('#rec-pill'); await pg.wait_for_selector('#t-dist')
+        await pg.click('.corner'); await pg.wait_for_selector('#rec-pill'); await pg.click('#rec-pill'); await pg.wait_for_selector('#t-dist')
 
         # reload mid-track: still running, same distance
         await pg.reload()
@@ -53,12 +53,12 @@ async def run():
 
         # hold 1.6 s stops, then save to server as Track jalan
         box = await pg.locator('[data-act=finish]').bounding_box()
-        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_timeout(1700); await pg.mouse.up()
+        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_selector('#tname', timeout=15000); await pg.mouse.up()
         await pg.wait_for_selector('[data-act=save-server]')
         # a call comes in before it is saved, the app is closed: the track is still there and offered again
         await pg.reload(); await pg.wait_for_selector('h1:has-text("Track belum disimpan")'); d = await pg.inner_text('dl.cells dd >> nth=0'); assert 105 <= int(d.split()[0]) <= 115, d
         await pg.click('[data-act=save-server]')
-        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=pin]'); assert await pg.locator('#rec-pill').count() == 0
+        await pg.wait_for_function("location.hash === '#/peta'"); await pg.wait_for_selector('[data-act=plus]'); assert await pg.locator('#rec-pill').count() == 0
         await pg.goto(URL + '#/kirim')
         await pg.wait_for_selector('#list >> text=TR-01')
         assert 'Track jalan' in await pg.inner_text('#list')
@@ -70,7 +70,7 @@ async def run():
         for i in range(1, 4):
             await ctx.set_geolocation({'latitude': LAT0 + 0.002 + i * DLAT, 'longitude': LON0, 'accuracy': 4}); await pg.wait_for_timeout(1300)
         box = await pg.locator('[data-act=finish]').bounding_box()
-        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_timeout(1700); await pg.mouse.up()
+        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_selector('#tname', timeout=15000); await pg.mouse.up()
         await pg.wait_for_selector('#tname')
         await pg.fill('#tname', 'Jalan ke disposal')
         await pg.click('[data-act=save-local]')

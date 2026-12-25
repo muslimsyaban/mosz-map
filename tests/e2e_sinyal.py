@@ -34,7 +34,7 @@ async def run():
         async def drawn(src, n, ms=4000):
             await pg.wait_for_function(f"{DRAWN}('{src}').then((k) => k === {n})", timeout=ms, polling=200)
         async def point(note):
-            await pg.click('[data-act=pin]'); await pg.wait_for_selector('#note'); await pg.fill('#note', note); await pg.click('[data-act=save]')
+            await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#note'); await pg.fill('#note', note); await pg.click('[data-act=save]')
             await pg.wait_for_function("location.hash === '#/peta'", timeout=2000)  # back on the map at once, whatever the signal
 
         await pg.goto(BASE + '/web/'); await pg.fill('#code', code); await pg.click('[data-act=redeem]')
@@ -48,26 +48,36 @@ async def run():
         # 1. opened with no signal at all, even with a login token older than an hour: straight to the map, with everything on it
         net('down')
         await pg.evaluate("(() => { const k = Object.keys(localStorage).find((x) => x.endsWith('-auth-token')), s = JSON.parse(localStorage[k]); s.expires_at = 1; localStorage[k] = JSON.stringify(s); })()")
-        await pg.reload(); await pg.wait_for_selector('[data-act=pin]', timeout=4000)
+        await pg.reload(); await pg.wait_for_selector('[data-act=plus]', timeout=4000)
         assert await hash_() == '#/peta', await hash_()
         await drawn('features', 1); await drawn('inst', 1)
         await point('tanpa sinyal'); await drawn('features', 2)
         assert await waiting() == 1
         await pg.goto(BASE + '/web/#/data'); await pg.wait_for_selector('#rows >> text=pertama', timeout=4000)  # the table too
-        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=plus]')
 
         # 2. weak signal: nothing answers. Saving must not wait, nor be saved twice
         net('hang')
-        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#note'); await pg.fill('#note', 'sinyal lemah')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#note'); await pg.fill('#note', 'sinyal lemah')
         await pg.evaluate("(() => { const s = document.querySelector('[data-act=save]'); s.click(); s.click(); s.click(); })()")
         await pg.wait_for_function("location.hash === '#/peta'", timeout=2000)
         await drawn('features', 3); assert await waiting() == 2, await waiting()
-        await pg.reload(); await pg.wait_for_selector('[data-act=pin]', timeout=4000); await drawn('features', 3); await drawn('inst', 1)
+        await pg.reload(); await pg.wait_for_selector('[data-act=plus]', timeout=4000); await drawn('features', 3); await drawn('inst', 1)
 
         # 3. signal back: everything arrives once
         net('ok'); await pg.reload()
         await pg.wait_for_function("JSON.parse(localStorage.gp_outbox || '[]').length === 0", timeout=20000)
         assert sorted(f['note'] for f in on_server()) == ['pertama', 'sinyal lemah', 'tanpa sinyal'], on_server()
+
+        # 3a. by hand, on the way back into signal: what the team added and deleted meanwhile comes down, and the page says when
+        team = lambda deleted: sql("select upsert_features($1::jsonb)", [json.dumps([{'id': '5b0e7c1a-0000-4000-8000-00000000abcd', 'type_code': 'failure', 'pit': 'Utara', 'geom': {'type': 'Point', 'coordinates': [577050, 129350]}, 'note': 'dari tim', 'deleted': deleted}])])
+        have = lambda: pg.evaluate("JSON.parse(localStorage.gp_feat_cache).rows.some((f) => f.note === 'dari tim')")
+        await pg.goto(BASE + '/web/#/kirim'); await pg.wait_for_selector('.log li'); await pg.wait_for_timeout(1500); team(False)
+        net('down'); await pg.click('[data-act=sync-now]'); await pg.wait_for_selector('#toast.show >> text=Sinyal belum cukup', timeout=20000); assert not await have()  # nothing waits here, still the truth: no contact
+        net('ok'); await pg.click('[data-act=sync-now]'); await pg.wait_for_selector('#toast.show >> text=Sudah sinkron', timeout=20000); assert await have()
+        team(True); await pg.click('[data-act=sync-now]'); await pg.wait_for_function("!JSON.parse(localStorage.gp_feat_cache).rows.some((f) => f.note === 'dari tim')", timeout=20000)
+        log = await pg.evaluate("[...document.querySelectorAll('.log li small')].map((x) => x.textContent)"); assert log == ['Pengamatan, Utara, Baru'] * 3, log
+        assert 'pukul' in await pg.inner_text('.lead'); await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=plus]')
 
         # 3b. a new piezometer added in the field without signal, with its first reading; its elevation is measured later
         await drawn('inst', 1, 8000); net('down')
@@ -76,7 +86,7 @@ async def run():
             await pg.fill('#name', id_); await pg.fill('#fr-depth', depth); await pg.click('[data-act=save]'); await pg.wait_for_function("location.hash === '#/peta'", timeout=2000)
         await new_gwl('ngp_26_01', '3,1'); await drawn('inst', 2)
         await pg.goto(BASE + '/web/#/kirim'); await pg.wait_for_selector('text=NGP_26_01'); assert 'Water depth 3,1 m' in await pg.inner_text('#list')
-        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=plus]')
         # meanwhile someone else uses the next number for another hole
         sql('''select save_instrument('{"id":"NGP_26_02","kind":"gwl","pit":"Selatan","e":580000,"n":128000,"z":50}')''')
         await new_gwl('NGP_26_02', '7,7'); net('ok'); await pg.reload()
@@ -85,7 +95,7 @@ async def run():
         one = sql("select i.id, i.e, i.z, m.name, r.vals from instrument i left join member m on m.id = i.created_by left join reading r on r.instrument_id = i.id where i.id like 'NGP_26%' order by i.id", who='db')
         assert [(i['id'], i['name'], i['vals']) for i in one] == [('NGP_26_01', 'Budi', {'depth': 3.1}), ('NGP_26_02', None, None)], one  # the reading of 7.7 m did not end up in the other hole
         assert one[1]['e'] == 580000
-        await pg.click('#status'); await pg.wait_for_selector('text=sudah dipakai'); assert 'ditahan' in await pg.inner_text('#list')
+        assert await pg.evaluate("document.body.classList.contains('q-bad')"); await pg.click('.corner'); await pg.click('#nav >> text=Status kirim'); await pg.wait_for_selector('text=sudah dipakai'); assert 'ditahan' in await pg.inner_text('#list')
         await pg.click('[data-act=q-id]'); await pg.fill('#ask-in', 'NGP_26_03'); await pg.click('[data-ask=yes]')
         await pg.wait_for_function("JSON.parse(localStorage.gp_readq || '[]').length === 0", timeout=15000)
         assert sql("select vals from reading where instrument_id = 'NGP_26_03'", who='db') == [{'vals': {'depth': 7.7}}]
@@ -96,7 +106,7 @@ async def run():
             if z: break
             await pg.wait_for_timeout(250)
         assert z == 120.44, z
-        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=plus]')
 
         # 3c. what we send arrives, but the team's lists do not come back: nothing we typed may disappear from this phone
         await drawn('inst', 4, 8000); await drawn('features', 3); net('up')
@@ -104,10 +114,10 @@ async def run():
         await pg.wait_for_timeout(500); await drawn('features', 4)
         fid = sql("select id from feature where note = 'naik saja'", who='db')[0]['id']
         await pg.goto(BASE + f'/web/#/catat?id={fid}'); await pg.wait_for_selector('#note', timeout=3000); assert await pg.input_value('#note') == 'naik saja'
-        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=pin]')
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=plus]')
         await new_gwl('NGP_26_04', '4,4'); await pg.wait_for_function("JSON.parse(localStorage.gp_readq || '[]').length === 0", timeout=10000)
         await pg.wait_for_timeout(500); await drawn('inst', 5)
-        await pg.reload(); await pg.wait_for_selector('[data-act=pin]', timeout=4000); await drawn('inst', 5); await drawn('features', 4)
+        await pg.reload(); await pg.wait_for_selector('[data-act=plus]', timeout=4000); await drawn('inst', 5); await drawn('features', 4)
         await pg.click('[data-act=layers]'); await pg.click('[data-tab=inst]'); await pg.wait_for_selector('#sheet li:has-text("NGP_26_04"):has-text("4,40 m")')
         net('ok'); await pg.reload(); await drawn('features', 4, 8000); await drawn('inst', 5, 8000)
 

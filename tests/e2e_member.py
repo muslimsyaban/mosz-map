@@ -23,7 +23,7 @@ async def run():
         on_map = lambda: pg.wait_for_function("location.hash === '#/peta'")
         rows = lambda: pg.evaluate("window.__memoryApi.features().then((fs) => fs.map((f) => [f.name, f.type_code, f.pit, f.note, f.z, ...f.geom.coordinates, f.attrs]))")
         async def form(hash_='#/catat'):
-            await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=pin]'); await pg.goto(URL + hash_); await pg.wait_for_selector('#note')
+            await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=plus]'); await pg.goto(URL + hash_); await pg.wait_for_selector('#note')
         await on_map(); await form()
         types = await pg.inner_text('#type')
         assert 'Lokasi failure' in types and 'Rock mass' not in types and 'GWL' not in types, types
@@ -55,23 +55,29 @@ async def run():
         await form(); await pg.select_option('#type', 'pengamatan'); await pg.fill('#e', '576861.4'); await pg.fill('#n', '129615.0'); await pg.fill('#note', 'retakan crest')
         await pg.click('[data-act=save]'); await on_map()
         await form(); await pg.fill('#e', '576861.4'); await pg.fill('#n', '129615.0'); await pg.fill('#note', 'salah tekan'); await pg.click('[data-act=save]'); await on_map()
-        assert '2' in await pg.inner_text('#status'), await pg.inner_text('#status')
+        assert await pg.evaluate("document.body.classList.contains('q-wait')")  # the dot on the menu button
+        await pg.click('.corner'); assert (await pg.inner_text('#q')).split() == ['2', 'belum', 'terkirim'], await pg.inner_text('#q')
         wrong = await pg.evaluate("JSON.parse(localStorage.gp_outbox).find((f) => f.note === 'salah tekan').id")
         await form(f'#/catat?id={wrong}'); await pg.click('[data-act=remove]'); await pg.click('[data-ask=yes]'); await on_map()
-        await pg.click('#status'); await pg.wait_for_selector('text=Belum terkirim'); assert 'retakan crest' in await pg.inner_text('#list')
+        await pg.click('.corner'); await pg.click('#nav >> text=Status kirim'); await pg.wait_for_selector('text=Belum terkirim'); assert 'retakan crest' in await pg.inner_text('#list')
+        await pg.click('[data-act=sync-now]'); await pg.wait_for_selector('#toast.show >> text=Sinyal belum cukup'); assert 'Belum terkirim' in await pg.inner_text('#list')
         await pg.evaluate('window.__memoryApi.offline = false')
-        await pg.click('[data-act=flush]')
-        await pg.wait_for_selector('#list >> text=P-01')
+        await pg.click('[data-act=sync-now]')
+        await pg.wait_for_selector('.log >> text=P-01'); await pg.wait_for_selector('#toast.show >> text=2 data terkirim')
         assert 'Belum terkirim' not in await pg.inner_text('#list') and 'salah tekan' not in str(await rows()), await rows()
-        assert await pg.get_attribute('#status', 'aria-label') == 'Semua data sudah terkirim'
+        # the history: today, newest first, new or changed, with the time it arrived
+        log = await pg.evaluate("[...document.querySelectorAll('.log li')].map((l) => [l.querySelector('time').textContent, l.querySelector('b').textContent, l.querySelector('small').textContent])")
+        assert [x[1:] for x in log] == [['P-02', 'Pengamatan, Utara, Dihapus'], ['P-01', 'Pengamatan, Utara, Baru'], ['T-01', 'Tension crack, Utara, Diubah'], ['Longsor jalan', 'Lokasi failure, Utara, Baru'], ['F-01', 'Lokasi failure, Selatan, Baru']], log
+        assert all(len(x[0]) == 5 for x in log) and await pg.is_visible('h3 >> text=Hari ini') and 'Sinkron terakhir hari ini pukul' in await pg.inner_text('.lead')
+        assert not await pg.evaluate("document.body.classList.contains('q-wait')") and await pg.locator('#q:not([hidden])').count() == 0
 
         # the menu: the table with its exports, and signing out
-        await pg.click('#back'); await on_map(); await pg.click('#menu'); await pg.click('#nav >> text=Data'); await pg.wait_for_selector('#rows >> text=Longsor jalan')
+        await pg.click('#back'); await on_map(); await pg.click('.corner'); await pg.click('#nav >> text=Data'); await pg.wait_for_selector('#rows >> text=Longsor jalan')
         async with pg.expect_download() as d: await pg.click('[data-act=xlsx]')
         assert (await d.value).suggested_filename.startswith('Data_lapangan_titik_')
         await pg.click('#rows >> text=Longsor jalan'); await on_map(); await pg.wait_for_function("document.querySelector('#cc-en')?.textContent.includes('576861')")
-        await pg.click('#menu'); await pg.click('#logout'); await pg.click('[data-ask=no]'); assert '#/peta' in await pg.evaluate('location.hash')
-        await pg.click('#menu'); await pg.click('#logout'); await pg.click('[data-ask=yes]'); await pg.wait_for_selector('#code')
+        await pg.click('.corner'); await pg.click('#logout'); await pg.click('[data-ask=no]'); assert '#/peta' in await pg.evaluate('location.hash')
+        await pg.click('.corner'); await pg.click('#logout'); await pg.click('[data-ask=yes]'); await pg.wait_for_selector('#code')
         # GPS refused: manual entry still works
         ctx2 = await b.new_context(viewport={'width': 412, 'height': 915})
         pg2 = await ctx2.new_page(); pg2.on('pageerror', lambda e: errors.append(str(e)))

@@ -27,6 +27,9 @@ export function crackRows(readings) {
   });
 }
 
+// read either way: the total since it was installed, or what it moved since the last reading. One gives the other, without float dust.
+export const crackOther = (prev, { total, moved }) => Math.round((moved == null ? total - (prev ?? 0) : (prev ?? 0) + moved) * 1000) / 1000;
+
 export const LEVELS = [
   { label: 'Normal', color: '#16a34a' },
   { label: 'Waspada', color: '#eab308' },

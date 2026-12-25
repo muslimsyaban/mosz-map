@@ -202,7 +202,7 @@ export const petaAdminChanges = {
       if (!parseGeoPdf(new Uint8Array(await file.arrayBuffer()))) throw new Error('PDF ini tidak punya georeferensi (bukan GeoPDF). Ekspor ulang dari QGIS sebagai GeoPDF.');
       if (file.size > 50 * 1048576) throw new Error(`PDF ${mbs(file.size)}, batas server 50 MB. Sederhanakan geometri saat ekspor dari QGIS.`);
       out.textContent = `Mengunggah ${mbs(file.size)}...`;
-      await ctx.api.addSurface('pdf', file.name.replace(/\.pdf$/i, ''), { bytes: file.size }, file);
+      await upload(ctx, 'pdf', file.name.replace(/\.pdf$/i, ''), { bytes: file.size }, file);
       const said = `Peta diunggah${await prune(ctx, 'pdf')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { out.textContent = e.message || 'Gagal mengunggah peta'; }
   },
@@ -232,11 +232,12 @@ export const petaAdminChanges = {
       const { meta, tiles } = await buildEom(file, { rings: limitRings(knownRows(ctx)), onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses EOM: ${Math.round(f * 100)}%`; } });
       const blob = packEom(meta, tiles);
       out.textContent = `Mengunggah ${mbs(blob.size)}...`;
-      await ctx.api.addSurface('eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
+      await upload(ctx, 'eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
       const said = `EOM diunggah${await prune(ctx, 'eom')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { $('adm-work').innerHTML = ''; out.textContent = e.message || 'Gagal mengunggah EOM'; }
   },
 };
+async function upload(ctx, kind, name, meta, blob) { await ctx.api.addSurface(kind, name, meta, blob); ctx.sentLog.add({ kind: 'file', row: { kind, name, bytes: blob.size } }); }
 export const petaAdminActions = {
   // the files on the server, cut to the limits: the new one goes up before the old one goes
   async recut(ctx) {
@@ -257,7 +258,7 @@ export const petaAdminActions = {
           if (design.lines.length) { blob = await sf.packDesign({ ...x, design }); meta = { lines: design.lines.length }; }
         }
         if (!blob) { skipped.push(r.name); continue; } // wholly outside: never replaced by an empty file
-        await ctx.api.addSurface(r.kind, r.name, { ...meta, bytes: blob.size }, blob); await ctx.api.removeSurface(r);
+        await upload(ctx, r.kind, r.name, { ...meta, bytes: blob.size }, blob); await ctx.api.removeSurface(r);
         before += bytes.byteLength; after += blob.size;
       }
       await ctx.render(); $('adm-msg').textContent = `${after ? `Selesai: ${mbs(before)} menjadi ${mbs(after)}. HP tim mengunduhnya saat peta dibuka.` : ''}${skipped.length ? ` Di luar batas pit, tidak diubah: ${skipped.join(', ')}.` : ''}`;
@@ -275,7 +276,7 @@ export const petaAdminActions = {
     try {
       const blob = await packDesign({ roles, design });
       $('adm-msg').textContent = `Mengunggah ${mbs(blob.size)}...`;
-      const kind = $('adm-dxf-kind').value; await ctx.api.addSurface(kind, name, { lines: design.lines.length, bytes: blob.size }, blob);
+      const kind = $('adm-dxf-kind').value; await upload(ctx, kind, name, { lines: design.lines.length, bytes: blob.size }, blob);
       pendingDxf = null; const said = `Desain diunggah${await prune(ctx, kind)}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
   },

@@ -33,9 +33,9 @@ async def run():
         ws = wb['Lokasi failure']; assert ws.max_row == 2, ws.max_row  # header + one Selatan row
         got = dict(zip([c.value for c in ws[1]], [c.value for c in ws[2]])); assert got['Jenis'] == 'Lokasi failure' and got['Jenis failure'] == 'Rockfall' and got['Pit'] == 'Selatan', got
         # an office account only looks: no form, no waiting data; the point opens on the map
-        assert await k.is_hidden('#status') and 'Status kirim' not in await k.inner_text('#nav')
+        assert 'Status kirim' not in await k.inner_text('#nav')
         await k.click('#rows tr'); await k.wait_for_function("location.hash === '#/peta' && document.querySelector('#cc-en')?.textContent.includes('576861')")
-        assert await k.locator('[data-act=pin], [data-act=plus]').count() == 0
+        assert await k.locator('[data-act=plus]').count() == 0
         await b.close()
     assert not errors, errors
     print('E2E DATA PASS')

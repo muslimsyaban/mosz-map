@@ -69,7 +69,7 @@ async def run():
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.goto(URL + '#/kirim')
         await pg.wait_for_selector('#list >> text=Belum terkirim')
-        await pg.evaluate('window.__memoryApi.offline = false'); await pg.click('[data-act=flush]')
+        await pg.evaluate('window.__memoryApi.offline = false'); await pg.click('[data-act=sync-now]')
         await pg.wait_for_function("!document.querySelector('#list').textContent.includes('Belum terkirim')")
         assert [r[1] for r in await on_server()] == ['line_crack', 'batas'], await on_server()
 
@@ -93,7 +93,7 @@ async def run():
         st = await stats(pg); assert st['Luas'].endswith(' m²') and st['Panjang'].endswith(' m') and st['Hektare'] != '–', st
         assert await pg.locator('[data-act=finish]').count() == 0 and await pg.is_enabled('#btn-section')
         # the section tool: three points stay an open line, no area; the section follows the bend and Back returns to the same points
-        await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=pin]'); await pg.click('[data-act=plus]'); await pg.click('[data-act=penampang]'); await pg.wait_for_selector('#btn-section'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+        await pg.goto(URL + '#/peta'); await pg.wait_for_selector('[data-act=plus]'); await pg.click('[data-act=plus]'); await pg.click('[data-act=penampang]'); await pg.wait_for_selector('#btn-section'); await pg.wait_for_function("window.__map && window.__map.loaded()")
         while (await stats(pg))['Titik'] != '0': await pg.click('[data-act=undo]')
         for dx, dy in [(0, 0), (120, 0), (0, 120)]:
             await pan(pg, dx, dy); await pg.click('[data-act=vertex]')

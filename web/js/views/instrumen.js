@@ -1,6 +1,6 @@
 // Instruments: the reading sheet, the list in Lapisan, rainfall, the admin page and the Data page tabs.
 import { $, esc, toast, ask, num, today, fmtDay, PITS } from '../ui.js';
-import { gwlRows, crackRows, drainRows, crackLevel, LEVELS, FIELDS, hasLimits, parseLimits } from '../instruments.js';
+import { gwlRows, crackRows, drainRows, crackLevel, crackOther, LEVELS, FIELDS, hasLimits, parseLimits } from '../instruments.js';
 import { readInstrumentBook, writeInstrumentBook } from '../instrumentxl.js';
 import { badge, icon } from '../icons.js';
 import { download } from '../export.js';
@@ -103,10 +103,11 @@ function lastCells(i, r) {
   if (i.kind === 'gwl') return cell('Depth', `${n2(r.depth)} m`) + cell('Muka air', r.elev == null ? '' : `${n2(r.elev)}`) + cell('Deviasi', signed(r.dev)) + cell('Hujan', r.rain == null ? '' : `${n2(r.rain, 1)} mm`);
   if (i.kind === 'drainhole') return cell('Debit', `${n2(r.debit)} L/detik`) + cell('Hujan', r.rain == null ? '' : `${n2(r.rain, 1)} mm`) + cell('Jam hujan', n2(r.hours, 1));
   const lv = levelInfo(r, i);
-  return cell('Horizontal', `${n2(r.h, 1)} cm`) + cell('Vertikal', `${n2(r.v, 1)} cm`) + cell('Laju/hari', `${n2(r.rate)} cm`) + cell('Total', `${n2(r.total)} cm`) + cell('Status', lv.label, 'lv', `--c:${lv.color}`);
+  return cell('H total', `${n2(r.h, 1)} cm`) + cell('V total', `${n2(r.v, 1)} cm`) + cell('Laju/hari', `${n2(r.rate)} cm`) + cell('Total disp.', `${n2(r.total)} cm`) + cell('Status', lv.label, 'lv', `--c:${lv.color}`);
 }
-const histRow = (i, r, by, can) => `<li><button type="button" class="link" data-act="rd-pick" data-date="${r.date}" ${can ? '' : 'disabled'}>${fmtDay(r.date)}</button><div><b>${valueText(i, r)}</b><small>${esc(by)}</small></div>${can ? `<button type="button" class="ib" data-act="rd-del" data-date="${r.date}" aria-label="Hapus bacaan ${fmtDay(r.date)}">${icon('trash', 18)}</button>` : ''}</li>`;
+const histRow = (i, r, by, can) => `<li><button type="button" class="link" data-act="rd-pick" data-date="${r.date}" ${can ? '' : 'disabled'}>${fmtDay(r.date)}</button><div><b>${valueText(i, r)}</b><small>${[i.kind === 'crack' ? `Laju ${n2(r.rate)} cm/hari` : '', esc(by)].filter(Boolean).join(', ')}</small></div>${can ? `<button type="button" class="ib" data-act="rd-del" data-date="${r.date}" aria-label="Hapus bacaan ${fmtDay(r.date)}">${icon('trash', 18)}</button>` : ''}</li>`;
 
+const inputs = (kind, pre) => FIELDS[kind].map(([k, l, u], _, all) => `<label class="field${all.length === 1 ? ' w2' : ''}"><span>${l} <small>${u}</small></span><input id="${pre}${k}" inputmode="decimal" autocomplete="off"></label>`).join('');
 export async function instrumentSheetHtml(ctx, id) {
   const d = await instData(ctx), i = d.instruments.find((x) => x.id === id), close = `<button class="ib" data-act="close" aria-label="Tutup">${icon('close')}</button>`;
   if (!i) return `<div class="sheet-head"><div><b>${esc(id)}</b></div>${close}</div><p class="hint">Instrumen tidak ada di HP ini.</p>`;
@@ -118,7 +119,9 @@ export async function instrumentSheetHtml(ctx, id) {
     ${last ? `<p class="hint">Bacaan terakhir ${last.date === today() ? 'hari ini' : fmtDay(last.date)}</p><dl class="cells">${lastCells(i, last)}</dl>${trend(i, rs)}` : '<p class="hint">Belum ada bacaan.</p>'}
     ${can ? `<form class="reading" data-iid="${esc(i.id)}" data-kind="${i.kind}"><div class="row2">
       <label class="field w2">Tanggal<input type="date" id="rd-date" value="${today()}" max="${today()}"></label>
-      ${FIELDS[i.kind].map(([k, l, u], _, all) => `<label class="field${all.length === 1 ? ' w2' : ''}"><span>${l} <small>${u}</small></span><input id="rd-${k}" inputmode="decimal" autocomplete="off"></label>`).join('')}</div>
+      ${i.kind === 'crack' ? `<fieldset class="pair w2"><legend>Total sejak dipasang</legend><div class="row2">${inputs('crack', 'rd-')}</div></fieldset>
+      <fieldset class="pair w2" id="rd-day"><legend id="rd-since"></legend><div class="row2">${inputs('crack', 'rd-d')}</div></fieldset>
+      <p class="hint w2">Isi salah satu, yang lain terhitung sendiri.</p>` : inputs(i.kind, 'rd-')}</div>
       <p class="msg" id="rd-calc" role="status"></p>
       <button type="button" class="btn primary" data-act="rd-save">Simpan bacaan</button></form>` : '<p class="hint">Akun ini hanya bisa melihat instrumen ini.</p>'}
     <div class="btns">${at ? `<button class="btn" data-act="inst-nav" data-id="${esc(i.id)}">${icon('go', 18)}Navigasi ke sini</button>` : ''}${can && (canFix(ctx, i) || !at || i.z == null || !i.location) ? `<a class="btn" href="#/catat?iid=${encodeURIComponent(i.id)}">${canFix(ctx, i) ? 'Betulkan posisi' : 'Isi posisi'}</a>` : ''}</div>
@@ -129,13 +132,21 @@ export async function instrumentSheetHtml(ctx, id) {
 export async function bindReading(ctx, form) {
   const d = await instData(ctx), i = d.instruments.find((x) => x.id === form.dataset.iid), rows = i ? rowsFor(d, i) : [], keys = FIELDS[form.dataset.kind].map(([k]) => k), btn = form.querySelector('[data-act=rd-save]');
   if (!i || !form.isConnected) return;
+  const prev = () => rows.filter((r) => r.date < $('rd-date').value).pop(), put = (id, v) => { $(id).value = v == null ? '' : String(v).replace('.', ','); };
+  // crack meter: the total since it was installed and the movement since the last reading, whichever is typed gives the other
+  const pair = (id) => {
+    const [, moved, k] = (i.kind === 'crack' && id.match(/^rd-(d?)([hv])$/)) || []; if (!k) return;
+    const v = num($(id).value); put(moved ? `rd-${k}` : `rd-d${k}`, v == null || Number.isNaN(v) ? null : crackOther(prev()?.[k], moved ? { moved: v } : { total: v }));
+  };
+  const typed = {}; // what was typed stays when the date turns out to be another day without a reading
   const fill = () => {
-    const r = rows.find((x) => x.date === $('rd-date').value);
-    keys.forEach((k) => { $(`rd-${k}`).value = r ? String(r[k] ?? '').replace('.', ',') : ''; });
+    const r = rows.find((x) => x.date === $('rd-date').value), p = prev();
+    if (i.kind === 'crack') { const days = p ? crackRows([{ ...p, vals: p }, { date: $('rd-date').value, vals: p }])[1].days : 0; $('rd-day').hidden = !p; $('rd-since').textContent = !p ? '' : days === 1 ? `Harian, sejak ${fmtDay(p.date)}` : `Gerak ${days} hari, sejak ${fmtDay(p.date)}`; }
+    keys.forEach((k) => { if (r || !typed[k]) { delete typed[k]; put(`rd-${k}`, r?.[k]); } pair(typed[k] || `rd-${k}`); });
     btn.textContent = r ? `Ganti bacaan ${fmtDay(r.date)}` : 'Simpan bacaan'; calc();
   };
-  const calc = () => { $('rd-calc').innerHTML = readingPreview(i, rows.filter((r) => r.date < $('rd-date').value).pop(), (k) => num($(`rd-${k}`).value)); };
-  form.addEventListener('input', (e) => (e.target.id === 'rd-date' ? fill() : calc())); $('rd-date').addEventListener('change', fill);
+  const calc = () => { $('rd-calc').innerHTML = readingPreview(i, prev(), (k) => num($(`rd-${k}`).value)); };
+  form.addEventListener('input', ({ target: { id } }) => { if (id === 'rd-date') return fill(); const k = keys.find((x) => id === `rd-${x}` || id === `rd-d${x}`); if (k) typed[k] = id; pair(id); calc(); }); $('rd-date').addEventListener('change', fill);
   form.addEventListener('submit', (e) => e.preventDefault()); fill();
 }
 // the same formulas as the export; prev = the reading before the chosen day
@@ -147,7 +158,7 @@ export function readingPreview(i, prev, get) {
   if (i.kind === 'crack') {
     const h = get('h'), v = get('v'); if ((h == null && v == null) || Number.isNaN(h) || Number.isNaN(v)) return '';
     const [r] = crackRows([...(prev ? [{ date: prev.date, vals: { h: prev.h, v: prev.v } }] : []), { date: $('rd-date').value, vals: { h: h ?? 0, v: v ?? 0 } }]).slice(-1), lv = levelInfo(r, i);
-    return `ΔH ${n2(r.dh)}, ΔV ${n2(r.dv)} cm, laju ${n2(r.rate)} cm/hari, total ${n2(r.total)} cm. <b class="lv" style="--c:${lv.color}">${lv.label}</b>`;
+    return `Laju ${n2(r.rate)} cm/hari${r.days > 1 ? ` (rata-rata ${r.days} hari)` : ''}, total displacement ${n2(r.total)} cm. <b class="lv" style="--c:${lv.color}">${lv.label}</b>`;
   }
   return '';
 }

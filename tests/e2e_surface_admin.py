@@ -72,7 +72,7 @@ async def run():
         await pg.wait_for_function("window.__map && window.__map.loaded()")
         await pg.wait_for_selector('#toast >> text=dari admin sudah diperbarui', timeout=20000)
         await pg.evaluate("new Promise(r => { const p = window.__fromUtm(577000, 129110); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
-        await pg.wait_for_function("['dz', 'eom', 'diff'].map((k) => document.querySelector(`#cc-${k} dd`).textContent).join(' ') === '115,0 117,0 +2,0'")
+        await pg.wait_for_function("['#cc-dz dd', '#cc-z', '#cc-diff dd'].map((k) => document.querySelector(k).textContent).join(' ') === '115,0 Z 117,0 +2,0'")
         await pg.click('[data-act=layers]')
         await pg.wait_for_selector('#sheet >> text=Desain dari admin')
         await pg.wait_for_selector('#sheet >> text=EOM dari admin')

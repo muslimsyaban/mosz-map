@@ -35,7 +35,7 @@ async def run():
         await pg.wait_for_function("window.__map.areTilesLoaded()", timeout=30000)
 
         # point at the crosshair, line, measure, go to, navigate, track
-        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#type')
         await pg.select_option('#type', 'failure'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'")
         await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-garis] >> nth=0')
@@ -53,7 +53,7 @@ async def run():
         for i in range(1, 4):
             await ctx.set_geolocation({**GEO, 'latitude': GEO['latitude'] + i * 0.0002}); await pg.wait_for_timeout(300)
         box = await pg.locator('[data-act=finish]').bounding_box()
-        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_timeout(1700); await pg.mouse.up()
+        await pg.mouse.move(box['x'] + 20, box['y'] + 20); await pg.mouse.down(); await pg.wait_for_selector('#tname', timeout=15000); await pg.mouse.up()
         await pg.click('[data-act=save-server]')
         await pg.wait_for_function("location.hash === '#/peta'")
         # Back must not depend on browser history: in the Huawei WebView it can be empty and history.back() does nothing
@@ -62,7 +62,7 @@ async def run():
         assert await pg.evaluate('window.__onBack()') is True
         await pg.wait_for_selector('#sheet', state='hidden')
         assert await pg.evaluate('location.hash') == '#/peta'
-        await pg.click('[data-act=pin]'); await pg.wait_for_selector('#type')
+        await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#type')
         await pg.select_option('#type', 'rembesan'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'", timeout=3000)  # saving returns to the map without history
         # wide screen: the menu is a row in the header, one tap to any page
