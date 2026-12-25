@@ -18,6 +18,7 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Tombol Back Android mengikuti `trail` dan `__onBack` di `app.js`, bukan riwayat browser.
 - Rock mass adalah repo `rockmass` apa adanya, diambil dari `main` saat dirakit ke `web/rockmass/`. Jangan menyalin atau mengubahnya dari sini.
 - Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9).
+- Laporan harian (PPT, halaman untuk operation, patok) adalah proyek terpisah atas permintaan pemilik: artifact claude.ai "mosz report". Proyek itu membaca `data.json` dari Unduh cadangan (`backup.js`): `workspace`, `members`, dan `features` beserta `attrs`-nya. Mengganti nama atau bentuknya, atau menambah jenis di `types.js`, berarti menyesuaikan `bacaCadangan` di sana juga.
 
 ## Uji
 - `npm ci && npm test`, sekitar 4 menit. Tes yang dilewati butuh berkas asli pemilik atau `web/rockmass/`.
