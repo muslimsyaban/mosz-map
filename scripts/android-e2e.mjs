@@ -344,6 +344,7 @@ sh('adb exec-out screencap -p > emu-live.png');
 check(await tapEl('.lv-warn button'), 'tapped the crack meter'); await until("!!document.querySelector('#lv-chart svg')", 10000); await sleep(900);
 await js("document.querySelector('#lv-chart').scrollIntoView()"); await sleep(400); const day0 = await js("document.querySelector('#lv-day').textContent");
 const ch = await js("(() => { const b = document.querySelector('#lv-chart svg').getBoundingClientRect(); return { x: b.left + b.width * 0.3, y: b.top + 80 }; })()"); await tapAt(ch.x, ch.y); await sleep(600);
+check(await js("getComputedStyle(document.querySelector('#lv-chart svg')).outlineStyle") === 'none', 'no ring around the chart after a tap');
 check(await js("document.querySelector('#lv-day').textContent") !== day0, `a finger on the chart reads another day (${day0}, then ${await js("document.querySelector('#lv-day').textContent")})`);
 sh('adb exec-out screencap -p > emu-live-crack.png');
 sh('adb shell input keyevent 4'); await sleep(900); check(await js("location.hash === '#/live' && !!document.querySelector('#lv-tabs .tab') && document.querySelector('#lv-tabs').offsetParent !== null"), 'Back: the list again');
