@@ -69,10 +69,11 @@ async function pickInAndroid(fileName) {
 }
 // the first picture the phone's own picker offers
 async function pickPicture() {
-  for (let step = 0; step < 10; step++) {
+  for (let step = 0; step < 14; step++) {
     await sleep(1500); sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true'); const xml = sh('adb shell cat /sdcard/ui.xml');
     const m = (xml.match(/<node[^>]*resource-id="com\.android\.documentsui:id\/icon_thumb"[^>]*>/) || [''])[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
     if (m) { sh(`adb shell input tap ${Math.round(m[0] + (m[2] - m[0]) * 0.2)} ${Math.round(m[3] - (m[3] - m[1]) * 0.15)}`); await sleep(1500); if (inApp()) return true; } // its lower left: the middle opens a preview
+    else if (step % 3 === 2 && /text="No items"/.test(xml)) { console.log('  the picker lists nothing yet: closed and opened again'); sh('adb shell input keyevent 4'); await sleep(1500); await tapEl('[data-act=photo-pick]'); }
     else console.log('  picker:', [...xml.matchAll(/(?:resource-id|text)="([^"]+)"/g)].map((x) => x[1]).slice(0, 60).join(' | '));
   }
   sh('adb exec-out screencap -p > emu-fail.png'); shots(['fail']); return false;
