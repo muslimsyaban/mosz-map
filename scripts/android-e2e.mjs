@@ -314,6 +314,7 @@ check(true, 'tapped the crack meter on the map: its reading form opened');
 await js("(() => { const el = document.getElementById('rd-date'); el.value = '2026-10-10'; el.dispatchEvent(new Event('input', { bubbles: true })); })()"); // the calendar is Android's own UI
 check(await typeIn('#rd-dh', '6.1') && await typeIn('#rd-dv', '7.3'), 'typed what it moved since yesterday');
 check(await js("document.querySelector('#rd-h').value + ' ' + document.querySelector('#rd-v').value") === '20 20,5', `the total follows (${await js("document.querySelector('#rd-h').value + ' ' + document.querySelector('#rd-v').value")})`);
+check(await js("document.querySelector('#rd-day .row2').getBoundingClientRect().top - document.querySelector('#rd-since').getBoundingClientRect().bottom <= 12"), 'no hole between a heading and its fields');
 sh('adb exec-out screencap -p > emu-crack.png');
 check(/Awas/.test(await js("document.querySelector('#rd-calc').textContent")), `live warning while typing (${await js("document.querySelector('#rd-calc').textContent")})`);
 check(await tapEl('[data-act=rd-save]'), 'tapped Simpan bacaan');

@@ -215,4 +215,4 @@ body.bare main { padding: 0; } .cover { min-height: 100vh; display: flex; flex-d
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; transition-duration: .01ms !important; } .loading::before { animation-duration: 2s !important; } }
 
 /* what was sent, by day: the time first */
-.log > li { min-height: 52px; } .log time { flex: 0 0 44px; color: var(--sub); font-weight: 500; } #q { margin-left: auto; } fieldset.pair { display: grid; gap: 6px; } fieldset.pair > legend { padding: 0; margin: 0 0 6px; } fieldset.pair legend small { font-weight: 400; }
+.log > li { min-height: 52px; } .log time { flex: 0 0 44px; color: var(--sub); font-weight: 500; } #q { margin-left: auto; } fieldset.pair > legend { padding: 0; margin: 0 0 6px; } /* not a grid: Chrome 91 counts the legend twice there */
