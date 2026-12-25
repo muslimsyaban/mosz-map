@@ -102,9 +102,15 @@ export const anggotaActions = {
     try { await ctx.api.deleteMember(el.dataset.id); toast(`${el.dataset.name} dihapus`); ctx.render(); } catch (e) { toast(e.message); }
   },
   async revoke(ctx, el) { if (!(await ask(`Nonaktifkan ${el.dataset.code}?`, { text: 'Perangkat yang memakainya berhenti sinkron.', ok: 'Nonaktifkan', danger: true }))) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
-  async backup(ctx) {
-    const [members, codes, permissions, features, history, instruments, readings, rainfall] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history(), ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]);
-    const zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history, instruments, readings, rainfall });
+  async backup(ctx, el) {
+    const label = el.innerHTML; let zip; el.disabled = true; el.textContent = 'Menyiapkan cadangan...';
+    try {
+      await ctx.sync(); // read from the server below, so what was typed on this phone goes there first
+      const [members, codes, permissions, features, history, instruments, readings, rainfall] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history(), ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]);
+      const left = ctx.outbox.pending().length + ctx.outbox.denied().length + ctx.readq.all().length;
+      if (left && !(await ask(`${left} data di HP ini belum terkirim`, { text: 'Cadangan diambil dari server, jadi data itu belum ikut. Lihat di Status kirim.', ok: 'Unduh tanpa itu' }))) return;
+      zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history, instruments, readings, rainfall });
+    } finally { el.disabled = false; el.innerHTML = label; }
     return download(`cadangan-${today()}.zip`, new Blob([zip], { type: 'application/zip' }));
   },
 };

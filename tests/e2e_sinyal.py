@@ -1,6 +1,6 @@
 """E2E: the pit's signal. The real supabase-js and the real SQL (tests/server.mjs), with the signal gone, weak, or back.
-Opening the app, saving, the team's points, new permissions, and a switched-off username. Run: python3 tests/e2e_sinyal.py"""
-import asyncio, json, os, subprocess, urllib.request
+Opening the app, saving, the team's points, new permissions, a switched-off username, and the admin's backup. Run: python3 tests/e2e_sinyal.py"""
+import asyncio, json, os, subprocess, urllib.request, zipfile
 from playwright.async_api import async_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -134,6 +134,23 @@ async def run():
         await pg.fill('#code', code2); await pg.click('[data-act=redeem]'); await pg.wait_for_function("location.hash === '#/peta'", timeout=15000)
         await pg.wait_for_function("JSON.parse(localStorage.gp_outbox || '[]').length === 0", timeout=15000)
         assert len(on_server()) == 5, on_server()
+
+        # 6. the backup is read from the server and feeds the daily report: a point typed in the pit goes up first, and what cannot go up is named
+        actx = await b.new_context(viewport={'width': 360, 'height': 780}, geolocation={'latitude': 1.1712, 'longitude': 117.6923, 'accuracy': 4}, permissions=['geolocation'], accept_downloads=True)
+        pg = await actx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+        await pg.goto(BASE + '/web/#/masuk-admin'); await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
+        await pg.wait_for_function("location.hash === '#/peta'", timeout=15000); await pg.wait_for_selector('[data-act=plus]')
+        async def admin_page(): await pg.click('.corner'); await pg.click('#nav a[href="#/admin"]'); await pg.wait_for_selector('[data-act=backup]', timeout=15000)
+        async def backup(tap):
+            async with pg.expect_download(timeout=20000) as d: await pg.click(tap)
+            await (await d.value).save_as('/tmp/cadangan.zip'); return [f['note'] for f in json.loads(zipfile.ZipFile('/tmp/cadangan.zip').read('data.json'))['features']]
+        net('down'); await point('di pit'); net('ok'); await admin_page()
+        assert 'di pit' in await backup('[data-act=backup]')
+        await pg.goto(BASE + '/web/#/peta'); await pg.wait_for_selector('[data-act=plus]'); net('read'); await point('tertahan'); await admin_page()
+        await pg.click('[data-act=backup]'); await pg.wait_for_selector('#ask >> text=1 data di HP ini belum terkirim', timeout=20000); await pg.screenshot(path='/tmp/cadangan-kurang.png')
+        await pg.click('[data-ask=no]'); assert await pg.is_enabled('[data-act=backup]') and await pg.inner_text('[data-act=backup]') == 'Unduh cadangan'
+        await pg.click('[data-act=backup]'); got = await backup('[data-ask=yes]'); assert 'di pit' in got and 'tertahan' not in got, got
+        net('hang'); await pg.click('[data-act=backup]'); await pg.wait_for_selector('[data-act=backup]:disabled >> text=Menyiapkan cadangan'); net('ok')  # weak signal: the button shows it is busy
         await b.close()
     assert not errors, errors
     print('PASS')

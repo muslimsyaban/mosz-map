@@ -494,6 +494,20 @@ const cutBox = await js("import('./js/tilestore.js').then(async (t) => JSON.stri
 check(cutBox === '[576990,129060,577040,129120]', `EOM cut to the pit limit on this phone (${cutBox}; ${await js("document.querySelector('#layer-msg').textContent")})`);
 await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(800);
 
+// 4q. the admin's own phone: a point typed without signal is in the backup taken on the way back into signal. The daily report is made from that file
+check(await tapEl('.corner'), 'tapped the menu'); await until("document.body.classList.contains('nav-open')", 5000); await sleep(600);
+check(await tapEl('#logout'), 'tapped Keluar'); await until("!!document.querySelector('#ask')", 5000); await sleep(600); await tapEl('[data-ask=yes]'); await until("!!document.querySelector('#code')", 10000); await sleep(600);
+check(await tapEl('a[href="#/masuk-admin"]'), 'tapped Masuk sebagai admin'); await until("!!document.querySelector('#email')", 10000); await sleep(600);
+check(await typeIn('#email', 'admin@demo') && await typeIn('#pw', 'demo'), 'typed the admin account'); check(await tapEl('[data-act=login]'), 'tapped Masuk');
+await until("location.hash === '#/peta' && !!window.__map && window.__map.loaded()", 30000); await sleep(1500); await js('window.__memoryApi.offline = true');
+check(await tapEl('[data-act=plus]'), 'tapped +'); await until("!!document.querySelector('.tile[data-type=failure]')", 10000); await sleep(600); await tapEl('.tile[data-type=failure]'); await until("!!document.querySelector('#note')", 10000); await sleep(600);
+check(await typeIn('#note', 'dari_pit'), 'typed a note without signal'); check(await tapEl('[data-act=save]'), 'saved it'); await until("location.hash === '#/peta' && document.body.classList.contains('q-wait')", 10000); await js('window.__memoryApi.offline = false'); await sleep(3500);
+check(await tapEl('.corner'), 'tapped the menu'); await until("document.body.classList.contains('nav-open')", 5000); await sleep(600); check(await tapEl('#nav a[href="#/admin"]'), 'tapped Admin'); await until("!!document.querySelector('[data-act=backup]')", 15000); await sleep(600);
+console.log('  still waiting on the phone:', await js("JSON.parse(localStorage.gp_outbox || '[]').length")); check(await tapEl('[data-act=backup]'), 'tapped Unduh cadangan'); await until("/folder Download/.test(document.querySelector('#ask')?.textContent || '')", 30000);
+sh('adb exec-out screencap -p > emu-cadangan.png'); const zipName = await js("document.querySelector('#ask p').textContent"); sh(`adb pull "/sdcard/Download/${zipName}" cadangan-emu.zip`);
+const backed = JSON.parse(sh('unzip -p cadangan-emu.zip data.json')).features.map((f) => f.note).filter(Boolean); check(backed.includes('dari_pit'), `the backup in Download has the point from the pit (${zipName}: ${JSON.stringify(backed)})`);
+await tapEl('[data-ask=no]'); await sleep(800); await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); await sleep(800);
+
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
 console.log('  before Back:', await js("JSON.stringify({ hash: location.hash, sheet: document.querySelector('#sheet')?.hidden })"));
@@ -520,6 +534,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'form', 'foto', 'section-line', 'style']);
+shots(['masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out
