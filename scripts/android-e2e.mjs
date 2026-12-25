@@ -333,6 +333,22 @@ await tapEl('#sheet [data-act=inst-vis]'); await js("document.querySelector('#sh
 sh('adb exec-out screencap -p > emu-instrument.png');
 await js("document.querySelector('#sheet [data-act=close]')?.click()"); await sleep(600);
 
+// 4r. Live: opened from the menu with a finger, on the map with the same layers; Android's Back goes back one step at a time
+check(await tapEl('.corner'), 'tapped the menu'); await until("document.body.classList.contains('nav-open')", 5000); await sleep(600);
+check(await tapEl('#nav a[href="#/live"]'), 'tapped Live'); await until("location.hash === '#/live' && !!document.querySelector('.lv-warn button')", 20000);
+await until("window.__map && window.__map.loaded() && !!window.__map.getSource('lv-people')", 30000); await sleep(1500);
+const lv = JSON.parse(await js("JSON.stringify({ head: document.querySelector('#lv-head h1').textContent, warn: document.querySelector('.lv-warn').textContent, map: Math.round(document.querySelector('.mapbox').clientHeight), end: Math.round(document.querySelector('#lv').getBoundingClientRect().bottom), spill: document.querySelector('#lv').scrollWidth - document.querySelector('#lv').clientWidth, screen: innerHeight })"));
+check(/^Hari ini/.test(lv.head) && /CM_P6_01/.test(lv.warn) && lv.map > 120 && lv.end <= lv.screen + 1 && lv.spill <= 0, `Live: map above, news below, the crack meter over its limit first (${JSON.stringify(lv)})`);
+check(await js("window.__map.getSource('inst').getData().then((d) => d.features.length > 0)") && await js("window.__map.getLayer('grid') && !document.querySelector('.fab.plus')") === true, 'the same map, nothing to record with');
+sh('adb exec-out screencap -p > emu-live.png');
+check(await tapEl('.lv-warn button'), 'tapped the crack meter'); await until("!!document.querySelector('#lv-chart svg')", 10000); await sleep(900);
+await js("document.querySelector('#lv-chart').scrollIntoView()"); await sleep(400); const day0 = await js("document.querySelector('#lv-day').textContent");
+const ch = await js("(() => { const b = document.querySelector('#lv-chart svg').getBoundingClientRect(); return { x: b.left + b.width * 0.3, y: b.top + 80 }; })()"); await tapAt(ch.x, ch.y); await sleep(600);
+check(await js("document.querySelector('#lv-day').textContent") !== day0, `a finger on the chart reads another day (${day0}, then ${await js("document.querySelector('#lv-day').textContent")})`);
+sh('adb exec-out screencap -p > emu-live-crack.png');
+sh('adb shell input keyevent 4'); await sleep(900); check(await js("location.hash === '#/live' && !!document.querySelector('#lv-tabs .tab') && document.querySelector('#lv-tabs').offsetParent !== null"), 'Back: the list again');
+sh('adb shell input keyevent 4'); await sleep(1500); check(await js("location.hash") === '#/peta', `Back again: the map screen (${await js('location.hash')})`);
+
 // 4g. cross-section along three points (one bend) from the measure tool, with the design and EOM imported above
 await js("location.hash = '#/garis?ukur&penampang'");
 await until("window.__map && window.__map.loaded() && !!document.querySelector('[data-act=vertex]')", 20000);
@@ -536,6 +552,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'section-line', 'style']);
+shots(['live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out

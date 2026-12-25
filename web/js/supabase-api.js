@@ -81,8 +81,8 @@ export function makeSupabaseApi(url, key) {
     setBasemapKey: (k) => call('set_basemap_key', { p_key: k }),
     // instruments (Tahap 3a): the server checks the type permission and pit access
     instruments: () => all(() => sb.from('instrument').select('*').order('id')),
-    readings: () => all(() => sb.from('reading').select('instrument_id,date,vals,member_id,updated_at').order('date')),
-    rainfall: () => all(() => sb.from('rainfall').select('pit,date,mm,hours,updated_at').order('date')),
+    readings: (from) => all(() => { const q = sb.from('reading').select('instrument_id,date,vals,member_id,updated_at').order('date'); return from ? q.gte('date', from) : q; }),
+    rainfall: (from) => all(() => { const q = sb.from('rainfall').select('pit,date,mm,hours,updated_at').order('date'); return from ? q.gte('date', from) : q; }),
     saveInstrument: (p) => call('save_instrument', { p }),
     addInstrument: ({ id, kind, pit, e, n, z, location, limits }) => call('add_instrument', { p: { id, kind, pit, e, n, z, location, limits } }),
     fixInstrument: ({ id, e, n, z, location }) => call('fix_instrument', { p: { id, e, n, z, location } }),

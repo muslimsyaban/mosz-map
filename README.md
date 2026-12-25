@@ -23,13 +23,18 @@ Akun demo: admin `admin@demo` / `demo`; kode anggota `GAM-7K3P-Q9XD`, kantor `GA
 Admin (satu, kunci utama), Supervisor (lihat dan edit semua di pit yang diizinkan), Anggota (isi dan edit miliknya), Tamu (hanya lihat), Kantor (lihat dan ekspor).
 Jenis khusus (Rock mass, Material good/bad, GWL piezometer, Debit drainhole, Crack meter) hanya muncul untuk anggota yang dicentang admin di **Jenis dan izin**. Yang dicentang untuk instrumen juga menambah instrumen baru sendiri dari lapangan, tanpa menunggu admin.
 
+## Live
+
+Menu **Live** menampilkan peta yang sama dengan daftar di sampingnya: catatan terbaru, bacaan crack meter, piezometer, dan drainhole dengan grafiknya, dan tempat terakhir tiap orang mencatat. Halaman ini memperbarui diri tiap menit dan hanya untuk dilihat.
+Untuk tim operasi: buat username dengan peran Tamu, centang lihat crack meter, GWL, dan drainhole di **Jenis dan izin** kalau mereka perlu bacaannya, lalu kirim alamat https://muslimsyaban.github.io/mosz-map/#/live . Setelah masuk, Live langsung terbuka.
+
 ## Cadangan
 
 Paket gratis Supabase tidak punya backup dan dijeda setelah seminggu tidak dipakai. Workflow `Cadangan dan keep-alive` mengakses server tiap 3 hari dan membuat cadangan setiap Minggu (Actions → run terakhir → Artifacts, disimpan 90 hari). Admin juga bisa menekan **Unduh cadangan** kapan saja. Kode akses di dalam cadangan disamarkan.
 
 ## Tes
 
-`npm test` (database lewat PGlite, modul web), lalu `python3 tests/e2e_*.py` satu per satu (Playwright, mode demo; `e2e_sinyal.py` memakai SQL asli dengan sinyal mati dan lemah). Setiap push ke `tahap2a` juga dijalankan di emulator Android.
+`npm test` (database lewat PGlite, modul web), lalu `python3 tests/e2e_*.py` satu per satu (Playwright, mode demo; `e2e_sinyal.py` dan `e2e_live.py` memakai SQL asli dengan sinyal mati dan lemah). Setiap push ke `tahap2a` juga dijalankan di emulator Android.
 
 ## Pasang aplikasi Android (APK)
 

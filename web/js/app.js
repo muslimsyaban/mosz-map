@@ -12,6 +12,7 @@ import { kodeView, kodeActions } from './views/kode.js';
 import { catatView, catatMounted, catatActions } from './views/catat.js';
 import { kirimView, kirimActions } from './views/kirim.js';
 import { dataView, dataActions, dataChanges } from './views/data.js';
+import { liveView, liveMounted, liveActions, liveChanges, liveBack } from './views/live.js';
 import { petaView, petaMounted, petaActions, unmountMap, closeSheet, loadFeatures, showInstruments } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions, localTracks } from './views/track.js';
@@ -51,6 +52,8 @@ const ctx = {
   render: () => render(),
   async types() { if (!typesCache) { typesCache = await api.myTypes(); store.set('types', JSON.stringify(typesCache)); } return typesCache; },
   names: () => kept('names') || {}, // member id -> name, as last heard from the server
+  async learnNames() { store.set('names', JSON.stringify(Object.fromEntries((await api.members()).map((x) => [x.id, x.name])))); },
+  recheck: () => checkAccess(), // the server no longer knows this login: say so and leave
   // one point, line or phone-only track by id: what waits here first, then the copy of the server
   feature: (id) => outbox.pending().find((f) => f.id === id) || outbox.denied().find((f) => f.id === id) || featureCache.saved().find((f) => f.id === id) || localTracks().find((f) => f.id === id),
   // Sends what waits on this phone. Never wait for it before moving on: with weak signal an answer can take a minute.
@@ -98,7 +101,7 @@ async function checkAccess() {
   const before = JSON.stringify([me, typesCache]), first = !typesCache;
   ctx.setMe(m); typesCache = t; store.set('types', JSON.stringify(t));
   if (!first && JSON.stringify([m, t]) !== before && ($('sheet')?.hidden ?? location.hash === home())) { toast('Izin akun ini diperbarui'); render(); }
-  api.members().then((ms) => { const had = store.get('names'); store.set('names', JSON.stringify(Object.fromEntries(ms.map((x) => [x.id, x.name])))); if (!had && location.hash === '#/data') render(); }).catch(() => {});
+  const had = store.get('names'); ctx.learnNames().then(() => { if (!had && location.hash === '#/data') render(); }).catch(() => {});
 }
 // what I typed that is not on the server yet: a dot on the menu button, the number beside Status kirim in the menu
 function showStatus() {
@@ -110,6 +113,7 @@ function showStatus() {
 addRoute(/^#\/kode$/, kodeView, kodeActions);
 addRoute(/^#\/catat(\?.*)?$/, catatView, catatActions, catatMounted);
 addRoute(/^#\/peta$/, petaView, petaActions, petaMounted);
+addRoute(/^#\/live$/, liveView, liveActions, liveMounted, liveChanges);
 addRoute(/^#\/garis(\?.*)?$/, garisView, garisActions, garisMounted);
 addRoute(/^#\/track$/, trackView, trackActions, trackMounted);
 addRoute(/^#\/kirim$/, kirimView, kirimActions);
@@ -130,8 +134,8 @@ const OPEN = ['#/kode', '#/masuk-admin'];
 
 async function render() {
   const hash = location.hash || '#/';
-  if (hash === '#/') return location.replace(home());
-  if (!me && !OPEN.includes(hash) && hash !== '#/pembaruan') return location.replace('#/kode');
+  if (hash === '#/') { const to = (me && wanted) || home(); if (me) wanted = ''; return location.replace(to); }
+  if (!me && !OPEN.includes(hash) && hash !== '#/pembaruan') { wanted = hash === '#/live' ? hash : ''; return location.replace('#/kode'); } // a link to Live sent to someone still opens Live once they have signed in
   if (me && OPEN.includes(hash)) return location.replace(home()); // Back past the login page lands home
   cameBack = stepped || hash === trail[trail.length - 2]; stepped = false;
   if (hash === trail[trail.length - 2]) trail.pop(); else if (hash !== trail[trail.length - 1]) trail.push(hash); // a link to the page we came from is a step back
@@ -147,7 +151,7 @@ async function render() {
   $('view').querySelector('.side [aria-current], .tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); // a row of tabs can be wider than the phone
   await r.mounted?.(ctx);
 }
-let current = null, drawing = 0;
+let current = null, drawing = 0, wanted = '';
 const failedHtml = (e) => `<div class="narrow"><h1>${e.code === 'offline' ? 'Halaman ini butuh internet' : 'Halaman gagal dimuat'}</h1>
   <p class="lead">${e.code === 'offline' ? 'Peta, catatan, dan bacaan instrumen tetap bisa dipakai tanpa sinyal.' : esc(e.message || '')}</p>
   <div class="btns"><button class="btn primary" data-act="retry">Coba lagi</button><a class="btn" href="${home()}">Kembali</a></div></div>`;
@@ -167,7 +171,7 @@ const ROLE = { admin: 'Admin', supervisor: 'Supervisor', anggota: 'Anggota', tam
 $('menu').innerHTML = icon('menu'); $('back').innerHTML = icon('back');
 function drawNav(hash = location.hash) {
   $('menu').hidden = !me; openNav(false);
-  const links = [['#/peta', 'Peta', 'layers'], ['#/data', 'Data', 'table'], ...(READONLY.includes(me?.role) ? [] : [['#/kirim', 'Status kirim', 'send']]), ...(me?.role === 'admin' ? [['#/admin', 'Admin', 'person']] : []), ['#/pembaruan', 'Pembaruan', 'down']];
+  const links = [['#/peta', 'Peta', 'layers'], ['#/live', 'Live', 'live'], ['#/data', 'Data', 'table'], ...(READONLY.includes(me?.role) ? [] : [['#/kirim', 'Status kirim', 'send']]), ...(me?.role === 'admin' ? [['#/admin', 'Admin', 'person']] : []), ['#/pembaruan', 'Pembaruan', 'down']];
   $('nav').innerHTML = me ? `<div class="nav-in"><p class="who"><b>${esc(me.name)}</b><span>${ROLE[me.role] || ''}, ${me.pits?.length ? `Pit ${esc(me.pits.join(', '))}` : 'semua pit'}</span></p>
     ${links.map(([h, t, i]) => `<a href="${h}"${hash === h || (h === '#/admin' && hash.startsWith(h)) ? ' aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${h === '#/kirim' ? '<small id="q" hidden></small>' : ''}</a>`).join('')}
     <button type="button" id="logout">${icon('out')}<span>Keluar</span></button><small class="ver">mosz map ${esc(VERSION)}</small></div>` : '';
@@ -203,6 +207,7 @@ window.__onBack = () => {
   const sheet = document.getElementById('sheet');
   if (sheet && !sheet.hidden) { closeSheet(sheet); return true; }
   const h = location.hash;
+  if (h === '#/live' && liveBack()) return true;
   if (h.startsWith('#/rm?')) return rockmassBack() || (stepBack(home()), true);
   if (h === home() || h === '#/' || h === '' || (!me && OPEN.includes(h))) return false;
   stepBack(home());

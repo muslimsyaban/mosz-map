@@ -10,6 +10,9 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Foto hanya di HP itu (`photos.js`), tidak pernah ke server.
 - `app.js` memegang rute `#/...`; `views/*.js` mengembalikan teks HTML, tombol memakai `data-act`, isian memakai `data-change`. Teks dari data selalu lewat `esc()`.
 
+- Live (`#/live`, `views/live.js`, hitungannya di `livefeed.js`) memakai peta dan salinan data yang sama dengan layar Peta, hanya untuk dilihat. `mountMap({ keep })` membuat yang di peta sama dengan yang di daftar. Tiap menit hanya perubahan titik yang diminta; bacaan 14 hari terakhir tiap 5 menit (`pullInst(ctx, true)`), karena halaman ini terbuka seharian di laptop.
+- Posisi orang di Live = tempat terakhir ia mencatat, bukan GPS. Yang dikerjakan di kantor tidak dihitung (`lastPlaces`).
+
 ## Yang mudah salah
 - `schema.sql` dijalankan pemilik dengan tangan di Supabase; push tidak mengubah server. Isinya harus aman dijalankan ulang di atas data yang ada, dan HP versi lama harus tetap bisa mengirim. Kalau berkas ini berubah, bilang ke pemilik bahwa harus dijalankan lagi.
 - Koordinat selalu disimpan sebagai meter UTM 50N, juga di luar zona itu. Zona lain hanya untuk ditampilkan dan diketik (`utm.js`).
@@ -18,12 +21,12 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Tombol Back Android mengikuti `trail` dan `__onBack` di `app.js`, bukan riwayat browser.
 - Rock mass adalah repo `rockmass` apa adanya, diambil dari `main` saat dirakit ke `web/rockmass/`. Jangan menyalin atau mengubahnya dari sini.
 - Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9).
-- Laporan harian (PPT, halaman untuk operation, patok) adalah proyek terpisah atas permintaan pemilik: artifact claude.ai "mosz report". Proyek itu membaca `data.json` dari Unduh cadangan (`backup.js`): `workspace`, `members`, dan `features` beserta `attrs`-nya. Mengganti nama atau bentuknya, atau menambah jenis di `types.js`, berarti menyesuaikan `bacaCadangan` di sana juga.
+- Laporan harian ke PPT adalah proyek terpisah atas permintaan pemilik, sampai alurnya terbukti: artifact claude.ai "mosz report". Live sudah pindah ke sini (spec 25 Des). Proyek itu membaca `data.json` dari Unduh cadangan (`backup.js`): `workspace`, `members`, dan `features` beserta `attrs`-nya. Mengganti nama atau bentuknya, atau menambah jenis di `types.js`, berarti menyesuaikan `bacaCadangan` di sana juga.
 
 ## Uji
 - `npm ci && npm test`, sekitar 4 menit. Tes yang dilewati butuh berkas asli pemilik atau `web/rockmass/`.
 - `python3 tests/e2e_NAMA.py` satu per satu (Playwright, menyalakan servernya sendiri). `e2e_rockmass.py` butuh repo rockmass di `web/rockmass/`.
-- `node tests/server.mjs 8900`: SQL asli di laptop, sinyal bisa dibuat mati atau lemah. Dipakai `e2e_sinyal.py`.
+- `node tests/server.mjs 8900`: SQL asli di laptop, sinyal bisa dibuat mati atau lemah. Dipakai `e2e_sinyal.py` dan `e2e_live.py` (tambang karangan di `live_seed.py`).
 - Emulator Android hanya di GitHub Actions, sekitar 10 menit, untuk push ke `tahap2a`. Pemilik minta fitur baru dicoba di sana seperti orang memakainya: ketukan di layar, bukan panggilan fungsi.
 
 ## Cabang dan rilis

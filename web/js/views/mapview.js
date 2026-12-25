@@ -153,9 +153,10 @@ export const mapHtml = (inner = '', back = '', chips = '') => `<div class="mapbo
   <div class="chips">${chips}<button type="button" id="gps-chip" class="mapchip" aria-live="polite" hidden></button><div id="render-chip" class="mapchip" hidden role="status"></div></div>${inner}</div>`;
 
 const STEPS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
-export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
+// gps: false = a screen to look at, no location asked. view: where the last position on the map is kept. keep: { feature, inst } = which of them to draw
+export async function mountMap(el, ctx, { onTap, onFix, follow = false, gps = true, view = 'gp_view', keep = null } = {}) {
   unmountMap();
-  let saved = null; try { saved = JSON.parse(localStorage.getItem('gp_view')); } catch { /* first time */ }
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(view)); } catch { /* first time */ }
   const map = new window.maplibregl.Map({
     container: el,
     style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#eef2f3' } }] },
@@ -163,7 +164,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   });
   map.touchZoomRotate.disableRotation();
   if (ctx.api.demo) Object.assign(window, { __map: map, __fromUtm: fromUtm50, __listMaps: listMaps, __tileKeys: tileKeys });
-  live = { map, following: follow };
+  live = { map, following: follow, keep, fitted: !gps };
   const empty = { type: 'FeatureCollection', features: [] };
 
   let grid = null, scaleZoom = null;
@@ -190,7 +191,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffcb05', 'circle-stroke-color': '#10263a', 'circle-stroke-width': 2 } });
   map.addLayer({ id: 'draft-lbl', type: 'symbol', source: 'draft', filter: ['has', 'lbl'], layout: { 'icon-image': ['get', 'lbl'], 'icon-anchor': 'bottom', 'icon-offset': [0, -10], 'icon-ignore-placement': true } });
   map.addLayer({ id: 'labels-line', type: 'symbol', source: 'features', minzoom: 14.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'lbl'], '']],
-    layout: { 'icon-image': ['get', 'lbl'], 'symbol-placement': 'line-center', 'icon-padding': 1 } });
+    layout: { 'icon-image': ['get', 'lbl'], 'symbol-placement': 'line-center', 'icon-keep-upright': true, 'icon-padding': 1 } });
   map.addLayer({ id: 'pts', type: 'symbol', source: 'features', filter: ['==', ['geometry-type'], 'Point'],
     layout: { 'icon-image': ['concat', 'sym:', ['get', 'sym'], ':', ['get', 'color'], ':', ['case', ['get', 'pending'], '1', '0'], ':', ['get', 'type_code']], 'icon-size': SIZE, 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'labels', type: 'symbol', source: 'features', minzoom: 14.5, filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'lbl'], '']],
@@ -208,7 +209,7 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
   drawGrid(); showCentre();
   let frame = 0;
   map.on('move', () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (live?.map === map) { drawGrid(); showCentre(); } }); }); // the frame can land after the map was closed
-  map.on('moveend', () => { drawGrid(); showCentre(); showDesignInfo(); try { localStorage.setItem('gp_view', JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); } catch { /* phone storage full: only the last view */ } });
+  map.on('moveend', () => { drawGrid(); showCentre(); showDesignInfo(); try { localStorage.setItem(view, JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() })); } catch { /* phone storage full: only the last view */ } });
   map.on('resize', drawGrid);
   map.on('dragstart', () => setFollow(false));
   if (onTap) map.on('click', (e) => {
@@ -237,7 +238,8 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false } = {}) {
       chip(err?.code === 1 ? 'Izin lokasi ditolak. Ketuk untuk coba lagi' : err?.code === 3 ? 'Menunggu sinyal GPS...' : `GPS tidak tersedia. ${err?.message || 'Ketuk untuk coba lagi'}`);
     });
   };
-  live.startGps(); $('gps-chip')?.addEventListener('click', () => live?.startGps()); updateNav();
+  if (gps) { live.startGps(); $('gps-chip')?.addEventListener('click', () => live?.startGps()); }
+  updateNav();
 
   tileProtocol();
   const st = layerState(), maps = await listMaps();
@@ -278,7 +280,7 @@ export async function drawFeatures(ctx, sent = live?.sent || ctx.featureCache.sa
   const types = await ctx.types(), waiting = [...ctx.outbox.pending(), ...ctx.outbox.denied()], ids = new Set(waiting.map((f) => f.id));
   if (live !== here) return;
   live.rows = [...sent.filter((f) => !ids.has(f.id) && !f.deleted), ...waiting.filter((f) => !f.deleted), ...localTracks()]; live.pendingIds = ids;
-  const hid = layerState().hidden || {}, fc = featuresGeojson(live.rows.filter((f) => !hid[f.id]), types, ids);
+  const hid = layerState().hidden || {}, fc = featuresGeojson(live.rows.filter((f) => !hid[f.id] && (!here.keep || here.keep.feature(f))), types, ids);
   live.map.getSource('features')?.setData(fc);
   // no GPS yet and nothing of ours on screen: show where the team's points are, once
   const b = featuresBounds(fc), view = live.map.getBounds();
@@ -298,7 +300,7 @@ export async function showInstruments(ctx, open = false) {
   if (!live || !(await ctx.types()).some((t) => t.kind === 'instrumen')) return;
   const { instData, instGeojson, pullInst, staleInst } = await import('./instrumen.js'), map = live?.map;
   const draw = async () => {
-    const data = instGeojson(await instData(ctx), fromUtm50); if (!map || live?.map !== map || !map.getSource('features')) return;
+    const d = await instData(ctx), keep = live?.keep, data = instGeojson(keep ? { ...d, instruments: d.instruments.filter(keep.inst) } : d, fromUtm50); if (!map || live?.map !== map || !map.getSource('features')) return;
     if (map.getSource('inst')) return map.getSource('inst').setData(data);
     map.addSource('inst', { type: 'geojson', data });
     map.addLayer({ id: 'inst', type: 'symbol', source: 'inst', layout: { 'icon-image': ['concat', 'sym:square:', ['get', 'color'], ':', ['case', ['get', 'pending'], '1', '0'], ':', ['get', 'kind']], 'icon-size': SIZE, 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, 'labels');

@@ -1,5 +1,5 @@
 // Instruments: the reading sheet, the list in Lapisan, rainfall, the admin page and the Data page tabs.
-import { $, esc, toast, ask, num, today, fmtDay, PITS } from '../ui.js';
+import { $, esc, toast, ask, num, today, dayOf, fmtDay, PITS } from '../ui.js';
 import { gwlRows, crackRows, drainRows, crackLevel, crackOther, LEVELS, FIELDS, hasLimits, parseLimits } from '../instruments.js';
 import { readInstrumentBook, writeInstrumentBook } from '../instrumentxl.js';
 import { badge, icon } from '../icons.js';
@@ -13,20 +13,22 @@ const signed = (v, d = 2) => (v == null ? '' : `${v > 0 ? '+' : ''}${n2(v, d)}`)
 
 // ---------- data: this phone's copy at once, the server's when it answers, plus what is still queued ----------
 const CACHE = 'gp_inst', EMPTY = { instruments: [], readings: [], rainfall: [] };
-let mem = null, pulling = null, pulledAt = 0, sent = []; // mem: only when the phone's storage is too full for the copy
+let mem = null, pulling = null, pulledAt = 0, wholeAt = 0, sent = []; // mem: only when the phone's storage is too full for the copy
 const copy = () => { if (mem) return mem; try { return JSON.parse(localStorage.getItem(CACHE)); } catch { return null; } };
 function store(d) {
   const d0 = new Date(); d0.setDate(d0.getDate() - 120); const recent = (r) => r.date >= d0.toISOString().slice(0, 10);
   mem = null;
   try { localStorage.setItem(CACHE, JSON.stringify(d)); } catch { mem = d; try { localStorage.setItem(CACHE, JSON.stringify({ ...d, readings: d.readings.filter(recent), rainfall: d.rainfall.filter(recent) })); } catch { /* this session only */ } }
 }
-export function pullInst(ctx) { // true when the server answered
+// true when the server answered. recent: only the last two weeks are asked again, for a screen that stays open all day (free egress)
+export function pullInst(ctx, recent = false) {
   return (pulling ||= (async () => {
     sent = [];
     try {
-      const [instruments, readings, rainfall] = await Promise.all([ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]);
-      store(overlay(ctx, { instruments, readings, rainfall }, sent)); // sent while these lists were on their way: not in them yet
-      pulledAt = Date.now(); return true;
+      const old = recent && Date.now() - wholeAt < 86400000 ? copy() : null, from = old ? dayOf(new Date(Date.now() - 14 * 86400000)) : undefined, before = (list) => (old ? list.filter((r) => r.date < from) : []);
+      const [instruments, readings, rainfall] = await Promise.all([ctx.api.instruments(), ctx.api.readings(from), ctx.api.rainfall(from)]);
+      store(overlay(ctx, { instruments, readings: [...before(old?.readings), ...readings], rainfall: [...before(old?.rainfall), ...rainfall] }, sent)); // sent while these lists were on their way: not in them yet
+      pulledAt = Date.now(); if (!old) wholeAt = pulledAt; return true;
     } catch { return false; }
   })().finally(() => { pulling = null; }));
 }
@@ -66,7 +68,7 @@ export function instGeojson(d, fromUtm) {
   }) };
 }
 
-const valueText = (i, r) => (i.kind === 'gwl' ? `${n2(r.depth)} m` : i.kind === 'drainhole' ? `${n2(r.debit)} L/detik` : `H ${n2(r.h, 1)}, V ${n2(r.v, 1)} cm`);
+export const valueText = (i, r) => (i.kind === 'gwl' ? `${n2(r.depth)} m` : i.kind === 'drainhole' ? `${n2(r.debit)} L/detik` : `H ${n2(r.h, 1)}, V ${n2(r.v, 1)} cm`);
 // Lapisan > Instrumen: only what this member may see, by kind; a kind can be switched off on this device
 export async function instrumentListHtml(ctx, off) {
   const d = await instData(ctx), kinds = (await ctx.types()).filter((t) => t.kind === 'instrumen'), now = today();

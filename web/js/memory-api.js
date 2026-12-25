@@ -51,11 +51,11 @@ export function makeMemoryApi({ store, session }) {
   const api = {
     offline: false,
     async instruments() { const d = inst(db()); const me = meOf(d); return d.instruments.filter((i) => seesInst(d, me, i)).sort((a, b) => a.id.localeCompare(b.id)); },
-    async readings() {
+    async readings(from = '') {
       const d = inst(db()); const me = meOf(d); const ok = new Set(d.instruments.filter((i) => seesInst(d, me, i)).map((i) => i.id));
-      return d.readings.filter((r) => ok.has(r.instrument_id)).sort((a, b) => a.date.localeCompare(b.date));
+      return d.readings.filter((r) => ok.has(r.instrument_id) && r.date >= from).sort((a, b) => a.date.localeCompare(b.date));
     },
-    async rainfall() { const d = inst(db()); const me = meOf(d); if (!me || !(perm(d, me, 'gwl', false) || perm(d, me, 'drainhole', false))) return []; return d.rainfall.filter((r) => pitOk(me, r.pit)); },
+    async rainfall(from = '') { const d = inst(db()); const me = meOf(d); if (!me || !(perm(d, me, 'gwl', false) || perm(d, me, 'drainhole', false))) return []; return d.rainfall.filter((r) => pitOk(me, r.pit) && r.date >= from); },
     async saveInstrument(p) {
       const d = inst(db()); admin(d);
       d.instruments = [...d.instruments.filter((i) => i.id !== p.id), { active: true, limits: {}, ...p, updated_at: new Date().toISOString() }]; save(d);
