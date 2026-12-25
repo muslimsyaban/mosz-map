@@ -1,0 +1,37 @@
+# mosz map: catatan untuk Claude
+
+Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), HP lain, dan laptop. README.md berisi pemasangan server dan APK. Keputusan pemilik ada di `docs/superpowers/specs/`; baca dulu sebelum mengubah perilaku. Di sini hal yang tidak terlihat dari kodenya.
+
+## Alur data
+- `api.js` memilih server asli (`supabase-api.js`) atau tiruan di browser (`memory-api.js`, dengan `?api=memory`). Nama metode keduanya sama. Aturan izin ditegakkan di `supabase/schema.sql` dan ditiru di `memory-api.js`: aturan baru ditulis di keduanya, dengan tes di `tests/db/`.
+- Yang diketik orang masuk antrean di HP dulu: titik, garis, dan track lewat `sync.js` (outbox); instrumen, bacaan, dan hujan lewat `readq.js`. Jangan menunggu jaringan sebelum pindah layar, dan jangan membuang yang ditolak server (halaman Status kirim).
+- `featcache.js` menyimpan salinan data tim dan hanya mengambil perubahan (`synced_at`), karena server gratis dibatasi 5 GB unduhan per bulan.
+- `types.js` harus sama dengan isi `feature_type` di `schema.sql` (dijaga tes `types_sync`).
+- Foto hanya di HP itu (`photos.js`), tidak pernah ke server.
+- `app.js` memegang rute `#/...`; `views/*.js` mengembalikan teks HTML, tombol memakai `data-act`, isian memakai `data-change`. Teks dari data selalu lewat `esc()`.
+
+## Yang mudah salah
+- `schema.sql` dijalankan pemilik dengan tangan di Supabase; push tidak mengubah server. Isinya harus aman dijalankan ulang di atas data yang ada, dan HP versi lama harus tetap bisa mengirim. Kalau berkas ini berubah, bilang ke pemilik bahwa harus dijalankan lagi.
+- Koordinat selalu disimpan sebagai meter UTM 50N, juga di luar zona itu. Zona lain hanya untuk ditampilkan dan diketik (`utm.js`).
+- WebView HP lama (Chrome 91 sampai 110): tanpa `:has()`, `color-mix`, container query, `Promise.withResolvers`, `toSorted`. Lihat `compat.js` dan `tests/oldwebview.js`.
+- Tanpa layanan Google, karena Huawei tidak punya. Workflow APK gagal kalau ada gms atau firebase; GPS memakai `GpsPlugin.java`.
+- Tombol Back Android mengikuti `trail` dan `__onBack` di `app.js`, bukan riwayat browser.
+- Rock mass adalah repo `rockmass` apa adanya, diambil dari `main` saat dirakit ke `web/rockmass/`. Jangan menyalin atau mengubahnya dari sini.
+- Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9).
+
+## Uji
+- `npm ci && npm test`, sekitar 4 menit. Tes yang dilewati butuh berkas asli pemilik atau `web/rockmass/`.
+- `python3 tests/e2e_NAMA.py` satu per satu (Playwright, menyalakan servernya sendiri). `e2e_rockmass.py` butuh repo rockmass di `web/rockmass/`.
+- `node tests/server.mjs 8900`: SQL asli di laptop, sinyal bisa dibuat mati atau lemah. Dipakai `e2e_sinyal.py`.
+- Emulator Android hanya di GitHub Actions, sekitar 10 menit, untuk push ke `tahap2a`. Pemilik minta fitur baru dicoba di sana seperti orang memakainya: ketukan di layar, bukan panggilan fungsi.
+
+## Cabang dan rilis
+- Kerjakan di `tahap2a`, tunggu Android E2E hijau, baru gabungkan ke `main`.
+- Push ke `main` langsung memasang web dan menawarkan APK baru ke semua HP tim.
+- Repo ini publik: jangan menyimpan data tambang, nama orang, foto, atau kunci. Berkas di `tests/fixtures/` karangan.
+- Kunci `service_role` tidak pernah masuk kode atau chat. Kunci tanda tangan APK tidak boleh diganti: APK dengan kunci lain tidak bisa dipasang di atas yang lama.
+
+## Gaya
+- Kode, komentar, dan pesan commit berbahasa Inggris; komentar hanya untuk alasannya. Teks di layar dan dokumen berbahasa Indonesia yang dipahami orang lapangan.
+- Tanpa kerangka kerja dan tanpa langkah build untuk web. Pustaka ada di `web/vendor/`.
+- Tampilan mengikuti spec 24 Des ("lembar gambar yang hidup"): garis tipis, tanpa kartu berbayang, kuning hanya untuk satu tindakan utama per layar.
