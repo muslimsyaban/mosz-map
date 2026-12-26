@@ -82,7 +82,8 @@ session = (await wda('POST', '/session', { capabilities: { alwaysMatch: {} } }))
 let ended = false;
 try {
   // 1. the link opened in Safari: put it on the Home Screen first
-  sh(`xcrun simctl openurl ${udid} ${URL_}`); await need(has('Peta lapangan tim geoteknik'), 300000); shot('masuk'); console.log('  Safari:', await seen());
+  for (let i = 0; ; i++) try { sh(`xcrun simctl openurl ${udid} ${URL_}`); break; } catch (e) { if (i > 4) throw e; await sleep(20000); } // a busy phone may take too long to start Safari
+  await need(has('Peta lapangan tim geoteknik'), 300000); shot('masuk'); console.log('  Safari:', await seen());
   const tip = 'label IN {"Close", "Tutup"} AND type == "XCUIElementTypeButton"'; if (await find(tip, 5000)) await tap(tip); // Safari's own tip lies over our page
   await tap('Pasang di iPhone dulu'); await need(named('Pakai tanpa sinyal')); await sleep(1500); shot('panduan'); console.log('  guide:', await seen());
   await still(named('Pakai tanpa sinyal'), 'on a page');
@@ -97,8 +98,7 @@ try {
   await wda('POST', '/wda/homescreen'); await sleep(1500); shot('layar-utama'); await openIcon(); await need(has('Peta lapangan tim geoteknik'), 200000); shot('dari-ikon');
   check(!(await find(named('Pasang di iPhone dulu'), 1500)), 'opened from the icon the page no longer asks to be put on the Home Screen');
   await tap('type == "XCUIElementTypeTextField"'); await sleep(1500); await S('POST', '/wda/keys', { value: [...'budi'] }).catch((e) => console.log('  keys:', e.message)); await sleep(800); shot('ketik'); console.log('  typed:', await seen());
-  for (let i = 0; i < 4 && !(await find(`${named('Masuk')} AND type == "XCUIElementTypeButton"`, 2500)); i++) await fingers([[200, 420], [200, 200]]); // out from under the keyboard
-  await tap(`${named('Masuk')} AND type == "XCUIElementTypeButton"`); await allow();
+  await S('POST', '/wda/keys', { value: ['\n'] }); await allow(); // the keyboard lies over Masuk: its own Enter signs in
   await need(has('Belum bisa dibuka tanpa sinyal'), 200000); await sleep(1500); await allow(); shot('peta'); await tap(has('Belum bisa dibuka tanpa sinyal')); await need(named('Unduh semua data'), 20000); shot('belum');
   await tap('Unduh semua data'); await need(has('Siap dipakai tanpa sinyal'), 300000); await sleep(4500); shot('siap'); console.log('  ready:', await seen());
 

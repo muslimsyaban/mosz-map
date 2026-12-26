@@ -18,8 +18,7 @@ async def run():
         await pg.wait_for_selector('#code')
         await pg.fill('#code', 'GAM-AAAA-AAAA'); await pg.click('[data-act=redeem]')
         await pg.wait_for_selector('text=tidak dikenal')
-        await pg.fill('#code', 'gam 7k3p q9xd'); await pg.fill('#devname', 'HP uji')
-        await pg.click('[data-act=redeem]')
+        await pg.fill('#devname', 'HP uji'); await pg.fill('#code', 'gam 7k3p q9xd'); await pg.press('#code', 'Enter')  # on a phone the keyboard lies over the button
         on_map = lambda: pg.wait_for_function("location.hash === '#/peta'")
         rows = lambda: pg.evaluate("window.__memoryApi.features().then((fs) => fs.map((f) => [f.name, f.type_code, f.pit, f.note, f.z, ...f.geom.coordinates, f.attrs]))")
         async def form(hash_='#/catat'):

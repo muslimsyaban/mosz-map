@@ -15,7 +15,7 @@ async def run():
         errors = []
         adm = await ctx.new_page(); adm.on('pageerror', lambda e: errors.append(str(e))); adm.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
         await adm.goto(URL + '#/masuk-admin')
-        await adm.fill('#email', 'admin@demo'); await adm.fill('#pw', 'demo'); await adm.click('[data-act=login]')
+        await adm.fill('#email', 'admin@demo'); await adm.fill('#pw', 'demo'); await adm.press('#pw', 'Enter')
         await adm.wait_for_selector('h1:has-text("Anggota")')
         await adm.fill('#new-name', 'Anggota Baru'); await adm.select_option('#new-role', 'anggota'); await adm.select_option('#new-pit', 'Utara')
         await adm.click('text=Tambah anggota')

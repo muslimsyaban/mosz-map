@@ -9,9 +9,9 @@ export function kodeView(ctx) {
     <p class="lead">Peta lapangan tim geoteknik</p>
     ${safari ? '<p><a class="link" href="#/pembaruan">Pasang di iPhone dulu</a></p>' : ''}
     ${ctx.notice ? `<p class="note bad" role="alert">${esc(ctx.notice)}</p>` : ''}
-    <label class="field">Username atau kode<input id="code" class="big" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next"></label>
-    <label class="field">Password (kalau ada)<input id="codepw" type="password" autocomplete="current-password"></label>
-    <label class="field">Nama perangkat ini<input id="devname" placeholder="contoh HP Syaban"></label>
+    <label class="field">Username atau kode<input id="code" class="big" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="go" data-enter="redeem"></label>
+    <label class="field">Password (kalau ada)<input id="codepw" type="password" autocomplete="current-password" enterkeyhint="go" data-enter="redeem"></label>
+    <label class="field">Nama perangkat ini<input id="devname" placeholder="contoh HP Syaban" enterkeyhint="go" data-enter="redeem"></label>
     <button class="btn primary big-btn" data-act="redeem">Masuk</button>
     <p class="msg bad" id="kode-msg" role="alert"></p>
     <p class="hint">Username atau kode diberikan admin geotek. Cukup sekali di perangkat ini.</p>

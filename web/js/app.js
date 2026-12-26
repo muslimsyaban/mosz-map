@@ -194,6 +194,9 @@ $('view').addEventListener('click', (e) => {
   if (el?.dataset.act === 'retry') return render();
   if (el && current?.actions[el.dataset.act]) { if (el.type !== 'checkbox') e.preventDefault(); run(current.actions[el.dataset.act], el); } // a checkbox must keep its new tick
 });
+$('view').addEventListener('keydown', (e) => { // signing in: the keyboard of a phone lies over the button, so its own Enter does the same
+  const act = e.key === 'Enter' && current?.actions[e.target.dataset?.enter]; if (act) { e.preventDefault(); e.target.blur(); run(act, e.target); }
+});
 $('view').addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');
   if (el && current?.changes[el.dataset.change]) run(current.changes[el.dataset.change], el);

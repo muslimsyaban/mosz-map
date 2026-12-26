@@ -82,6 +82,10 @@ async def phone(b, errors, w, h):
     x, y = await pg.evaluate(RING); assert 40 < y < base - c['h'], (y, c); assert await pg.input_value('#e') == '577000,0' and await pg.input_value('#z') == '84,25'
     assert await pg.evaluate("document.querySelector('#sheet').scrollWidth <= document.querySelector('#sheet').clientWidth"), 'nothing wider than the window'
     await pg.screenshot(path=f'/tmp/jendela-{w}-ubah.png')
+    # with the keyboard up the whole field stands between the name above and the buttons below
+    await pg.set_viewport_size({'width': w, 'height': 334}); await pg.wait_for_timeout(300)
+    for q in ('#note', '#name', '#z'): r = await pg.evaluate("(q) => { document.activeElement?.blur(); document.querySelector(q).focus(); const [a, b, c] = [q, '#sheet .sheet-head', '#sheet .save'].map((x) => document.querySelector(x).getBoundingClientRect()); return [b.bottom, a.top, a.bottom, c.top]; }", q); assert r[0] <= r[1] + 1 and r[2] <= r[3] + 1, (q, r)
+    await pg.evaluate("document.activeElement.blur()"); await pg.set_viewport_size({'width': w, 'height': h}); await pg.wait_for_timeout(400)
     # while it is filled in, the map is there to look at: a tap on something else or a long pull does not throw the form away
     await pg.fill('#note', 'melebar 3 cm'); await tap(576950, 129450); assert await pg.input_value('#note') == 'melebar 3 cm' and 'dulu' in await pg.inner_text('#toast')
     await pull(base - 15); assert (await size())['stop'] == 'low' and await pg.input_value('#note') == 'melebar 3 cm', 'a form is not pulled away'

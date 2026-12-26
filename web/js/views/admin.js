@@ -22,7 +22,7 @@ export function masukView() {
   setBar('Masuk admin', '#/kode');
   return `<div class="narrow"><h1>Masuk admin</h1>
     <label class="field">Email<input id="email" type="email" autocomplete="username"></label>
-    <label class="field">Password<input id="pw" type="password" autocomplete="current-password"></label>
+    <label class="field">Password<input id="pw" type="password" autocomplete="current-password" enterkeyhint="go" data-enter="login"></label>
     <button type="button" class="btn primary big-btn" data-act="login">Masuk</button><p class="msg bad" id="msg" role="alert"></p>
     <div id="ws" hidden><h2>Buat workspace</h2><p class="lead">Akun ini belum punya workspace. Prefix 3 huruf dipakai di awal kode akses, misalnya GAM.</p>
       <label class="field">Nama workspace<input id="ws-name" placeholder="contoh GAM Geotek"></label>
