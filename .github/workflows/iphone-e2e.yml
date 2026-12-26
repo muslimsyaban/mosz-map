@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [tahap2a]
-    paths: ['web/**', 'scripts/iphone-e2e.mjs', 'tests/e2e_siap.py', '.github/workflows/iphone-e2e.yml']
+    paths: ['web/**', 'scripts/iphone-e2e.mjs', 'tests/e2e_siap.py', 'tests/e2e_online.py', '.github/workflows/iphone-e2e.yml']
 permissions: { contents: read }
 jobs:
   simulator:
@@ -42,6 +42,9 @@ jobs:
       - run: pip install --break-system-packages playwright && python3 -m playwright install --with-deps webkit
       - run: mkdir -p layar && BROWSER=webkit python3 -u tests/e2e_siap.py layar
         timeout-minutes: 8
+      # and the web people have now, from the server they get it from: kept, then opened without a signal
+      - run: BROWSER=webkit python3 -u tests/e2e_online.py
+        timeout-minutes: 4
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: webkit-screens, path: layar, if-no-files-found: ignore }
