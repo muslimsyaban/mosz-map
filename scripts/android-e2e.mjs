@@ -58,6 +58,7 @@ async function pickInAndroid(fileName) {
     const tap = ([x, y]) => sh(`adb shell input tap ${x} ${y}`);
     const file = node(new RegExp(`<node[^>]*text="${fileName.replace('.', '\\.')}"[^>]*>`));
     if (file) { tap(file); console.log('picked', fileName); return; }
+    if (/text="Files in Downloads?"/.test(xml)) { sh('adb shell input swipe 160 520 160 220 400'); continue; } // further down in the list
     const downloads = node(/<node[^>]*text="Downloads?"[^>]*>/);
     if (downloads) { tap(downloads); continue; }
     const roots = node(/<node[^>]*content-desc="Show roots"[^>]*>/);
