@@ -67,13 +67,14 @@ const [runtime, list] = runtimes.find(([, l]) => l.some((d) => /^iPhone \d+$/.te
 const boot = () => { sh(`xcrun simctl boot ${udid}`); console.log(sh(`xcrun simctl bootstatus ${udid} -b | tail -2`, { timeout: 1200000 })); };
 boot(); sh(`xcrun simctl spawn ${udid} defaults write "Apple Global Domain" AppleLanguages -array id-ID`); sh(`xcrun simctl spawn ${udid} defaults write "Apple Global Domain" AppleLocale -string id_ID`); sh(`xcrun simctl shutdown ${udid}`); boot();
 sh(`xcrun simctl location ${udid} set 1.1670,117.6930 || true`); sh(`xcrun simctl privacy ${udid} grant location com.apple.mobilesafari || true`);
-sh(`xcrun simctl install ${udid} wda/WebDriverAgentRunner-Runner.app`); console.log(sh(`xcrun simctl launch ${udid} com.facebook.WebDriverAgentRunner.xctrunner`, { env: { ...process.env, SIMCTL_CHILD_USE_PORT: '8100' } }));
-for (let i = 0; ; i++) { // right after its first start the phone is busy for minutes; if the driver stays away, say what the phone knows about it
-  try { const s = await wda('GET', '/status'); console.log('driver:', s.message, s.os?.version, `after ${i * 2} s`); break; } catch (e) {
-    if (i < 240) { await sleep(2000); continue; }
-    const say = (c) => { try { console.log(sh(c).slice(-6000)); } catch (x) { console.log(c, x.message.slice(0, 300)); } };
-    say(`xcrun simctl spawn ${udid} launchctl list | grep -i webdriver || echo "the driver is not running"`); say(`xcrun simctl spawn ${udid} log show --last 9m --style compact --predicate 'process CONTAINS "WebDriverAgent"' | tail -40`);
-    say('for f in $(ls -t ~/Library/Logs/DiagnosticReports/* 2>/dev/null | head -3); do echo "$f"; head -c 1500 "$f"; done'); shot('tanpa-driver'); printShots(); throw e;
+sh(`xcrun simctl install ${udid} wda/WebDriverAgentRunner-Runner.app`);
+// right after its start the phone is so busy that the driver gives up on it ("Timed out while loading Accessibility"): then once more
+for (let i = 0; ; i++) {
+  if (i % 8 === 0 && !sh(`xcrun simctl spawn ${udid} launchctl list | grep -i webdriver || true`)) console.log(sh(`xcrun simctl launch ${udid} com.facebook.WebDriverAgentRunner.xctrunner`, { env: { ...process.env, SIMCTL_CHILD_USE_PORT: '8100' } }));
+  try { const s = await wda('GET', '/status'); console.log('driver:', s.message, s.os?.version); break; } catch (e) {
+    if (i < 400) { await sleep(2000); continue; }
+    try { console.log(sh(`xcrun simctl spawn ${udid} log show --last 5m --style compact --predicate 'process CONTAINS "WebDriverAgent" AND messageType >= 16' | tail -20`)); } catch (x) { console.log(x.message.slice(0, 300)); }
+    shot('tanpa-driver'); printShots(); throw e;
   }
 }
 session = (await wda('POST', '/session', { capabilities: { alwaysMatch: {} } })).sessionId;
