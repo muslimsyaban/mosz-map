@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [tahap2a]
-    paths: ['web/**', 'scripts/iphone-e2e.mjs', '.github/workflows/iphone-e2e.yml']
+    paths: ['web/**', 'scripts/iphone-e2e.mjs', 'tests/e2e_siap.py', '.github/workflows/iphone-e2e.yml']
 permissions: { contents: read }
 jobs:
   simulator:
@@ -27,3 +27,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: iphone-screens, path: 'iphone-*.png', if-no-files-found: ignore }
+  # the engine of Safari on Linux: no iPhone around it, but it never has to wait for a free Mac
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: muslimsyaban/rockmass, path: web/rockmass }
+      - run: rm -rf web/rockmass/.git
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: pip install --break-system-packages playwright && python3 -m playwright install --with-deps webkit
+      - run: mkdir -p layar && BROWSER=webkit python3 tests/e2e_siap.py layar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: webkit-screens, path: layar, if-no-files-found: ignore }

@@ -1,5 +1,5 @@
 """E2E: mosz map in the browser of an iPhone, made ready while there is a signal, then used without one. Real schema.sql, a signal that is really gone.
-Run: python3 tests/e2e_siap.py [picture folder]"""
+Run: python3 tests/e2e_siap.py [picture folder]   (BROWSER=webkit: the engine of Safari, where it is installed)"""
 import asyncio, os, sys, urllib.parse
 from playwright.async_api import async_playwright
 from live_seed import Server, seed, ROOT, ZONE
@@ -12,7 +12,7 @@ MAP = "import('./js/views/mapview.js').then((m) => !!m.liveMap()?.loaded())"  # 
 
 async def run(s):
     async with async_playwright() as p:
-        b = await p.chromium.launch(args=GL); errors = []
+        b = await (p.webkit.launch() if os.environ.get('BROWSER') == 'webkit' else p.chromium.launch(args=GL)); errors = []
         async def person(standalone=None, w=390, h=780, touch=True):
             c = await b.new_context(viewport={'width': w, 'height': h}, is_mobile=touch, has_touch=touch, device_scale_factor=2 if touch else 1, timezone_id=ZONE, locale='id-ID', geolocation={'latitude': 1.17, 'longitude': 117.69, 'accuracy': 4}, permissions=['geolocation'])
             if standalone is not None: await c.add_init_script(IPHONE % standalone)
