@@ -1,8 +1,9 @@
 // A stand-in for the live server: the real supabase/schema.sql in PGlite behind the few Supabase URLs the app calls,
 // plus the web app itself. The signal can be turned bad on purpose. Usage: node tests/server.mjs <port>
 //   POST /__test/net {"mode":"ok"|"down"|"hang"|"up"|"read"|"off"}   off = nothing answers, not even the web page itself; down = connection refused, hang = weak signal (no answer ever comes),
-//                                                       up = what the phone sends arrives, the lists it asks for do not, read = the other way round
+//                                                       "after": 40 = only once 40 more files of the app were fetched; up = what the phone sends arrives, the lists it asks for do not, read = the other way round
 //   POST /__test/sql {"sql":"...","params":[],"as":"admin"|"db"}
+//   POST /__test/asked {}   the app's files a phone fetched to keep, since the last time this was asked
 //   POST /__test/file {"path":"web/js/version.js","body":"..."}   another version of a file is online from now on ("list": false: but files.json does not know it yet)
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ const claims = (req) => { try { return JSON.parse(Buffer.from(req.headers.author
 
 const sql = async (text, params = []) => (await db.query(text, params)).rows;
 const sigs = new Map(), bucket = new Map(), newer = new Map();
-let listed = null; // what files.json says, as when the web was put online
+let listed = null, asked = [], cut = null; // listed: what files.json says, as when the web was put online; cut: the signal goes after so many files
 const online = (file) => newer.get(file) ?? (file.endsWith('/web/js/config.js') ? Buffer.from(`export const SUPABASE_URL = 'http://localhost:${PORT}';\nexport const SUPABASE_ANON_KEY = 'test-anon-key';\n`) : readFileSync(file));
 async function rpc(fn, args) {
   if (!sigs.has(fn)) { await db.exec('reset role'); sigs.set(fn, (await sql('select proargnames names, proargtypes::regtype[]::text[] types, proretset as set, prorettype::regtype::text ret from pg_proc where proname = $1', [fn]))); }
@@ -52,7 +53,9 @@ createServer(async (req, res) => {
   const raw = Buffer.concat(chunks), body = () => (raw.length ? JSON.parse(raw) : {});
   try {
     if (url.pathname === '/__test/file') { const b = body(); newer.set(join(ROOT, b.path), Buffer.from(b.body)); if (b.list !== false) listed = null; return send(200, {}); }
-    if (url.pathname === '/__test/net') { mode = body().mode; return send(200, { mode }); }
+    if (url.pathname === '/__test/asked') { send(200, asked); asked = []; return; }
+    if (url.pathname === '/__test/net') { const b = body(); if (b.after) cut = { left: b.after, mode: b.mode }; else mode = b.mode; return send(200, { mode }); }
+    if (url.searchParams.has('h')) { asked.push(url.pathname); if (cut && !--cut.left) { mode = cut.mode; cut = null; } }
     if (url.pathname === '/__test/sql') {
       const { sql: text, params, as = 'admin' } = body();
       return send(200, await oneAtATime(async () => { if (as === 'admin') await actAs(db, uid(1)); else await db.exec('reset role'); return sql(text, params); }));

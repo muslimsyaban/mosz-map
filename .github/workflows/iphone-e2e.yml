@@ -40,7 +40,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci
       - run: pip install --break-system-packages playwright && python3 -m playwright install --with-deps webkit
-      - run: mkdir -p layar && BROWSER=webkit python3 tests/e2e_siap.py layar
+      - run: mkdir -p layar && BROWSER=webkit python3 -u tests/e2e_siap.py layar
+        timeout-minutes: 8
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: webkit-screens, path: layar, if-no-files-found: ignore }

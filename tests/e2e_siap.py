@@ -37,19 +37,17 @@ async def run(s):
         await shot(g, 'safari', full_page=True); await c.close()
 
         # opened from its icon, whichever page the icon was made on: sign in, the map says what is still missing
-        c, g = await person('true'); asked = []; c.on('request', lambda r: asked.append(r.url))
+        c, g = await person('true')
         await g.goto(s.base + '/web/#/pembaruan'); await g.wait_for_selector('#code'); await g.fill('#code', 'budi'); await g.tap('[data-act=redeem]'); await g.wait_for_function(MAP)
         await g.wait_for_selector('#update:not([hidden]) >> text=Belum bisa dibuka tanpa sinyal'); await g.wait_for_timeout(700); await shot(g, 'pill'); await g.tap('#update')
         await g.wait_for_selector('#siap li:has-text("mini-geo")'); r = {x[0]: x[2] for x in await siap(g)}; assert r['Aplikasi'] == 'Belum' and r['mini-geo'] == 'Unduh', r
         await shot(g, 'belum', full_page=True)
 
         # the signal goes in the middle: what arrived stays, the next try goes on from there
-        cut = asyncio.Event()
-        async def lose(route): (cut.set(), s.net('off')) if 'xlsx.full' in route.request.url else None; await route.continue_()
-        await c.route('**/*h=*', lose); await g.tap('#siap-go'); await cut.wait(); await g.wait_for_selector('#toast.show >> text=Sinyal terputus', timeout=70000); assert (await siap(g))[0][2] == 'Belum'
-        await c.unroute('**/*h=*', lose); s.net('ok'); before = {u for u in asked if 'h=' in u}; asked.clear()
+        s.net('off', after=60); await g.tap('#siap-go'); await g.wait_for_selector('#toast.show >> text=Sinyal terputus', timeout=70000); assert (await siap(g))[0][2] == 'Belum'
+        s.net('ok'); before = s.asked()
         await g.tap('#siap-go'); await g.wait_for_selector('#toast.show >> text=Siap dipakai tanpa sinyal', timeout=60000); await g.wait_for_selector('#siap >> text=Siap dipakai tanpa sinyal.')
-        again = {u for u in asked if 'h=' in u}; print('berkas, sebelum terputus dan sesudahnya:', len(before), len(again)); assert again and len(again) < 116
+        again = s.asked(); print('berkas, sebelum terputus dan sesudahnya:', len(before), len(again)); assert len(before) >= 60 and 40 < len(again) < 75, (len(before), len(again))
         r = await siap(g); print(r); assert {x[0] for x in r if x[2] == 'Tersimpan'} == {'Aplikasi', 'Titik dan garis tim', 'Alat dan bacaannya', 'Desain Des', 'mini-eom'}, r
         assert await g.inner_text('#siap-go') == 'Perbarui semua data'
         await g.tap('[data-act=siap-pdf]'); await g.wait_for_selector('#toast.show >> text=mini-geo siap dipakai', timeout=60000); assert dict((x[0], x[2]) for x in await siap(g))['mini-geo'] == 'Tersimpan'
@@ -74,10 +72,10 @@ async def run(s):
 
         # back in the office: what was written goes up; a newer version is fetched, only what changed, and used from the next load on
         s.net('ok'); await g.evaluate("window.dispatchEvent(new Event('online'))"); await g.wait_for_timeout(1500); assert s.sql("select count(*)::int n from feature where type_code = 'rembesan' and created_at > now() - interval '3 minutes'")[0]['n'] == 1
-        s.post('/__test/file', {'path': 'web/js/version.js', 'body': "export const VERSION = 'uji 2';\n"}); asked.clear()
+        s.post('/__test/file', {'path': 'web/js/version.js', 'body': "export const VERSION = 'uji 2';\n"}); s.asked()
         ver = lambda: g.evaluate("import('./js/version.js').then((m) => m.VERSION)")
         await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP); assert await ver() == 'dev'
-        await g.wait_for_function("import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); assert len([u for u in asked if 'h=' in u]) <= 1, asked
+        await g.wait_for_function("import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); a = s.asked(); assert a == ['/web/js/version.js'], a
         await g.evaluate("location.hash = '#/pembaruan'"); await g.wait_for_selector('#siap >> text=Versi baru sudah diunduh'); await shot(g, 'versi-baru', full_page=True)
         s.net('off'); await g.tap('#siap [data-act=up-reload]'); await g.wait_for_function(MAP); assert await ver() == 'uji 2'
 

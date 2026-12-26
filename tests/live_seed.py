@@ -20,7 +20,8 @@ class Server:
         try: return json.loads(urllib.request.urlopen(r).read())
         except urllib.error.HTTPError as e: raise AssertionError(f'{path} {obj}: {e.read().decode()}') from None
     def sql(self, text, *a, who='db'): return self.post('/__test/sql', {'sql': text, 'params': list(a), 'as': who})
-    def net(self, mode): self.post('/__test/net', {'mode': mode})
+    def net(self, mode, **more): self.post('/__test/net', {'mode': mode, **more})
+    def asked(self): return self.post('/__test/asked', {})
 
     def person(self, name, role, code, pits=None):
         self.id[name] = self.sql('select create_member($1, $2, $3) as id', name, role, pits, who='admin')[0]['id']; self.sql('select issue_code($1, $2)', self.id[name], code, who='admin')
