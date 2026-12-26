@@ -34,7 +34,7 @@ Paket gratis Supabase tidak punya backup dan dijeda setelah seminggu tidak dipak
 
 ## Tes
 
-`npm test` (database lewat PGlite, modul web), lalu `python3 tests/e2e_*.py` satu per satu (Playwright, mode demo; `e2e_sinyal.py` dan `e2e_live.py` memakai SQL asli dengan sinyal mati dan lemah). Setiap push ke `tahap2a` juga dijalankan di emulator Android.
+`npm test` (database lewat PGlite, modul web), lalu `python3 tests/e2e_*.py` satu per satu (Playwright, mode demo; `e2e_sinyal.py`, `e2e_live.py`, dan `e2e_siap.py` memakai SQL asli dengan sinyal mati dan lemah). Setiap push ke `tahap2a` juga dijalankan di emulator Android dan simulator iPhone.
 
 ## Pasang aplikasi Android (APK)
 
@@ -46,6 +46,17 @@ Paket gratis Supabase tidak punya backup dan dijeda setelah seminggu tidak dipak
    - HP lain: izinkan mosz map berjalan tanpa batasan baterai.
 5. Versi baru: aplikasi menampilkan "Versi baru tersedia" di layar peta. Ketuk, unduh, dan pasang di atas versi lama (data di HP tidak hilang).
 
-iPhone dan laptop memakai versi web: https://muslimsyaban.github.io/mosz-map/ (di browser, rekam track hanya jalan selama layar menyala).
+Laptop memakai versi web: https://muslimsyaban.github.io/mosz-map/ (di browser, rekam track hanya jalan selama layar menyala).
+
+## Pasang di iPhone
+
+iPhone tidak bisa memasang APK, jadi memakai versi web yang diletakkan di Layar Utama.
+
+1. Buka https://muslimsyaban.github.io/mosz-map/ di **Safari**.
+2. Ketuk **Bagikan** (kalau tidak terlihat, ketuk **Menu Halaman** dulu), pilih **Tambah ke Layar Utama**, nyalakan **Buka sebagai App Web** kalau ada, lalu **Tambah**.
+3. Buka **mosz map** dari ikonnya, lalu masuk dengan username dari admin.
+4. Selagi ada sinyal, buka menu **Pembaruan** dan ketuk **Unduh semua data**. Aplikasi, titik tim, bacaan alat, EOM, dan desain tersimpan di iPhone itu. Setelah semuanya bertanda *Tersimpan*, mosz map bisa dibuka tanpa sinyal.
+
+Isi Safari dan isi aplikasi di Layar Utama terpisah: foto dan data yang belum terkirim di Safari tidak ikut pindah.
 
 APK dibuat otomatis oleh GitHub Actions (workflow **APK**) dan ditandatangani dengan kunci di secret `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`. Jangan ganti kunci itu: APK dengan kunci lain tidak bisa dipasang di atas versi lama.

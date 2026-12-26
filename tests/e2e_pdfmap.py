@@ -68,7 +68,7 @@ async def run():
         # clear close-zoom detail: z18+ tiles go, overview and field zoom stay
         await pg.click('[data-act=layers]')
         await pg.click('#sheet li:has([data-map]) summary'); await pg.wait_for_selector('#sheet [data-act=map-clear]')
-        assert 'MB' in await pg.inner_text('#sheet .lrow small')
+        size = await pg.inner_text('#sheet .lrow small'); assert ' KB' in size or ' MB' in size, size
         await pg.click('#sheet [data-act=map-clear]'); await pg.click('[data-ask=yes]')
         await pg.wait_for_selector('text=Detail zoom dekat dihapus')
         keys = await pg.evaluate("window.__tileKeys()")

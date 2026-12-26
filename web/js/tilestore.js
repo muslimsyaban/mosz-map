@@ -4,7 +4,7 @@ let dbp = null;
 const open = () => (dbp ||= new Promise((ok, fail) => {
   const r = indexedDB.open(DB, 4); // v2 adds the source PDFs, for drawing close zooms on demand; v3 designs; v4 EOM surfaces
   r.onupgradeneeded = () => { for (const s of ['maps', 'tiles', 'pdfs', 'designs', 'surfaces', 'surftiles']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, s === 'maps' || s === 'designs' || s === 'surfaces' ? { keyPath: 'id' } : undefined); };
-  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
+  r.onsuccess = () => { r.result.onclose = () => { dbp = null; }; ok(r.result); }; r.onerror = () => fail(r.error); // an iPhone drops the connection of an app that slept
 }));
 const run = async (store, mode, fn) => {
   const db = await open();

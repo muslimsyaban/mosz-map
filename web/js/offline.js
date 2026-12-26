@@ -6,17 +6,17 @@ export const isIphone = () => !NATIVE && 'standalone' in navigator && navigator.
 export const onHomeScreen = () => navigator.standalone === true;
 const canKeep = () => !NATIVE && 'serviceWorker' in navigator;
 
-// one question to the worker; say(done, total) in bytes while it downloads. No word for a minute: the signal is gone
-function askWorker(w, what, say = () => {}) {
+// one question to the worker; say(done, total) in bytes while it downloads. No word for a while: the signal is gone
+function askWorker(w, what, say = () => {}, ms = 60000) {
   return new Promise((ok, no) => {
-    const { port1, port2 } = new MessageChannel(); let t; const wait = () => { clearTimeout(t); t = setTimeout(() => no(Object.assign(new Error('offline'), { code: 'offline' })), 60000); };
+    const { port1, port2 } = new MessageChannel(); let t; const wait = () => { clearTimeout(t); t = setTimeout(() => no(Object.assign(new Error('offline'), { code: 'offline' })), ms); };
     port1.onmessage = ({ data }) => { wait(); if (data.total != null) return say(data.done, data.total); clearTimeout(t); if (data.ok) ok(data); else no(Object.assign(new Error(data.full ? 'Penyimpanan penuh. Hapus foto atau video yang tidak dipakai, lalu coba lagi.' : data.error), { code: data.full ? 'full' : 'offline' })); };
     wait(); w.postMessage(what, [port2]);
   });
 }
 const worker = async () => canKeep() && (await navigator.serviceWorker.getRegistration('./'))?.active;
 // { kept: opens without a signal, fresh: a newer version is here and is used from the next page load }
-export async function appState() { const w = await worker(); return w ? askWorker(w, 'state').catch(() => ({})) : {}; }
+export async function appState() { const w = await worker(); return w ? askWorker(w, 'state', undefined, 4000).catch(() => ({})) : {}; }
 export async function keepApp(say) {
   if (!canKeep()) throw new Error('Browser ini tidak bisa menyimpan mosz map. Pakai Safari di iPhone, atau Chrome.');
   await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;

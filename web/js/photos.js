@@ -3,7 +3,7 @@ let dbp = null;
 const open = () => (dbp ||= new Promise((ok, no) => {
   const r = indexedDB.open('mosz-photos', 1);
   r.onupgradeneeded = () => { r.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('fid', 'fid'); };
-  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  r.onsuccess = () => { r.result.onclose = () => { dbp = null; }; ok(r.result); }; r.onerror = () => no(r.error); // as in tilestore.js
 }));
 const run = async (mode, fn) => {
   const tx = (await open()).transaction('photos', mode), q = fn(tx.objectStore('photos'));

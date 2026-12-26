@@ -44,7 +44,7 @@ async function draw(ctx) {
     <ul class="list rows">${rows.map((r) => `<li>${r.mark}<div><b>${esc(r.name)}</b><small>${r.sub}</small></div>${r.btn || `<span class="tag ${r.ok ? 'ok' : 'wait'}">${r.ok ? 'Tersimpan' : 'Belum'}</span>`}</li>`).join('')}</ul>
     ${ctx.me ? `<button type="button" id="siap-go" class="btn ${isWeb() ? 'primary ' : ''}big-btn" data-act="siap-all" ${busy ? 'disabled' : ''}>${ready ? 'Perbarui semua data' : 'Unduh semua data'}</button>` : ''}
     <p class="msg" id="siap-msg" role="status">${esc(busy)}</p>
-    ${ctx.me ? '<p class="hint">Peta PDF diunduh satu per satu karena besar. Latar satelit tetap butuh sinyal.</p>' : ''}`;
+    ${ctx.me ? '<p class="hint">Peta PDF diunduh satu per satu karena besar. Latar satelit tetap butuh sinyal.</p>' : ''}${window.DecompressionStream ? '' : '<p class="note bad">EOM dan desain butuh iOS 16.4 atau lebih baru. Perbarui iPhone ini dulu.</p>'}`;
   if (typing) $('siap-go')?.focus();
 }
 export async function siapMounted(ctx) {
@@ -61,7 +61,7 @@ async function work(ctx, job) {
   const lock = await navigator.wakeLock?.request('screen').catch(() => null); // a phone that goes to sleep stops the download
   let end;
   try { end = await job(say); toast(end); } catch (e) { end = e.code === 'offline' ? 'Sinyal terputus. Yang sudah masuk tetap tersimpan, ketuk lagi untuk melanjutkan.' : e.message || 'Belum bisa diunduh. Coba lagi.'; toast(end); }
-  finally { lock?.release().catch(() => {}); busy = ''; server = (await ctx.api.surfaces().catch(() => null)) || server; await draw(ctx); }
+  finally { lock?.release().catch(() => {}); busy = ''; await draw(ctx); server = (await ctx.api.surfaces().catch(() => null)) || server; await draw(ctx); }
 }
 export const siapActions = {
   'siap-all': (ctx) => work(ctx, async (say) => {

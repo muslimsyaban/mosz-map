@@ -11,6 +11,7 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - `app.js` memegang rute `#/...`; `views/*.js` mengembalikan teks HTML, tombol memakai `data-act`, isian memakai `data-change`. Teks dari data selalu lewat `esc()`.
 
 - Live (`#/live`, `views/live.js`, hitungannya di `livefeed.js`) memakai peta dan salinan data yang sama dengan layar Peta, hanya untuk dilihat. `mountMap({ keep })` membuat yang di peta sama dengan yang di daftar. Tiap menit hanya perubahan titik yang diminta; bacaan 14 hari terakhir tiap 5 menit (`pullInst(ctx, true)`), karena halaman ini terbuka seharian di laptop.
+- Versi web tanpa sinyal (untuk iPhone): `sw.js` menyimpan berkas aplikasi, hanya untuk yang menekan tombol di halaman Pembaruan (`views/siap.js`, `offline.js`). Daftar berkasnya, `files.json`, dibuat oleh `scripts/app-files.mjs` saat web dipasang (`pages.yml`), jadi tidak ada di repo dan tidak ada di APK. Versi baru dipakai sejak halaman dimuat berikutnya, tidak pernah di tengah pemakaian.
 - Posisi orang di Live = tempat terakhir ia mencatat, bukan GPS. Yang dikerjakan di kantor tidak dihitung (`lastPlaces`).
 
 ## Yang mudah salah
@@ -18,6 +19,8 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Koordinat selalu disimpan sebagai meter UTM 50N, juga di luar zona itu. Zona lain hanya untuk ditampilkan dan diketik (`utm.js`).
 - WebView HP lama (Chrome 91 sampai 110): tanpa `:has()`, `color-mix`, container query, `Promise.withResolvers`, `toSorted`. Lihat `compat.js` dan `tests/oldwebview.js`.
 - Tanpa layanan Google, karena Huawei tidak punya. Workflow APK gagal kalau ada gms atau firebase; GPS memakai `GpsPlugin.java`.
+- `sw.js` memakai IndexedDB, bukan Cache API, karena rock mass di alamat yang sama menghapus semua cache selain miliknya. Isi `sw.js` yang salah menetap di HP orang: setiap perubahan harus lulus `e2e_siap.py`.
+- Halaman tidak boleh bisa diperbesar dengan dua jari (`maximum-scale`, `touch-action` di `html`, `gesturestart`): peta menangkap semua cubitan, jadi halaman yang terlanjur besar tidak bisa dikecilkan lagi. Yang membesar hanya peta, penampang, dan foto. Isian minimal 16 px, supaya iPhone tidak memperbesar sendiri.
 - Tombol Back Android mengikuti `trail` dan `__onBack` di `app.js`, bukan riwayat browser.
 - Rock mass adalah repo `rockmass` apa adanya, diambil dari `main` saat dirakit ke `web/rockmass/`. Jangan menyalin atau mengubahnya dari sini.
 - Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9).
@@ -26,11 +29,11 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 ## Uji
 - `npm ci && npm test`, sekitar 4 menit. Tes yang dilewati butuh berkas asli pemilik atau `web/rockmass/`.
 - `python3 tests/e2e_NAMA.py` satu per satu (Playwright, menyalakan servernya sendiri). `e2e_rockmass.py` butuh repo rockmass di `web/rockmass/`.
-- `node tests/server.mjs 8900`: SQL asli di laptop, sinyal bisa dibuat mati atau lemah. Dipakai `e2e_sinyal.py` dan `e2e_live.py` (tambang karangan di `live_seed.py`).
-- Emulator Android hanya di GitHub Actions, sekitar 10 menit, untuk push ke `tahap2a`. Pemilik minta fitur baru dicoba di sana seperti orang memakainya: ketukan di layar, bukan panggilan fungsi.
+- `node tests/server.mjs 8900`: SQL asli di laptop, sinyal bisa dibuat mati atau lemah. Dipakai `e2e_sinyal.py`, `e2e_live.py`, dan `e2e_siap.py` (tambang karangan di `live_seed.py`).
+- Emulator Android dan simulator iPhone (`scripts/iphone-e2e.mjs`) hanya di GitHub Actions, sekitar 10 menit, untuk push ke `tahap2a`. Pemilik minta fitur baru dicoba di sana seperti orang memakainya: ketukan di layar, bukan panggilan fungsi.
 
 ## Cabang dan rilis
-- Kerjakan di `tahap2a`, tunggu Android E2E hijau, baru gabungkan ke `main`.
+- Kerjakan di `tahap2a`, tunggu Android E2E dan iPhone E2E hijau, baru gabungkan ke `main`.
 - Push ke `main` langsung memasang web dan menawarkan APK baru ke semua HP tim.
 - Repo ini publik: jangan menyimpan data tambang, nama orang, foto, atau kunci. Berkas di `tests/fixtures/` karangan.
 - Kunci `service_role` tidak pernah masuk kode atau chat. Kunci tanda tangan APK tidak boleh diganti: APK dengan kunci lain tidak bisa dipasang di atas yang lama.
