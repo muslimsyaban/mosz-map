@@ -53,6 +53,8 @@ export const dayOf = (d) => { const p = (x) => String(x).padStart(2, '0'); retur
 export const today = () => dayOf(new Date());
 export const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-');
 export const fmtDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
+// a cell with words: it takes the room they need and lets them wrap, while numbers stay in even columns
+export const wordy = (v) => (String(v).length > 14 ? ' class="long"' : '');
 export const fullDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); // in a table, where dates of two years stand under each other
 export const mb = (n) => (n < 104858 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',')} MB`);
 export const PITS = ['Utara', 'Selatan'];

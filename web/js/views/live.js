@@ -1,6 +1,6 @@
 // Live: the same map and layers, with what is happening beside it. The latest records, the instruments with their charts, where people last recorded something.
 // It only shows. Recording and changing stay on the map screen.
-import { $, esc, setBar, toast, today, dayOf, fmtDay, copyText } from '../ui.js';
+import { $, esc, setBar, toast, today, dayOf, fmtDay, copyText, wordy } from '../ui.js';
 import { fromUtm50 } from '../utm.js';
 import { styleOf, polygonArea } from '../maplayers.js';
 import { lineStats } from '../export.js';
@@ -86,7 +86,7 @@ function filters() {
 }
 
 // ---------- one of them, opened ----------
-const cells = (list) => (list.some(([, v]) => v) ? `<dl class="cells">${list.filter(([, v]) => v).map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : '');
+const cells = (list) => (list.some(([, v]) => v) ? `<dl class="cells">${list.filter(([, v]) => v).map(([l, v]) => `<div${wordy(v)}><dt>${esc(l)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : '');
 const head = (mk, title, sub, right = '') => `<div class="lv-title">${mk}<div><h1>${esc(title)}</h1><p class="hint">${sub}</p></div>${right}</div>`;
 function whereHtml(p, z, name) { // the same coordinate line as on the map, and two ways to get there
   const g = fromUtm50(p.e, p.n); return `<p class="at">${coordHtml(g.lat, g.lon)}<button type="button" class="ib" data-act="copy" data-text="${esc(copyable(g.lat, g.lon, z))}" aria-label="Salin koordinat">${icon('copy', 20)}</button></p>

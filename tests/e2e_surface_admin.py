@@ -42,7 +42,7 @@ async def run():
             assert await pg.eval_on_selector('[data-colour="6"]', 'el => el.value') == 'batas', 'colour choice remembered'
             await pg.fill('#adm-dxf-name', name); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector(f'td >> text={name}')
         await pg.wait_for_function("!document.querySelector('.admin-main').textContent.includes('Desain Des')")
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=1 yang lama dihapus', timeout=60000)
+        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=EOM diunggah; 1 yang lama dihapus', timeout=60000)
         assert await pg.locator('td:text-is("mini-eom")').count() == 1 and await pg.locator('.tag.ok', has_text='Aktif').count() == 4
 
         # monthly PDF maps: a plain PDF is refused; the server keeps the 3 newest

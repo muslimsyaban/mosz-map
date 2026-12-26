@@ -329,7 +329,7 @@ export async function instrumentTabHtml(ctx, kind, f) {
   }
   const i = list.find((x) => x.id === pick), rs = rows(i), t = DETAIL[kind], b = rs[rs.length - 1]; shown = { i, rs, rain: d.rainfall, from: f.from || rs[0]?.date };
   return { ids, pick, count: `${rs.length} bacaan`, html: `<div class="onehead">${badge(i.kind, colorNow(d, i), true)}<div><h2>${esc(i.id)}</h2><p class="hint">${[...new Set([KINDS[kind], i.pit && `Pit ${esc(i.pit)}`, esc(i.location || '')])].filter(Boolean).join(', ')}</p></div>${ids.length > 1 ? `<button type="button" class="link" data-act="inst-pick" data-id="">Semua ${KINDS[kind]}</button>` : ''}</div>
-    <dl class="cells">${[['Easting', n2(i.e)], ['Northing', n2(i.n)], ['Elevasi', n2(i.z)], ['Awal', rs.length ? fullDay(rs[0].date) : ''], ['Update', b ? fullDay(b.date) : ''], ...(kind === 'crack' && b ? [['Status', tag(b, i)]] : [])].map(([l, v]) => `<div><dt>${l}</dt><dd>${v || '–'}</dd></div>`).join('')}</dl>
+    <dl class="cells">${[['Easting', n2(i.e)], ['Northing', n2(i.n)], ['Elevasi', n2(i.z)], ['Awal', rs.length ? fullDay(rs[0].date) : ''], ['Update', b ? fullDay(b.date) : ''], ...(kind === 'crack' && b ? [['Status', tag(b, i)]] : [])].map(([l, v]) => `<div${l === 'Status' ? ' class="long"' : ''}><dt>${l}</dt><dd>${v || '–'}</dd></div>`).join('')}</dl>
     ${rs.length > 1 ? '<p class="read" id="inst-read" role="status"></p><div class="rchart" id="inst-chart"></div>' : ''}
     <div class="tbl"><table class="t pin"><thead><tr>${t.head}</tr></thead><tbody>${rs.map((r, k) => `<tr><td class="no num">${k + 1}</td><th scope="row" class="day">${fullDay(r.date)}</th>${t.cells(r, i)}</tr>`).reverse().join('')}</tbody></table></div>${rs.length ? '' : '<p class="empty">Belum ada bacaan untuk tanggal ini.</p>'}` };
 }

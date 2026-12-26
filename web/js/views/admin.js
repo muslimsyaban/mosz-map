@@ -157,6 +157,7 @@ export const riwayatActions = {
 // ---------- EOM and design for every phone ----------
 const mbs = (n) => `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
 const DXF_ROLES = 'gp_dxf_roles';
+const say = (text) => { const m = $('adm-msg'); if (m) m.textContent = text; }; // looked up each time: another upload may have drawn the page again meanwhile
 let pendingDxf = null;
 // the pits without a limit of their own: what lies there is cut away as soon as another pit has one
 const barePits = (used) => PITS.filter((p) => !used.some((f) => f.pit === p)).join(' dan ');
@@ -212,15 +213,14 @@ export const petaAdminChanges = {
   },
   async 'adm-pdf'(ctx, el) {
     const file = el.files[0]; el.value = ''; if (!file) return;
-    const out = $('adm-msg');
     try {
       const { parseGeoPdf } = await import('../pdfgeo.js');
       if (!parseGeoPdf(new Uint8Array(await file.arrayBuffer()))) throw new Error('PDF ini tidak punya georeferensi (bukan GeoPDF). Ekspor ulang dari QGIS sebagai GeoPDF.');
       if (file.size > 50 * 1048576) throw new Error(`PDF ${mbs(file.size)}, batas server 50 MB. Sederhanakan geometri saat ekspor dari QGIS.`);
-      out.textContent = `Mengunggah ${mbs(file.size)}...`;
+      say(`Mengunggah ${mbs(file.size)}...`);
       await upload(ctx, 'pdf', file.name.replace(/\.pdf$/i, ''), { bytes: file.size }, file);
       const said = `Peta diunggah${await prune(ctx, 'pdf')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
-    } catch (e) { out.textContent = e.message || 'Gagal mengunggah peta'; }
+    } catch (e) { say(e.message || 'Gagal mengunggah peta'); }
   },
   async 'adm-dxf'(ctx, el) {
     const file = el.files[0]; el.value = ''; if (!file) return;
@@ -241,16 +241,16 @@ export const petaAdminChanges = {
   },
   async 'adm-eom'(ctx, el) {
     const file = el.files[0]; el.value = ''; if (!file) return;
-    const out = $('adm-msg'); $('adm-work').innerHTML = '<div class="progress"><span></span></div>';
+    $('adm-work').innerHTML = '<div class="progress"><span></span></div>';
     try {
       const [{ buildEom }, { packEom }] = await Promise.all([import('../eomimport.js'), import('../surfacefile.js')]);
-      out.textContent = `Memproses EOM (${mbs(file.size)})...`;
-      const { meta, tiles } = await buildEom(file, { rings: limitRings(knownRows(ctx)), onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; out.textContent = `Memproses EOM: ${Math.round(f * 100)}%`; } });
+      say(`Memproses EOM (${mbs(file.size)})...`);
+      const { meta, tiles } = await buildEom(file, { rings: limitRings(knownRows(ctx)), onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; say(`Memproses EOM: ${Math.round(f * 100)}%`); } });
       const blob = packEom(meta, tiles);
-      out.textContent = `Mengunggah ${mbs(blob.size)}...`;
+      say(`Mengunggah ${mbs(blob.size)}...`);
       await upload(ctx, 'eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
       const said = `EOM diunggah${await prune(ctx, 'eom')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
-    } catch (e) { $('adm-work').innerHTML = ''; out.textContent = e.message || 'Gagal mengunggah EOM'; }
+    } catch (e) { if ($('adm-work')) $('adm-work').innerHTML = ''; say(e.message || 'Gagal mengunggah EOM'); }
   },
 };
 async function upload(ctx, kind, name, meta, blob) { await ctx.api.addSurface(kind, name, meta, blob); ctx.sentLog.add({ kind: 'file', row: { kind, name, bytes: blob.size } }); }
@@ -259,12 +259,12 @@ export const petaAdminActions = {
   async recut(ctx) {
     const bare = barePits(knownRows(ctx).filter((f) => isOutline(f) && f.attrs?.batas_pit));
     if (!(await ask('Potong EOM dan desain yang sudah diunggah?', { text: `${bare ? `${bare} belum punya batas, jadi datanya di sana ikut hilang. ` : ''}Bagian di luar batas pit hilang dari server. Kalau nanti batasnya diperbesar, unggah lagi file aslinya.`, ok: 'Potong' }))) return;
-    const out = $('adm-msg'), rings = limitRings(knownRows(ctx)), skipped = []; let before = 0, after = 0;
+    const rings = limitRings(knownRows(ctx)), skipped = []; let before = 0, after = 0;
     try {
       const [{ unpackTile, packTile }, sf] = await Promise.all([import('../eom.js'), import('../surfacefile.js')]);
       const rows = (await ctx.api.surfaces(true)).filter((r) => r.kind !== 'pdf' && r.active).reverse(); // oldest first: the order of the months stays
       for (const r of rows) {
-        out.textContent = `Memotong ${r.name}...`;
+        say(`Memotong ${r.name}...`);
         const bytes = await ctx.api.downloadSurface(r); let blob, meta;
         if (r.kind === 'eom') {
           const f = sf.unpackEom(bytes), tiles = new Map(); for (const [k, b] of f.tiles) tiles.set(k, await unpackTile(b));

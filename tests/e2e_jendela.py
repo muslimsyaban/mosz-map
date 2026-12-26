@@ -10,15 +10,17 @@ GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'
 SEED = """(() => {
   const mem = JSON.parse(localStorage.mem), A = mem.members.find((m) => m.name === 'Anggota A'), now = new Date().toISOString(), day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const pt = (name, type_code, e, n, x = {}) => ({ id: crypto.randomUUID(), workspace_id: mem.workspace.id, type_code, name, name_locked: true, pit: 'Utara', geom: { type: 'Point', coordinates: [e, n] }, z: 84.25, attrs: {}, note: '', created_by: A.id, updated_by: A.id, created_at: now, updated_at: now, deleted: false, ...x });
-  mem.features = [pt('T-01', 'tension_crack', 577000, 129500, { attrs: { bukaan: 12.5 }, note: 'Retakan di crest, melebar sejak hujan kemarin sore' }), pt('P-03', 'pengamatan', 576950, 129450)];
+  mem.features = [pt('T-01', 'tension_crack', 577000, 129500, { attrs: { bukaan: 12.5, arah: 'timur laut, mengikuti crest sampai parit lama' }, note: 'Retakan di crest, melebar sejak hujan kemarin sore' }), pt('P-03', 'pengamatan', 576950, 129450)];
   mem.features.push({ ...pt('J-01', 'garis_lain', 0, 0), geom: { type: 'LineString', coordinates: [[576930, 129520], [576970, 129520]] }, z: null });
   mem.perms = [{ member_id: A.id, type_code: 'crack', can_view: true, can_write: true }];
-  mem.instruments = [{ id: 'CM_P6_01', kind: 'crack', pit: 'Utara', e: 577010, n: 129440, z: 80, location: 'HW Pit 6', active: true, limits: { rate: [1, 5, 10], total: [10, 30, 60] }, created_by: A.id, updated_at: now }];
-  mem.readings = [6, 5, 4, 3, 2, 1].map((d, k) => ({ instrument_id: 'CM_P6_01', date: day(d), vals: { h: 3 + k, v: 1 + k }, member_id: A.id, updated_at: now })); mem.rainfall = [];
+  mem.instruments = [{ id: 'CM_P6_01', kind: 'crack', pit: 'Utara', e: 577010, n: 129440, z: 80, location: 'HW Pit 6', active: true, limits: { rate: [1, 5, 10], total: [10, 30, 60] }, created_by: A.id, updated_at: now }, { id: 'CM_01_BARU', kind: 'crack', pit: 'Selatan', e: 578300, n: 115600, z: null, location: '', active: true, limits: {}, created_by: A.id, updated_at: now }];
+  mem.readings = [6, 5, 4, 3, 2, 1].map((d, k) => ({ instrument_id: 'CM_P6_01', date: day(d), vals: { h: 3 + k, v: 1 + k }, member_id: A.id, updated_at: now })); mem.readings.push({ instrument_id: 'CM_01_BARU', date: day(1), vals: { h: 10, v: 5 }, member_id: A.id, updated_at: now }); mem.rainfall = [];
   localStorage.mem = JSON.stringify(mem);
 })()"""
 # height of the window, of the screen it stands on, and what it rests at
 SIZE = "(() => { const s = document.querySelector('#sheet'); return { h: s.hidden ? 0 : s.offsetHeight, H: s.parentElement.clientHeight, top: s.getBoundingClientRect().top, stop: s.dataset.stop || '', full: s.scrollHeight }; })()"
+# values that stick out of their own cell
+WIDE = "[...document.querySelectorAll('.cells dd')].filter((d) => d.offsetParent && d.scrollWidth > d.clientWidth + 1).map((d) => d.textContent)"
 RING = "(() => { const f = window.__map.getSource('sel').serialize().data.features[0]; if (!f) return null; const q = window.__map.project(f.geometry.coordinates), r = document.querySelector('#map').getBoundingClientRect(); return [r.left + q.x, r.top + q.y]; })()"
 
 
@@ -49,7 +51,7 @@ async def phone(b, errors, w, h):
     await look(576985, 129480); await pg.wait_for_timeout(600)
 
     # as tall as what is in it, then pulled to a quarter of the screen: it stays there, with the name and the coordinate in sight
-    await tap(577000, 129500); assert await title() == 'T-01'; a = await size(); assert a['stop'] == '' and near(a['h'], min(a['full'], a['H'] * .78)), a
+    await tap(577000, 129500); assert await title() == 'T-01'; a = await size(); assert a['stop'] == '' and near(a['h'], min(a['full'], a['H'] * .78)), a; assert await pg.evaluate(WIDE) == [], await pg.evaluate(WIDE)
     low = max(150, a['H'] * .25); base = a['top'] + a['h']
     await pull(base - a['H'] * .25 + 20); c = await size(); assert c['stop'] == 'low' and near(c['h'], low), ('a quarter, not closed', c)
     for sel in ('#sheet .sheet-head b', '#sheet .at'): r = await pg.locator(sel).bounding_box(); assert r['y'] > base - low - 1 and r['y'] + r['height'] <= base, (sel, r, base)
@@ -127,6 +129,9 @@ async def phone(b, errors, w, h):
     # Live has the same window for its layers
     await pg.evaluate("location.hash = '#/live'"); await pg.wait_for_selector('#lv-list'); await pg.wait_for_function("window.__map && window.__map.loaded()"); await pg.tap('[data-act=layers]'); await pg.wait_for_selector('#sheet [data-toggle=team]'); await pg.wait_for_timeout(300)
     await pull(base - a['H'] * .25 + 20); assert (await size())['stop'] == 'low'; x, y = await head(); await finger(x, y, y + 70, slow=False); await pg.wait_for_selector('#sheet', state='hidden')
+    # words in the table of numbers stay in their cell too: a crack meter nobody has given limits
+    await pg.evaluate("location.hash = '#/data'"); await pg.wait_for_selector('.tabs'); await pg.tap('.tabs >> text=Crack meter'); await pg.select_option('[data-key=id]', 'CM_01_BARU'); await pg.wait_for_selector('.cells >> text=Batas belum diisi'); await pg.wait_for_timeout(400)
+    assert await pg.evaluate(WIDE) == [] and await pg.evaluate('document.documentElement.scrollWidth') <= w, (await pg.evaluate(WIDE), await pg.evaluate('document.documentElement.scrollWidth')); await pg.screenshot(path=f'/tmp/jendela-{w}-data.png')
     await ctx.close()
 
 

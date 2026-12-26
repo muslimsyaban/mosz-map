@@ -1,5 +1,5 @@
 // The map screen: what a tap opens, the + menu, readings, and going somewhere.
-import { $, esc, setBar, fmtTime, toast, numEN, copyText, READONLY } from '../ui.js';
+import { $, esc, setBar, fmtTime, toast, numEN, copyText, wordy, READONLY } from '../ui.js';
 import { toUtm50, toUtm, fromUtm, fromUtm50, zoneOf, zoneName, parseZone } from '../utm.js';
 import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coordfmt.js';
 import { styleOf, navInfo, TYPE_COLORS } from '../maplayers.js';
@@ -89,7 +89,7 @@ async function featureSheet(ctx, id, geom, stop = stopNow()) {
   const state = f.local ? 'hanya di HP ini' : ctx.outbox.denied().some((x) => x.id === id) ? 'ditolak server' : live.pendingIds?.has(id) ? 'belum terkirim' : '';
   sheet(`${sheetHead(esc(f.name || 'Belum bernama'), `${esc(t?.label || f.type_code)}${f.pit ? `, Pit ${esc(f.pit)}` : ''}`, badge(f.type_code, styleOf(f).color))}
     ${pt ? `<p class="at">${coordHtml(g.lat, g.lon)}<button type="button" class="ib" data-act="copy" data-text="${esc(copyable(g.lat, g.lon, f.z))}" aria-label="Salin koordinat">${icon('copy', 20)}</button></p>${n ? `<p class="hint">${n.dist < 1000 ? `${n.dist} m` : `${fmtV(n.dist / 1000)} km`} ${n.compass} dari Anda</p>` : ''}` : ''}
-    ${cells.length ? `<dl class="cells">${cells.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+    ${cells.length ? `<dl class="cells">${cells.map(([l, v]) => `<div${wordy(v)}><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${f.note ? `<p>${esc(f.note)}</p>` : ''}
     ${photosHtml(f.id)}
     <p class="hint">${fmtTime(f.created_at || f.updated_at)}${by ? `, ${esc(by)}` : ''}${state ? `, ${state}` : ''}</p>
