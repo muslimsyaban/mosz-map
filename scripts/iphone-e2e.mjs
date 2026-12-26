@@ -30,14 +30,19 @@ async function seen() { // what is on the screen, for the log
   try { walk(await S('GET', '/source?format=json')); } catch (e) { return e.message; } return [...new Set(out)].join(' | ').slice(0, 3000);
 }
 async function find(predicate, ms = 15000) { for (const t = Date.now(); Date.now() - t < ms;) { const [e] = await all(`${predicate} AND visible == 1`); if (e) return e; await sleep(400); } return null; }
-async function need(predicate, ms) { const e = await find(predicate, ms); if (!e) { console.log('  on screen:', await seen()); shot(`gagal-${shots.length}`); throw new Error(`not on screen: ${predicate}`); } return e; }
+async function need(predicate, ms = 90000) { // long: on the Macs GitHub gives away, a page can take two minutes
+  const e = await find(predicate, ms); if (!e) { console.log('  on screen:', await seen()); shot(`gagal-${shots.length}`); throw new Error(`not on screen: ${predicate}`); } return e; }
 const rect = (e) => S('GET', `/element/${e}/rect`);
-async function tap(what, ms) { const e = await need(/==|CONTAINS/.test(what) ? what : named(what), ms); await S('POST', `/element/${e}/click`, {}); await sleep(700); return e; }
+async function tap(what, ms) { const e = await need(/==|CONTAINS|BEGINSWITH|IN \{/.test(what) ? what : named(what), ms); await S('POST', `/element/${e}/click`, {}); await sleep(700); return e; }
 async function fingers(...paths) { // each path [[x0, y0], [x1, y1]] in points
   await S('POST', '/actions', { actions: paths.map(([a, b], i) => ({ type: 'pointer', id: `finger${i}`, parameters: { pointerType: 'touch' }, actions: [{ type: 'pointerMove', duration: 0, x: a[0], y: a[1] }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, { type: 'pointerMove', duration: 500, x: b[0], y: b[1] }, { type: 'pointerUp', button: 0 }] })) });
   await sleep(700);
 }
-const allow = async () => { for (let i = 0; i < 3; i++) { const e = await find(`(label IN {"Allow While Using App", "Allow Once", "Izinkan Saat Menggunakan App", "Izinkan Sekali", "Allow", "Izinkan", "OK"}) AND type == "XCUIElementTypeButton"`, 2500); if (!e) return; await S('POST', `/element/${e}/click`, {}); await sleep(800); } };
+const allow = async () => { // the questions of iOS and of Safari about the location
+  for (let i = 0; i < 5; i++) { const l = (await S('GET', '/wda/alert/buttons').catch(() => null)) || [], name = l.find((x) => /^(Allow|Izinkan|OK$)/.test(x)); if (!name) { if (l.length) console.log('  asked, not answered:', l.join(' / ')); await sleep(900); continue; } console.log('  asked:', l.join(' / ')); await S('POST', '/alert/accept', { name }); await sleep(900); }
+};
+const PINCH = [[[180, 400], [100, 330]], [[220, 440], [300, 510]]];
+async function still(what, where) { const a = await rect(await need(what)); await fingers(...PINCH); const b = await rect(await need(what)); check(Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.width - b.width) < 2, `two fingers ${where} leave the page alone (${JSON.stringify([a, b])})`); }
 
 // ---- the mine, an EOM and a design on the server
 const mine = spawn('python3', ['-u', 'tests/live_seed.py', '8904'], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -55,10 +60,9 @@ await surface('eom', 'EOM 23 Des', packEom({ bbox: grid.bbox, points: pts.n }, p
 // ---- an iPhone that speaks Indonesian
 const runtimes = Object.entries(JSON.parse(sh('xcrun simctl list devices available -j')).devices).filter(([k]) => /iOS/.test(k)).sort(([a], [b]) => b.localeCompare(a, 'en', { numeric: true }));
 const [runtime, list] = runtimes.find(([, l]) => l.some((d) => /^iPhone \d+$/.test(d.name))), phone = list.find((d) => /^iPhone \d+$/.test(d.name)); udid = phone.udid; console.log(phone.name, runtime);
-// its language is written before its first start, which takes minutes on the Macs GitHub gives away: one start instead of two
-const prefs = `${process.env.HOME}/Library/Developer/CoreSimulator/Devices/${udid}/data/Library/Preferences`, global = `"${prefs}/.GlobalPreferences.plist"`;
-sh(`mkdir -p "${prefs}" && defaults write ${global} AppleLanguages -array id-ID && defaults write ${global} AppleLocale -string id_ID`);
-sh(`xcrun simctl boot ${udid}`); console.log(sh(`xcrun simctl bootstatus ${udid} -b | tail -2`, { timeout: 1200000 }));
+// two starts, minutes each: a language written before the first one is lost in it (tried 26 Dec 2026)
+const boot = () => { sh(`xcrun simctl boot ${udid}`); console.log(sh(`xcrun simctl bootstatus ${udid} -b | tail -2`, { timeout: 1200000 })); };
+boot(); sh(`xcrun simctl spawn ${udid} defaults write "Apple Global Domain" AppleLanguages -array id-ID`); sh(`xcrun simctl spawn ${udid} defaults write "Apple Global Domain" AppleLocale -string id_ID`); sh(`xcrun simctl shutdown ${udid}`); boot();
 sh(`xcrun simctl location ${udid} set 1.1670,117.6930 || true`); sh(`xcrun simctl privacy ${udid} grant location com.apple.mobilesafari || true`);
 sh(`xcrun simctl install ${udid} wda/WebDriverAgentRunner-Runner.app`); console.log(sh(`xcrun simctl launch ${udid} com.facebook.WebDriverAgentRunner.xctrunner`, { env: { ...process.env, SIMCTL_CHILD_USE_PORT: '8100' } }));
 for (let i = 0; ; i++) { // right after its first start the phone is busy for minutes; if the driver stays away, say what the phone knows about it
@@ -74,10 +78,10 @@ session = (await wda('POST', '/session', { capabilities: { alwaysMatch: {} } }))
 let ended = false;
 try {
   // 1. the link opened in Safari: put it on the Home Screen first
-  sh(`xcrun simctl openurl ${udid} ${URL_}`); await need(has('Peta lapangan tim geoteknik'), 60000); shot('masuk'); console.log('  Safari:', await seen());
+  sh(`xcrun simctl openurl ${udid} ${URL_}`); await need(has('Peta lapangan tim geoteknik'), 300000); shot('masuk'); console.log('  Safari:', await seen());
+  const tip = 'label IN {"Close", "Tutup"} AND type == "XCUIElementTypeButton"'; if (await find(tip, 5000)) await tap(tip); // Safari's own tip lies over our page
   await tap('Pasang di iPhone'); await need(has('Pasang di iPhone dulu')); shot('panduan');
-  const h0 = await rect(await need(named('Pakai tanpa sinyal'))); await fingers([[180, 400], [100, 330]], [[220, 440], [300, 510]]); const h1 = await rect(await need(named('Pakai tanpa sinyal')));
-  check(Math.abs(h0.width - h1.width) < 2 && Math.abs(h0.x - h1.x) < 2, `two fingers on a page leave the page alone (${JSON.stringify([h0, h1])})`);
+  await still(named('Pakai tanpa sinyal'), 'on a page');
   // Bagikan, Tambah ke Layar Utama, Tambah: the words in the guide are the words on the phone
   if (!(await find(`${named('Bagikan')} AND type == "XCUIElementTypeButton"`, 2500))) { await tap('label IN {"Menu Halaman", "Lainnya", "More"} AND type == "XCUIElementTypeButton"'); console.log('  menu:', await seen()); shot('menu-halaman'); }
   await tap(named('Bagikan')); await sleep(1500); console.log('  share:', await seen()); shot('bagikan');
@@ -85,16 +89,29 @@ try {
   await tap('Tambah ke Layar Utama'); await sleep(1500); console.log('  add:', await seen()); shot('tambah'); await tap(`${named('Tambah')} AND type == "XCUIElementTypeButton"`); await sleep(2500);
 
   // 2. from its icon: signed in, the map says what is missing, one button fetches it
-  await wda('POST', '/wda/homescreen'); await sleep(1500); shot('layar-utama'); await tap(`${named('mosz map')} AND type == "XCUIElementTypeIcon"`); await need(has('Peta lapangan tim geoteknik'), 40000); shot('dari-ikon');
+  await wda('POST', '/wda/homescreen'); await sleep(1500); shot('layar-utama'); await tap(`${named('mosz map')} AND type == "XCUIElementTypeIcon"`); await need(has('Peta lapangan tim geoteknik'), 200000); shot('dari-ikon');
   check(!(await find(named('Pasang di iPhone'), 1500)), 'opened from the icon the page no longer asks to be put on the Home Screen');
   await tap('type == "XCUIElementTypeTextField"'); await S('POST', '/wda/keys', { value: [...'budi\n'] }).catch((e) => console.log('  keys:', e.message)); await sleep(800); shot('ketik'); if (await find(named('Masuk'), 1500)) await tap('Masuk'); await allow();
-  await need(has('Belum bisa dibuka tanpa sinyal'), 40000); await sleep(1500); await allow(); shot('peta'); await tap(has('Belum bisa dibuka tanpa sinyal')); await need(named('Unduh semua data'), 20000); shot('belum');
-  await tap('Unduh semua data'); await need(has('Siap dipakai tanpa sinyal'), 180000); await sleep(4500); shot('siap'); console.log('  ready:', await seen());
+  await need(has('Belum bisa dibuka tanpa sinyal'), 200000); await sleep(1500); await allow(); shot('peta'); await tap(has('Belum bisa dibuka tanpa sinyal')); await need(named('Unduh semua data'), 20000); shot('belum');
+  await tap('Unduh semua data'); await need(has('Siap dipakai tanpa sinyal'), 300000); await sleep(4500); shot('siap'); console.log('  ready:', await seen());
 
   // 3. no signal, the app closed and opened again from its icon
-  await net('off'); await wda('POST', '/wda/homescreen'); sh(`xcrun simctl terminate ${udid} com.apple.webapp || true`); await sleep(1500);
-  await tap(`${named('mosz map')} AND type == "XCUIElementTypeIcon"`); await allow(); const map = await find(has('Tambah titik, garis, track'), 40000); await sleep(4000); shot('tanpa-sinyal'); check(!!map, 'without a signal it opens on the map'); console.log('  offline:', await seen());
+  const apps = () => sh(`xcrun simctl spawn ${udid} launchctl list | grep UIKitApplication || true`); console.log(apps());
+  await net('off'); await wda('POST', '/wda/homescreen'); await sleep(1000); for (const [, id] of apps().matchAll(/UIKitApplication:(com\.apple\.webapp[^[\s]*)/g)) sh(`xcrun simctl terminate ${udid} ${id} || true`); await sleep(2500); check(!/webapp/.test(apps()), 'the app is really closed');
+  await tap(`${named('mosz map')} AND type == "XCUIElementTypeIcon"`); await allow(); const map = await find(has('Tambah titik, garis, track'), 200000); await sleep(4000); shot('tanpa-sinyal'); check(!!map, 'without a signal it opens on the map'); console.log('  offline:', await seen());
+  await still(has('Tambah titik, garis, track'), 'on the map');
   ended = true;
+
+  // 4. a photo of a point, without a signal: two fingers enlarge the photo in its frame, the buttons stay where they are
+  await tap(has('Tambah titik, garis, track')); await tap('Pengamatan'); await tap('Simpan lalu ambil foto'); await sleep(3000); console.log('  photo:', await seen()); shot('ambil-foto');
+  if (await find('label IN {"Perpustakaan Foto", "Photo Library", "Galeri Foto"}', 4000)) { await tap('label IN {"Perpustakaan Foto", "Photo Library", "Galeri Foto"}'); await sleep(4000); console.log('  library:', await seen()); shot('galeri'); }
+  await tap('type == "XCUIElementTypeImage" AND (label BEGINSWITH "Foto" OR label BEGINSWITH "Photo")'); await sleep(2500); if (await find('label IN {"Tambah", "Add", "Selesai", "Done", "Pilih", "Choose"} AND type == "XCUIElementTypeButton"', 3000)) await tap('label IN {"Tambah", "Add", "Selesai", "Done", "Pilih", "Choose"} AND type == "XCUIElementTypeButton"');
+  await need(has('Tambah titik, garis, track')); await sleep(2500); shot('titik-berfoto'); const plus = await rect(await need(has('Tambah titik, garis, track'))), top = await rect(await need(named('Lapisan dan peta PDF'))); console.log('  buttons:', JSON.stringify([plus, top]));
+  const { width, height } = await S('GET', '/window/size'); 
+  for (const dy of [-12, -24, 0, -36, 12]) { await S('POST', '/wda/tap', { x: width / 2, y: height / 2 + dy }); if (await find('label BEGINSWITH "Foto 1"', 3500)) break; } // the crosshair: the middle of the map, a little above that of the phone
+  console.log('  point:', await seen()); shot('titik');
+  await tap('label BEGINSWITH "Foto 1"'); await need('label == "Tutup" AND type == "XCUIElementTypeButton"'); await sleep(800); shot('foto'); await still('label == "Tutup" AND type == "XCUIElementTypeButton"', 'on the photo'); shot('foto-dibesarkan');
 } catch (e) { console.log('FAIL', e.message); failed++; }
 finally { printShots(); mine.stdin.end(); }
+await new Promise((r) => process.stdout.write('', r)); // the last picture, too
 process.exit(failed || !ended ? 1 : 0);
