@@ -7,7 +7,7 @@ on:
 permissions: { contents: read }
 jobs:
   simulator:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the ARM Macs (macos-latest) were not to be had on 26 Dec 2026: "capacity constraints"
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release view -R appium/WebDriverAgent --json tagName,assets --jq '.tagName, .assets[].name'
-          gh release download -R appium/WebDriverAgent --pattern '*Sim*arm64*' --dir wda && ls -la wda && for z in wda/*.zip; do unzip -q "$z" -d wda; done; ls wda
+          gh release download -R appium/WebDriverAgent --pattern "*Sim*$(uname -m)*" --dir wda && ls -la wda; xcodebuild -version; xcrun simctl list runtimes && for z in wda/*.zip; do unzip -q "$z" -d wda; done; ls wda
       - run: node scripts/iphone-e2e.mjs
       - uses: actions/upload-artifact@v4
         if: always()
