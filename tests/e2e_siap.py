@@ -64,6 +64,7 @@ async def run(s):
         s.net('off'); await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP, timeout=30000); assert await g.evaluate('location.hash') == '#/peta'
         assert await g.locator('#update').is_hidden()
         on = lambda js: g.evaluate("(async () => { const m = (await import('./js/views/mapview.js')).liveMap(), { fromUtm50 } = await import('./js/utm.js'); " + js + " })()")
+        await g.wait_for_function("import('./js/views/mapview.js').then((m) => !!m.liveMap()?.getSource('inst') && m.liveMap().getStyle().layers.some((l) => l.id.startsWith('dsg-')))")
         n = await on("const c = async (k) => (await m.getSource(k).getData()).features.length; return [await c('features'), await c('inst')];"); print('titik, alat:', n); assert n[0] > 70 and n[1] > 5, n
         layers = await on("return m.getStyle().layers.map((l) => l.id);"); assert any(x.startswith('dsg-') for x in layers) and any(x.startswith('pdf-') for x in layers), layers
         await on("const p = fromUtm50(577000, 129150); m.jumpTo({ center: [p.lon, p.lat], zoom: 17 });"); await g.wait_for_function("/^Z \\d/.test(document.querySelector('#cc-z').textContent)", timeout=15000); await g.wait_for_timeout(1200); await shot(g, 'tanpa-sinyal')
