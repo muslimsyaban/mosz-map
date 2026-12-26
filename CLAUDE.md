@@ -23,7 +23,9 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Halaman tidak boleh bisa diperbesar dengan dua jari (`maximum-scale`, `touch-action` di `html`, `gesturestart`): peta menangkap semua cubitan, jadi halaman yang terlanjur besar tidak bisa dikecilkan lagi. Yang membesar hanya peta, penampang, dan foto. Isian minimal 16 px, supaya iPhone tidak memperbesar sendiri.
 - Tombol Back Android mengikuti `trail` dan `__onBack` di `app.js`, bukan riwayat browser.
 - Rock mass adalah repo `rockmass` apa adanya, diambil dari `main` saat dirakit ke `web/rockmass/`. Jangan menyalin atau mengubahnya dari sini.
-- Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9).
+- Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9). Yang dibaca saat impor adalah lembar tiap alat; `Query1` dan `RAW` hanya salinan yang bisa tertinggal. Berkasnya ditulis `xlsxwrite.js`, karena SheetJS tidak bisa menulis gaya, tabel, dan grafik.
+- Jendela di atas peta (`sheet`, `rest`, `bindSheetDrag` di `mapview.js`) dipakai Peta dan Live. Yang sedang diisi di dalamnya tidak boleh hilang karena ketukan di peta, dan selama formulir terbuka peta tidak boleh digeser oleh program: tanda + dipakai untuk posisi baru. Batas 520 px di JS dan CSS harus sama.
+- Batas pit = garis jenis Batas area dengan `attrs.batas_pit`, boleh lebih dari satu (`limitRings`). EOM dan desain dipotong saat diunggah, jadi bagian yang terbuang hanya kembali dari berkas aslinya.
 - Laporan harian ke PPT adalah proyek terpisah atas permintaan pemilik, sampai alurnya terbukti: artifact claude.ai "mosz report". Live sudah pindah ke sini (spec 25 Des). Proyek itu membaca `data.json` dari Unduh cadangan (`backup.js`): `workspace`, `members`, dan `features` beserta `attrs`-nya. Mengganti nama atau bentuknya, atau menambah jenis di `types.js`, berarti menyesuaikan `bacaCadangan` di sana juga.
 
 ## Uji

@@ -108,13 +108,15 @@ async def phone(b, errors, w, h):
     await pg.fill('#z', '81,5'); await pg.tap('#sheet [data-act=save]'); await pg.wait_for_selector('#sheet form.reading'); assert await title() == 'CM_P6_01'; await pg.wait_for_function("window.__memoryApi.instruments().then((l) => l[0].z === 81.5)")
     await pg.tap('#sheet [data-act=close]'); await pg.wait_for_selector('#sheet', state='hidden')
 
-    # the other windows: layers are switched with the map in sight, a small one still closes with a short pull, a menu opens at its full height
+    # the other windows: layers are switched with the map in sight; a menu has nothing to read beside the map, so a short pull or one flick closes it as it always did
     await pg.tap('[data-act=layers]'); await pg.wait_for_selector('#sheet [data-toggle=team]'); await pg.wait_for_timeout(300); await pull(base - a['H'] * .5 + 10); assert (await size())['stop'] == 'mid'
     await pg.locator('#sheet [data-toggle=team]').scroll_into_view_if_needed(); await pg.tap('#sheet [data-toggle=team]'); await pg.wait_for_timeout(300); assert (await size())['stop'] == 'mid' and await pg.evaluate("window.__map.getLayoutProperty('pts', 'visibility')") == 'none'
     await pg.tap('#sheet [data-toggle=team]'); await pg.tap('#sheet [data-tab=titik]'); await pg.wait_for_selector('#sheet #list'); assert (await size())['stop'] == 'mid', 'another tab at the same height'
     await pg.tap('#sheet [data-act=close]'); await pg.wait_for_selector('#sheet', state='hidden')
-    await pg.tap('[data-act=plus]'); await pg.wait_for_timeout(300); c = await size(); assert c['stop'] == '' and near(c['h'], min(c['full'], c['H'] * .78)), c
-    await pg.evaluate('window.__onBack()'); await pg.wait_for_selector('#sheet', state='hidden')
+    for slow, by in ((True, 90), (False, 60)):
+        await pg.tap('[data-act=plus]'); await pg.wait_for_selector('#sheet .tiles'); await pg.wait_for_timeout(300); c = await size(); assert near(c['h'], min(c['full'], c['H'] * .78)), c
+        await pg.touchscreen.tap(*await head()); await pg.wait_for_timeout(300); x, y = await head(); await finger(x, y, y + 40); assert near((await size())['h'], c['h']), 'a tap or a small move changes nothing'
+        x, y = await head(); await finger(x, y, y + by, slow); await pg.wait_for_selector('#sheet', state='hidden')
     # with the keyboard up there is no room for half a window: it takes what there is, and is back at half when the keyboard goes
     await tap(577010, 129440); await pull(base - a['H'] * .5 + 10); assert (await size())['stop'] == 'mid'
     await pg.set_viewport_size({'width': w, 'height': 380}); await pg.wait_for_timeout(300); c = await size(); assert c['h'] > c['H'] * .7, c

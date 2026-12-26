@@ -122,11 +122,11 @@ async function tapAt(cssX, cssY) {
   const scale = wv ? (+wv[3] - +wv[1]) / r.w : 1;
   sh(`adb shell input tap ${Math.round((wv ? +wv[1] : 0) + cssX * scale)} ${Math.round((wv ? +wv[2] : 0) + cssY * scale)}`);
 }
-// a finger dragged over an element, dy CSS pixels (up is negative)
-async function swipeEl(sel, dy) {
+// a finger dragged over an element, dy CSS pixels (up is negative) in ms: quick is a flick, slow is a pull
+async function swipeEl(sel, dy, ms = 250) {
   const r = await js(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return { x: b.left + b.width / 3, y: b.top + b.height / 2, w: innerWidth }; })()`);
   sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true'); const wv = webViewBox(), k = wv ? (+wv[3] - +wv[1]) / r.w : 1, x = Math.round((wv ? +wv[1] : 0) + r.x * k), y = Math.round((wv ? +wv[2] : 0) + r.y * k);
-  sh(`adb shell input swipe ${x} ${y} ${x} ${Math.round(y + dy * k)} 250`); await sleep(900);
+  sh(`adb shell input swipe ${x} ${y} ${x} ${Math.round(y + dy * k)} ${ms}`); await sleep(900);
 }
 // the pictures also go into the log, in pieces: the only place they can be read from outside
 function shots(names) { for (const n of names) { let b; try { b = readFileSync(`emu-${n}.png`).toString('base64'); } catch { continue; } for (let i = 0; i < b.length; i += 20000) console.log(`SHOT ${n} ${b.slice(i, i + 20000)}`); } }
@@ -486,7 +486,25 @@ await fingers([[ph0.x, ph0.y], [ph0.x - 60, ph0.y]]); const ph2 = await lookFoto
 sh('adb exec-out screencap -p > emu-foto-zoom.png');
 await fingers([[ph0.x - 110, ph0.y], [ph0.x - 20, ph0.y]], [[ph0.x + 110, ph0.y], [ph0.x + 20, ph0.y]]); const ph3 = await lookFoto(); check(ph3.k === 1 && ph3.dx === 0 && ph3.page === 1, `and back to the whole photo (${JSON.stringify(ph3)})`);
 await back(); check(await js("!document.querySelector('#ask') && !document.querySelector('#sheet').hidden"), 'Back closes the photo, the point is still open');
-await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(600);
+
+// 4s. the window over the map, by finger: pulled down it rests at a quarter instead of closing, the map above it is slid, and Ubah is filled in there
+const win = () => js("(() => { const s = document.querySelector('#sheet'), H = s.parentElement.clientHeight; return { open: !s.hidden, stop: s.dataset.stop || '', h: s.offsetHeight, H, part: Math.round((s.offsetHeight / H) * 100) }; })()"), midMap = () => js("import('./js/utm.js').then(({ toUtm50 }) => { const c = window.__map.getCenter(), u = toUtm50(c.lat, c.lng); return [Math.round(u.e * 10) / 10, Math.round(u.n * 10) / 10]; })");
+const w0 = await win(); await swipeEl('#sheet .sheet-head', w0.h - w0.H * 0.25, 1500); const w1 = await win(); check(w0.stop === '' && w1.open && w1.stop === 'low' && w1.h < w0.h / 1.4, `pulled to a quarter it stays (${JSON.stringify([w0, w1])})`);
+const m0 = await midMap(); await swipeEl('#map', -70, 700); const m1 = await midMap(); check(m1[1] < m0[1] - 10 && (await win()).stop === 'low', `the map slides above it (${m0}, then ${m1})`);
+const bare = await js("(() => { const m = window.__map, b = document.querySelector('#map').getBoundingClientRect(); for (let y = 100; y < b.height * 0.6; y += 20) for (let x = 80; x < b.width - 100; x += 20) if (!m.queryRenderedFeatures([[x - 26, y - 26], [x + 26, y + 26]], { layers: ['pts', 'inst', 'lines'] }).length) return [b.left + x, b.top + y]; return null; })()");
+await tapAt(...bare); await sleep(700); check((await win()).stop === 'low', `a tap on the bare map leaves it (${bare})`); sh('adb exec-out screencap -p > emu-jendela.png');
+await swipeEl('#sheet .at', -110, 120); const w2 = await win(); check(w2.stop === 'mid', `a flick on the window lifts it to half (${JSON.stringify(w2)})`);
+check(await tapEl('#sheet .sheet-head b'), 'tapped its head'); await sleep(600); check((await win()).stop === '', 'a tap on its head opens it');
+check(await tapEl('#sheet [data-act=edit]'), 'tapped Ubah'); await until("!!document.querySelector('#sheet #note')", 10000); await sleep(700); const w3 = await win(); check((await js('location.hash')) === '#/peta' && w3.stop === 'mid', `the form comes in the same window (${JSON.stringify(w3)})`);
+check(await tapEl('#note'), 'tapped Catatan'); await sleep(1500); sh('adb shell input text dicek'); await sleep(900);
+const typing = await js("(() => { const r = document.querySelector('#note').getBoundingClientRect(), b = document.querySelector('#sheet .save').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), save: Math.round(b.top), screen: innerHeight, value: document.querySelector('#note').value }; })()"); sh('adb exec-out screencap -p > emu-ubah.png');
+check(typing.value === 'dicek' && typing.top > 0 && typing.top + 30 < typing.save && typing.save < typing.screen, `the field is in sight above the keyboard (${JSON.stringify(typing)})`);
+if (/mInputShown=true/.test(sh('adb shell dumpsys input_method | grep -m1 -o "mInputShown=[a-z]*" || true'))) { sh('adb shell input keyevent 4'); await sleep(1200); }
+const w4 = await win(); check(w4.open && w4.stop === 'mid' && Math.abs(w4.part - 50) <= 1, `half the screen again when the keyboard is gone (${JSON.stringify(w4)})`);
+await swipeEl('#sheet .sheet-head', w4.H * 0.25, 1500); check((await win()).stop === 'low', 'the form is lowered to see the map'); await swipeEl('#map', 60, 700); const m2 = await midMap(); await swipeEl('#sheet .sheet-head', -w4.H * 0.25, 1200);
+check(await tapEl('#sheet [data-act=centre]') && JSON.stringify(await midMap()) === JSON.stringify(m2), 'tapped Dari tanda + di peta, the map has not moved'); check(await tapEl('#sheet [data-act=save]'), 'tapped Simpan'); await until("!!document.querySelector('#sheet .at')", 10000); await sleep(1500);
+const put = await js("window.__memoryApi.features().then((l) => { const f = l.find((x) => x.note === 'dicek'); return f && f.geom.coordinates; })"); check(!!put && Math.abs(put[0] - m2[0]) < 0.2 && Math.abs(put[1] - m2[1]) < 0.2 && (await win()).open, `the point is where the crosshair was, its window is open (${put} and ${m2})`);
+await swipeEl('#sheet .sheet-head', (await win()).H * 0.8, 1500); check(!(await win()).open, 'one long pull closes it');
 
 // 4m. the table saved as a file on the phone, in Download, as any app would
 await js("location.hash = '#/data'"); await until("!!document.querySelector('#rows tr')", 15000); await sleep(600);
@@ -578,6 +596,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
+shots(['jendela', 'ubah', 'siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out

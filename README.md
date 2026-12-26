@@ -23,6 +23,14 @@ Akun demo: admin `admin@demo` / `demo`; kode anggota `GAM-7K3P-Q9XD`, kantor `GA
 Admin (satu, kunci utama), Supervisor (lihat dan edit semua di pit yang diizinkan), Anggota (isi dan edit miliknya), Tamu (hanya lihat), Kantor (lihat dan ekspor).
 Jenis khusus (Rock mass, Material good/bad, GWL piezometer, Debit drainhole, Crack meter) hanya muncul untuk anggota yang dicentang admin di **Jenis dan izin**. Yang dicentang untuk instrumen juga menambah instrumen baru sendiri dari lapangan, tanpa menunggu admin.
 
+## Instrumen dari Excel
+
+**Admin → Instrumen → Ambil dari Excel**, pilih berkas GWL, drainhole, atau crack meter (boleh sekaligus). Sebelum masuk, halaman menunjukkan alat baru, bacaan baru, dan nilai yang berubah. Boleh diulang kapan saja dengan berkas yang sama setelah diisi lagi. Unduhan Excel dari halaman **Data** berbentuk sama dengan berkas itu.
+
+## Batas pit
+
+**Admin → EOM, desain, peta → Batas pit**: gambar satu batas untuk Utara dan satu untuk Selatan sebelum mengunggah EOM dan desain. Yang di luar batas dibuang supaya ringan di HP. Yang sudah terbuang hanya bisa kembali dengan mengunggah lagi berkas aslinya.
+
 ## Live
 
 Menu **Live** menampilkan peta yang sama dengan daftar di sampingnya: catatan terbaru, bacaan crack meter, piezometer, dan drainhole dengan grafiknya, dan tempat terakhir tiap orang mencatat. Halaman ini memperbarui diri tiap menit dan hanya untuk dilihat.

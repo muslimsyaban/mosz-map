@@ -333,19 +333,21 @@ export function flyToEN(e, n) { setFollow(false); live.map.flyTo({ center: ll(e,
 export function fitEN([e0, n0, e1, n1], duration = 500) { setFollow(false); live.map.fitBounds([ll(e0, n0), ll(e1, n1)], { padding: 30, duration }); }
 
 // ---------- the sheet: from the bottom on a phone, docked at the side on a tablet ----------
-// On a phone it rests at three heights: as tall as what is in it, half the screen ('mid'), a quarter ('low'). Lowered, the map above it is in use.
+// On a phone one that is about the map rests at three heights: as tall as what is in it (''), half the screen ('mid'), a quarter ('low'). Lowered, the
+// map above it is in use. A menu has no such heights: a pull closes it.
 let closing = null;
 const shown = (s) => !!s && !s.hidden && !s.classList.contains('closing');
 export const stopNow = () => (shown($('sheet')) ? $('sheet').dataset.stop || '' : '');
-// keep: the same panel drawn again stays as high as it was and scrolled where it was. stop: the height something else opens at
-export function sheet(html, keep = false, stop = '') {
+// keep: the same panel drawn again stays as high as it was and scrolled where it was. stop: the height it opens at; none for a menu
+export function sheet(html, keep = false, stop = null) {
   const s = $('sheet'); if (!s) return;
   if (!html) return closeSheet(s);
   const same = shown(s) && keep, top = s.scrollTop;
-  clearTimeout(closing); s.classList.remove('closing'); s.style.transform = s.style.maxHeight = ''; if (!same) s.dataset.stop = stop; delete s.dataset.typed;
+  clearTimeout(closing); s.classList.remove('closing'); s.style.transform = s.style.maxHeight = ''; if (!same) setStop(s, stop); delete s.dataset.typed;
   s.innerHTML = html; s.hidden = false; s.scrollTop = same ? top : 0;
   document.body.classList.add('sheet-open');
 }
+const setStop = (s, stop) => { if (stop == null) delete s.dataset.stop; else s.dataset.stop = stop; };
 export function closeSheet(s = $('sheet')) { // slide away, then hide (a sheet opened meanwhile cancels this)
   mark(null);
   document.body.classList.remove('sheet-open');
@@ -370,14 +372,14 @@ function showMarked() {
 }
 export const sheetHead = (title, sub = '', mark = '', act = 'close') => `<div class="sheet-head">${mark}<div><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div><button type="button" class="ib" data-act="${act}" aria-label="${act === 'close' ? 'Tutup' : 'Batal'}">${icon('close')}</button></div>`;
 // The head is pulled up or down, and a tap on it goes between full and a quarter. At a quarter the whole panel can be pulled or tapped.
-// It closes only below that quarter, and never while a form in it is being filled in.
+// It closes only when pulled below its lowest height, and never while a form in it is being filled in.
 function stopsOf(s) { // tallest first; only those clearly lower than the panel itself
-  const H = s.parentElement.clientHeight, full = Math.min(s.scrollHeight, H * 0.78), all = [['', full]];
-  if (!matchMedia('(max-height: 520px)').matches) all.push(...[['mid', H * 0.5], ['low', Math.max(150, H * 0.25)]].filter(([, h]) => h < full - 40)); // as in app.css: no room for less with the keyboard up
+  const H = s.parentElement.clientHeight, full = Math.min(s.scrollHeight, H * 0.78), menu = s.dataset.stop == null, all = [[menu ? null : '', full]];
+  if (!menu && !matchMedia('(max-height: 520px)').matches) all.push(...[['mid', H * 0.5], ['low', Math.max(150, H * 0.25)]].filter(([, h]) => h < full - 40)); // as in app.css: no room for less with the keyboard up
   return all;
 }
 function rest(s, stop, seen) { // seen: the ring was in sight before, so it stays in sight. A map that was slid elsewhere is left alone, and so is one under a form: its crosshair may already be on the new place
-  s.dataset.stop = stop; s.style.transition = s.style.transform = s.style.maxHeight = '';
+  setStop(s, stop); s.style.transition = s.style.transform = s.style.maxHeight = '';
   if (stop === 'low' && !s.querySelector('form, .form')) s.scrollTop = 0; // the name and the numbers, not the middle of a list
   if (seen && !s.querySelector('.form')) setTimeout(showMarked, 220);
 }
@@ -398,11 +400,11 @@ export function bindSheetDrag(s = $('sheet')) {
   });
   const end = (e) => {
     if (!d || !e.isPrimary) return; const { stops, now, seen, way: [[t, y]] } = d, last = stops[stops.length - 1]; d = null;
-    if (!swiped) { if (e.type === 'pointerup' && !e.target.closest('button, a, label, summary')) rest(s, s.dataset.stop ? '' : last[0], seen); return; } // a tap; not left to click, which the browser may hold back after a flick
+    if (!swiped) { if (e.type === 'pointerup' && s.dataset.stop != null && !e.target.closest('button, a, label, summary')) rest(s, s.dataset.stop ? '' : last[0], seen); return; } // a tap; not left to click, which the browser may hold back after a flick
     setTimeout(() => { swiped = false; }, 50); // the click that may follow a pull is over by then
     const speed = e.type === 'pointerup' ? (e.clientY - y) / Math.max(1, e.timeStamp - t) : 0; // px per ms, downwards
     const near = stops.reduce((a, b) => (Math.abs(b[1] - now) < Math.abs(a[1] - now) ? b : a));
-    const to = speed > 0.35 ? stops.find(([, h]) => h < now - 1) : speed < -0.35 ? stops.filter(([, h]) => h > now + 1).pop() || stops[0] : now < last[1] * 0.6 ? null : near; // a flick goes one step on
+    const to = speed > 0.35 ? stops.find(([, h]) => h < now - 1) : speed < -0.35 ? stops.filter(([, h]) => h > now + 1).pop() || stops[0] : now < last[1] - 70 ? null : near; // a flick goes one step on
     if (to || s.dataset.typed || s.querySelector('.form')) return rest(s, (to || last)[0], seen);
     s.style.transition = s.style.transform = ''; closeSheet(s);
   };
