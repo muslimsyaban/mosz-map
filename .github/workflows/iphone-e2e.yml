@@ -8,7 +8,7 @@ permissions: { contents: read }
 jobs:
   simulator:
     runs-on: macos-15-intel # the ARM Macs (macos-latest) were not to be had on 26 Dec 2026: "capacity constraints"
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # the rock mass app is served from its own repo's code, unchanged, at web/rockmass (spec: same code, not a copy)

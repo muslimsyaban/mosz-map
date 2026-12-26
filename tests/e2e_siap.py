@@ -77,7 +77,14 @@ async def run(s):
         layers = await on("return m.getStyle().layers.map((l) => l.id);"); assert any(x.startswith('dsg-') for x in layers) and any(x.startswith('pdf-') for x in layers), layers
         await on("const p = fromUtm50(577000, 129150); m.jumpTo({ center: [p.lon, p.lat], zoom: 17 });"); await g.wait_for_function("/^Z \\d/.test(document.querySelector('#cc-z').textContent)", timeout=15000); await g.wait_for_timeout(1200); await shot(g, 'tanpa-sinyal')
         # and it is used: a point, the cross-section, the rock mass form
-        await g.tap('[data-act=plus]'); await g.tap('.tile[data-type=rembesan]'); await g.wait_for_selector('#save-photo'); await g.tap('.save [data-act=save]'); await g.wait_for_function("location.hash === '#/peta'"); assert 'rembesan' in await g.evaluate("localStorage.gp_outbox")
+        await g.tap('[data-act=plus]'); await g.tap('.tile[data-type=rembesan]'); await g.wait_for_selector('#save-photo')
+        async with g.expect_file_chooser() as fc: await g.tap('#save-photo')
+        await (await fc.value).set_files(os.path.join(ROOT, 'web/img/icon-180.png')); await told(g, 'Foto tersimpan di HP ini'); new = await g.evaluate("JSON.parse(localStorage.gp_outbox).find((x) => x.type_code === 'rembesan').id")
+        # its photo is still there after opening the app again, and grows in its frame, not with the page
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); await g.tap('[data-act=layers]'); await g.tap('#sheet [data-tab=titik]'); await g.tap(f'#list li[data-id="{new}"] b'); await g.wait_for_timeout(1200)
+        r = await g.evaluate("(() => { const r = document.querySelector('#map').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"); await g.touchscreen.tap(*r); await g.tap('.ph[data-act=photo-open]'); await g.wait_for_function("document.querySelector('#ask .pic img')?.naturalWidth === 180"); await g.wait_for_timeout(400)
+        wide = lambda: g.evaluate("[document.querySelector('#ask .pic img').getBoundingClientRect().width, visualViewport.scale]"); w0 = await wide(); await g.touchscreen.tap(195, 330); await g.touchscreen.tap(195, 330); await g.wait_for_timeout(400); w1 = await wide(); print('foto:', w0, w1); assert w1[0] > 2.5 * w0[0] and w1[1] == 1, (w0, w1)
+        await shot(g, 'foto'); await g.tap('[data-ask=no]')
         await g.evaluate("location.hash = '#/penampang?p=577000,129050_577000,129200'"); await g.wait_for_selector('.sec-svg >> text=Desain', timeout=30000)
         await g.evaluate(f"location.hash = '#/rm?id={fid}'"); await g.frame_locator('#rm-frame').locator('button, input, a').first.wait_for(timeout=20000)
         await g.evaluate("location.hash = '#/pembaruan'"); await g.wait_for_selector('text=Server belum bisa dihubungi', timeout=30000); assert {x[2] for x in await siap(g)} == {'Tersimpan'}, await siap(g); await shot(g, 'siap-tanpa-sinyal', full_page=True)

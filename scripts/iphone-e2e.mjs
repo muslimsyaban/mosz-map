@@ -55,8 +55,10 @@ await surface('eom', 'EOM 23 Des', packEom({ bbox: grid.bbox, points: pts.n }, p
 // ---- an iPhone that speaks Indonesian
 const runtimes = Object.entries(JSON.parse(sh('xcrun simctl list devices available -j')).devices).filter(([k]) => /iOS/.test(k)).sort(([a], [b]) => b.localeCompare(a, 'en', { numeric: true }));
 const [runtime, list] = runtimes.find(([, l]) => l.some((d) => /^iPhone \d+$/.test(d.name))), phone = list.find((d) => /^iPhone \d+$/.test(d.name)); udid = phone.udid; console.log(phone.name, runtime);
-const boot = () => { sh(`xcrun simctl boot ${udid}`); sh(`xcrun simctl bootstatus ${udid} -b`); };
-boot(); sh(`xcrun simctl spawn ${udid} defaults write "Apple Global Domain" AppleLanguages -array id-ID`); sh(`xcrun simctl spawn ${udid} defaults write "Apple Global Domain" AppleLocale -string id_ID`); sh(`xcrun simctl shutdown ${udid}`); boot();
+// its language is written before its first start, which takes minutes on the Macs GitHub gives away: one start instead of two
+const prefs = `${process.env.HOME}/Library/Developer/CoreSimulator/Devices/${udid}/data/Library/Preferences`, global = `"${prefs}/.GlobalPreferences.plist"`;
+sh(`mkdir -p "${prefs}" && defaults write ${global} AppleLanguages -array id-ID && defaults write ${global} AppleLocale -string id_ID`);
+sh(`xcrun simctl boot ${udid}`); console.log(sh(`xcrun simctl bootstatus ${udid} -b | tail -2`, { timeout: 1200000 }));
 sh(`xcrun simctl location ${udid} set 1.1670,117.6930 || true`); sh(`xcrun simctl privacy ${udid} grant location com.apple.mobilesafari || true`);
 sh(`xcrun simctl install ${udid} wda/WebDriverAgentRunner-Runner.app`); console.log(sh(`xcrun simctl launch ${udid} com.facebook.WebDriverAgentRunner.xctrunner`, { env: { ...process.env, SIMCTL_CHILD_USE_PORT: '8100' } }));
 for (let i = 0; ; i++) { try { const s = await wda('GET', '/status'); console.log('driver:', s.message, s.os?.version); break; } catch (e) { if (i > 60) throw e; await sleep(1000); } }
