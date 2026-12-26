@@ -43,7 +43,7 @@ async def run(s):
         await a.close()
 
         # an iPhone in Safari is told to put it on the Home Screen first
-        c, g = await person('false'); await g.goto(s.base + '/web/'); await g.tap('text=Pasang di iPhone'); await g.wait_for_selector('text=Tambah ke Layar Utama'); await g.wait_for_selector('#siap li')
+        c, g = await person('false'); await g.goto(s.base + '/web/'); await g.wait_for_timeout(300); await shot(g, 'masuk-safari'); await g.tap('text=Pasang di iPhone dulu'); await g.wait_for_selector('text=Tambah ke Layar Utama'); await g.wait_for_selector('#siap li')
         assert [r[0] for r in await siap(g)] == ['Aplikasi'] and await g.locator('#siap-go').count() == 0 and 'unduh aplikasi' not in (await g.inner_text('#view')).lower().replace('masuk dulu, lalu unduh aplikasi', ''), await g.inner_text('#view')
         await shot(g, 'safari', full_page=True); await c.close()
 

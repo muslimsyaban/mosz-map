@@ -7,6 +7,7 @@ on:
 permissions: { contents: read }
 jobs:
   simulator:
+    strategy: { fail-fast: false, matrix: { ios: ['26', '18'] } } # Safari hides Bagikan behind ⋯ since 26
     runs-on: macos-15-intel # the ARM Macs (macos-latest) were not to be had on 26 Dec 2026: "capacity constraints"
     timeout-minutes: 60
     steps:
@@ -24,9 +25,10 @@ jobs:
           gh release view -R appium/WebDriverAgent --json tagName,assets --jq '.tagName, .assets[].name'
           gh release download -R appium/WebDriverAgent --pattern "*Sim*$(uname -m)*" --dir wda && ls -la wda; xcodebuild -version; xcrun simctl list runtimes && for z in wda/*.zip; do unzip -q "$z" -d wda; done; ls wda
       - run: node scripts/iphone-e2e.mjs
+        env: { IOS: '${{ matrix.ios }}' }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: iphone-screens, path: 'iphone-*.png', if-no-files-found: ignore }
+        with: { name: 'iphone-screens-${{ matrix.ios }}', path: 'iphone-*.png', if-no-files-found: ignore }
   # the engine of Safari on Linux: no iPhone around it, but it never has to wait for a free Mac
   webkit:
     runs-on: ubuntu-latest

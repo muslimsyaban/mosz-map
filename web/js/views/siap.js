@@ -14,7 +14,7 @@ export const siapHtml = () => '<section id="siap" class="siap"></section>';
 // an iPhone keeps the app on the Home Screen apart from Safari, and Safari throws away what was not opened for a week
 export const iphoneHtml = (ctx) => (isIphone() && !onHomeScreen() ? `<section><h2>Pasang di iPhone dulu</h2>
     <p>Dari Layar Utama, mosz map terbuka seperti aplikasi dan datanya tidak ikut terhapus oleh Safari.</p>
-    <ol class="steps"><li>Di Safari, ketuk Bagikan. Kalau tidak terlihat, ketuk Menu Halaman dulu.</li><li>Pilih Tambah ke Layar Utama, nyalakan Buka sebagai App Web kalau ada, lalu ketuk Tambah.</li><li>Buka mosz map dari ikonnya, masuk, lalu unduh datanya di menu Pembaruan.</li></ol>
+    <ol class="steps"><li>Di Safari, ketuk Bagikan (${icon('share', 18)} kotak dengan panah ke atas). Tidak terlihat? Ketuk ⋯ dulu.</li><li>Gulir ke bawah, pilih Tambah ke Layar Utama, lalu ketuk Tambah. Kalau ada pilihan Buka sebagai App Web, nyalakan.</li><li>Buka mosz map dari ikonnya, masuk, lalu unduh datanya di menu Pembaruan.</li></ol>
     ${ctx.me ? '<p class="note">Foto dan data yang belum terkirim di Safari tidak ikut pindah. Kirim dulu sebelum memakai yang di Layar Utama.</p>' : ''}</section>` : '');
 
 const sheetMark = `<span class="mk sq" style="--c:#4b5f6b">${icon('layers', 16)}</span>`;

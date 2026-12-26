@@ -53,7 +53,7 @@ Laptop memakai versi web: https://muslimsyaban.github.io/mosz-map/ (di browser, 
 iPhone tidak bisa memasang APK, jadi memakai versi web yang diletakkan di Layar Utama.
 
 1. Buka https://muslimsyaban.github.io/mosz-map/ di **Safari**.
-2. Ketuk **Bagikan** (kalau tidak terlihat, ketuk **Menu Halaman** dulu), pilih **Tambah ke Layar Utama**, nyalakan **Buka sebagai App Web** kalau ada, lalu **Tambah**.
+2. Ketuk **Bagikan** (kotak dengan panah ke atas; di iPhone baru ada di dalam **⋯**), gulir ke bawah, pilih **Tambah ke Layar Utama**, lalu **Tambah**. Kalau ada pilihan **Buka sebagai App Web**, nyalakan.
 3. Buka **mosz map** dari ikonnya, lalu masuk dengan username dari admin.
 4. Selagi ada sinyal, buka menu **Pembaruan** dan ketuk **Unduh semua data**. Aplikasi, titik tim, bacaan alat, EOM, dan desain tersimpan di iPhone itu. Setelah semuanya bertanda *Tersimpan*, mosz map bisa dibuka tanpa sinyal.
 
