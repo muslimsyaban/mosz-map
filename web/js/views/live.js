@@ -5,12 +5,12 @@ import { fromUtm50 } from '../utm.js';
 import { styleOf, polygonArea } from '../maplayers.js';
 import { lineStats } from '../export.js';
 import { badge, icon } from '../icons.js';
-import { LEVELS, crackLevel } from '../instruments.js';
+import { LEVELS } from '../instruments.js';
 import { timed, withRows, feed, lastPlaces, placeOf, initials } from '../livefeed.js';
 import { readingChart } from '../readingchart.js';
 import { PR } from '../mapdraw.js';
 import { live as onScreen, ll, mapHtml, mountMap, drawFeatures, showInstruments, mark, fitEN, coordHtml, copyable, navigateTo, sheet, bindSheetDrag } from './mapview.js';
-import { KINDS, KIND_COLOR, instData, pullInst, staleInst, valueText } from './instrumen.js';
+import { KINDS, KIND_COLOR, instData, pullInst, staleInst, valueText, chartParts } from './instrumen.js';
 import { lapisanActions } from './lapisan.js';
 
 const DAY = 86400000, STEP = 60, PERSON = 33; // PERSON: the circle of a person stands this far above the point, so the point's own symbol stays visible
@@ -118,16 +118,12 @@ const ITEM = {
 };
 // chart and numbers of one instrument; the numbers follow the date under the finger
 function drawChart(i) {
-  const el = $('lv-chart'); if (!el) return; const from = S.range === '0' ? '' : dayOf(new Date(Date.parse(i.last.date) - S.range * DAY)), rows = i.rows.filter((r) => r.date >= from), lim = i.limits || {};
+  const el = $('lv-chart'); if (!el) return; const from = S.range === '0' ? '' : dayOf(new Date(Date.parse(i.last.date) - S.range * DAY)), rows = i.rows.filter((r) => r.date >= from);
   for (const b of document.querySelectorAll('.lv-range button')) b.setAttribute('aria-pressed', String(b.dataset.v === S.range));
-  const y = i.kind === 'crack' ? (r) => r.total : i.kind === 'drainhole' ? (r) => r.debit : i.rows.every((r) => r.elev != null) ? (r) => r.elev : (r) => (r.depth == null ? null : -r.depth), data = rows.map((r) => ({ date: r.date, v: y(r), r })).filter((p) => p.v != null);
+  const { line, bars } = chartParts(i, rows, L.rain, from || i.rows[0].date);
   const read = (r) => { $('lv-day').textContent = new Date(`${r.date}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
     $('lv-cells').innerHTML = (i.kind === 'crack' ? [['Total', `${n(r.total, 1)} cm`], ['Laju/hari', `${n(r.rate)} cm`], ['H', `${n(r.h, 1)} cm`], ['V', `${n(r.v, 1)} cm`]] : i.kind === 'gwl' ? [['Depth', `${n(r.depth)} m`], ['Muka air', n(r.elev)], ['Deviasi', r.dev == null ? '–' : `${r.dev > 0 ? '+' : ''}${n(r.dev)}`], ['Hujan', r.rain == null ? '–' : `${n(r.rain, 1)} mm`]] : [['Debit', `${n(r.debit)} L/detik`], ['Hujan', r.rain == null ? '–' : `${n(r.rain, 1)} mm`]]).map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join(''); };
-  if (data.length < 2) { el.innerHTML = '<p class="hint">Grafik muncul setelah ada dua bacaan dalam rentang ini.</p>'; return read(i.last); }
-  const levels = Array.isArray(lim.total) ? lim.total.map((v, k) => ({ v, label: LEVELS[k + 1].label, color: LEVELS[k + 1].color })).filter((k) => k.v != null) : [];
-  const line = { title: i.kind === 'crack' ? 'Total pergerakan, cm' : i.kind === 'drainhole' ? 'Debit, L/detik' : i.rows.every((r) => r.elev != null) ? 'Muka air tanah, mdpl' : 'Kedalaman air dari permukaan, m', data, color: i.kind === 'crack' ? '#10263a' : KIND_COLOR[i.kind], zero: i.kind !== 'gwl', limits: i.kind === 'crack' ? levels : [] };
-  const bars = i.kind === 'crack' ? { title: 'Laju, cm/hari', data: rows.map((r) => { const k = crackLevel({ rate: r.rate, total: 0 }, { rate: lim.rate }); return { date: r.date, v: r.rate, color: k ? LEVELS[k].color : '#8fa1ac' }; }) }
-    : { title: `Hujan${i.pit ? ` Pit ${esc(i.pit)}` : ''}, mm`, data: L.rain.filter((h) => h.pit === i.pit && h.mm != null && h.date >= (from || i.rows[0].date)).map((h) => ({ date: h.date, v: h.mm, color: '#7fa6c9' })) };
+  if (line.data.length < 2) { el.innerHTML = '<p class="hint">Grafik muncul setelah ada dua bacaan dalam rentang ini.</p>'; return read(i.last); }
   readingChart(el, line, bars, read);
 }
 

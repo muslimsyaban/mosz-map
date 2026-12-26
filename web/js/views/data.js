@@ -1,10 +1,10 @@
 // Data: everything as a table, for the office and for the field. Works without signal from this phone's copy.
-import { esc, setBar, today, PITS } from '../ui.js';
+import { esc, setBar, today, fullDay, PITS } from '../ui.js';
 import { featureSheets, featureRow, toCsv, toKml, download } from '../export.js';
 import { badge, icon } from '../icons.js';
 import { styleOf } from '../maplayers.js';
 import { ll } from './mapview.js';
-import { KINDS, instrumentTabHtml, exportInstruments, pullInst, staleInst } from './instrumen.js';
+import { KINDS, instrumentTabHtml, instrumentTabMounted, exportInstruments, pullInst, staleInst } from './instrumen.js';
 
 const state = { tab: 'titik', pit: '', type: '', from: '', to: '', id: '' };
 const isInst = () => Boolean(KINDS[state.tab]);
@@ -34,13 +34,14 @@ async function tabs(ctx) { // instrument tabs only for members who may see that 
   return [['titik', 'Titik'], ['garis', 'Garis'], ...Object.entries({ gwl: 'GWL', drainhole: 'Drainhole', crack: 'Crack meter' }).filter(([k]) => seen.has(k))]
     .map(([k, t]) => `<button type="button" class="tab${state.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${state.tab === k}">${t}</button>`).join('');
 }
+// the date as we write it; the phone's own calendar opens on a tap (its field writes mm/dd/yyyy on a laptop set to English)
+const dateField = (label, key) => `<label class="datef">${label}<span class="dval">${state[key] ? fullDay(state[key]) : 'Semua'}</span><input type="date" data-change="filter" data-key="${key}" id="f-${key}" value="${state[key]}" max="${today()}"></label>`;
 const page = async (ctx, count, filter, table) => `<div class="wide data">
   <div class="head"><h1>Data lapangan</h1><div class="btns">${isInst() ? '' : `<button type="button" class="btn" data-act="kml">${icon('down', 18)}KML</button>`}<button type="button" class="btn" data-act="csv">${icon('down', 18)}CSV</button><button type="button" class="btn primary" data-act="xlsx">${icon('down', 18)}Excel</button></div></div>
   <div class="tabs">${await tabs(ctx)}</div>
   <div class="filters">
     <label>Pit<select data-change="filter" data-key="pit" id="f-pit">${opts([['', 'Semua'], ...PITS.map((p) => [p, p])], state.pit)}</select></label>${filter}
-    <label>Dari<input type="date" data-change="filter" data-key="from" id="f-from" value="${state.from}"></label>
-    <label>Sampai<input type="date" data-change="filter" data-key="to" id="f-to" value="${state.to}"></label>
+    ${dateField('Dari', 'from')}${dateField('Sampai', 'to')}
     <span class="count">${count}</span></div>${table}</div>`;
 
 export async function dataView(ctx) {
@@ -48,7 +49,7 @@ export async function dataView(ctx) {
   if (isInst()) {
     if (staleInst(30000)) pullInst(ctx).then((ok) => { if (ok && location.hash === '#/data' && isInst()) ctx.render(); });
     const t = await instrumentTabHtml(ctx, state.tab, state);
-    return page(ctx, `${t.count} bacaan`, `<label>ID<select data-change="filter" data-key="id">${opts([['', 'Semua'], ...t.ids.map((i) => [i, i])], t.pick)}</select></label>`, t.html);
+    return page(ctx, t.count, `<label>ID<select data-change="filter" data-key="id">${opts([['', 'Semua'], ...t.ids.map((i) => [i, i])], t.pick)}</select></label>`, t.html);
   }
   const { types, names, shown } = await load(ctx);
   const rows = shown.map((f) => { const r = featureRow(f, types.find((t) => t.code === f.type_code), names);
@@ -57,9 +58,12 @@ export async function dataView(ctx) {
     `<div class="tbl"><table class="t flow"><thead><tr><th scope="col">Nama</th><th scope="col">Pit</th><th scope="col" class="num">Easting</th><th scope="col" class="num">Northing</th><th scope="col">Tanggal</th><th scope="col">Dibuat oleh</th><th scope="col">Catatan</th></tr></thead><tbody id="rows">${rows}</tbody></table>${rows ? '' : '<p class="empty">Belum ada data untuk pilihan ini.</p>'}</div>`);
 }
 
+export const dataMounted = () => isInst() && instrumentTabMounted();
+
 const fname = (ext) => `Data_lapangan_${state.tab}_${today()}.${ext}`;
 export const dataActions = {
   tab(ctx, el) { state.tab = el.dataset.tab; state.type = ''; state.id = ''; ctx.render(); },
+  'inst-pick'(ctx, el) { state.id = el.dataset.id; return ctx.render(); },
   show(ctx, el) { // from the table to the place itself
     const f = ctx.feature(el.dataset.id); if (!f || String(getSelection())) return; // selecting a coordinate to copy is not a tap
     const c = f.geom.type === 'Point' ? f.geom.coordinates : f.geom.coordinates[Math.floor(f.geom.coordinates.length / 2)];

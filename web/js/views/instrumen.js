@@ -1,7 +1,7 @@
 // Instruments: the reading sheet, the list in Lapisan, rainfall, the admin page and the Data page tabs.
-import { $, esc, toast, ask, num, today, dayOf, fmtDay, PITS } from '../ui.js';
+import { $, esc, toast, ask, num, today, dayOf, fmtDay, fullDay, PITS } from '../ui.js';
 import { gwlRows, crackRows, drainRows, crackLevel, crackOther, LEVELS, FIELDS, hasLimits, parseLimits } from '../instruments.js';
-import { readInstrumentBook, writeInstrumentBook } from '../instrumentxl.js';
+import { readInstrumentBook, writeInstrumentBook, longTable, bookChanges, pitOfFile } from '../instrumentxl.js';
 import { badge, icon } from '../icons.js';
 import { download } from '../export.js';
 
@@ -208,80 +208,142 @@ export async function saveRain(ctx) {
   return true;
 }
 
-// ---------- admin: instruments, import from the owner's Excel, crack limits ----------
-let pendingBook = null;
+// ---------- admin: instruments from the owner's Excel as often as he likes, one table per kind, crack limits ----------
+const byId = (a, b) => a.id.localeCompare(b.id, 'id', { numeric: true });
+const names = (l, n = 6) => (l.length > n + 1 ? `${l.slice(0, n).join(', ')}, dan ${l.length - n} lainnya` : l.length > 1 ? `${l.slice(0, -1).join(', ')} dan ${l[l.length - 1]}` : l[0]);
 export async function instrumenAdminHtml(ctx) {
-  const [list, readings] = await Promise.all([ctx.api.instruments(), ctx.api.readings()]), names = ctx.names();
-  const lastOf = (id) => readings.filter((r) => r.instrument_id === id).map((r) => r.date).sort().pop();
-  const lim = (i, k) => (i.limits?.[k] || []).map((x) => String(x).replace('.', ',')).join('; ');
+  const [list, readings] = await Promise.all([ctx.api.instruments(), ctx.api.readings()]), who = ctx.names(), last = new Map();
+  for (const r of readings) if (!(last.get(r.instrument_id)?.date > r.date)) last.set(r.instrument_id, r);
+  const lim = (i, k) => (i.limits?.[k] || []).map((x) => String(x).replace('.', ',')).join('; '), limit = (i, k, what, eg) => `<td><input data-change="inst-lim" data-lim="${k}" data-id="${esc(i.id)}" value="${lim(i, k)}" placeholder="${eg}" autocomplete="off" aria-label="${what} ${esc(i.id)}: waspada, siaga, awas"></td>`;
+  const row = (i) => { const r = last.get(i.id); return `<tr><th scope="row"><span class="idc">${badge(i.kind, KIND_COLOR[i.kind], true)}<span>${esc(i.id)}${i.created_by ? `<small>oleh ${esc(who[i.created_by] || 'anggota')}</small>` : ''}</span></span></th><td>${esc(i.pit || '')}</td>
+      ${i.e == null || i.n == null ? '<td class="none" colspan="2">Posisi belum diisi</td>' : `<td class="num">${n2(i.e)}</td><td class="num">${n2(i.n)}</td>`}<td class="num">${n2(i.z) || '–'}</td><td>${r ? `${fullDay(r.date)}<small>${valueText(i, r.vals)}</small>` : '–'}</td>${i.kind === 'crack' ? limit(i, 'rate', 'Batas laju', '1; 2; 5') + limit(i, 'total', 'Batas total', '10; 20; 30') : ''}
+      <td class="act"><a class="ib" href="#/catat?iid=${encodeURIComponent(i.id)}" aria-label="Betulkan posisi ${esc(i.id)}">${icon('edit', 18)}</a><button class="ib" data-act="inst-del" data-id="${esc(i.id)}" aria-label="Hapus ${esc(i.id)}">${icon('trash', 18)}</button></td></tr>`; };
+  const part = (k) => { const l = list.filter((i) => i.kind === k).sort(byId); return l.length ? `<h2>${KINDS[k]} <small>${l.length} alat</small></h2>${k === 'crack' ? '<p class="hint">Batas: tiga angka naik untuk waspada, siaga, awas, tersimpan begitu diketik. Kosong berarti tidak ada peringatan.</p>' : ''}
+    <div class="tbl"><table class="t inst"><thead><tr><th scope="col">ID</th><th scope="col">Pit</th><th scope="col" class="num">Easting</th><th scope="col" class="num">Northing</th><th scope="col" class="num">Elevasi</th><th scope="col">Bacaan terakhir</th>${k === 'crack' ? '<th scope="col">Batas laju, cm/hari</th><th scope="col">Batas total, cm</th>' : ''}<th scope="col"><span class="vh">Tindakan</span></th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>` : ''; };
   return `<h1>Instrumen</h1>
-    <p class="lead">GWL piezometer, debit drainhole, dan crack meter. Anggota yang dicentang di Jenis dan izin bisa mengisi bacaan dan menambah instrumen sendiri dari lapangan.</p>
-    <div class="btns">${Object.entries(KINDS).map(([k, l]) => `<a class="btn" href="#/catat?type=${k}">Tambah ${l}</a>`).join('')}</div>
-    <details class="fold"><summary>Impor dari Excel lama, sekali saja, beserta riwayat bacaan</summary>
-      <div class="filters"><label>Pit<select id="imp-pit">${PITS.map((p) => `<option>${p}</option>`).join('')}</select></label>
-      <label class="btn">Pilih file Excel<input type="file" id="imp-file" accept=".xlsx,.xlsm,.xls" data-change="inst-file" hidden></label></div>
-      <div id="imp-sum"></div></details>
-    <p class="msg" id="inst-msg" role="status"></p>
-    <div class="tbl"><table class="t" style="min-width:940px"><thead><tr><th scope="col">ID</th><th scope="col">Pit</th><th scope="col" class="num">Easting</th><th scope="col" class="num">Northing</th><th scope="col" class="num">Z</th><th scope="col">Bacaan terakhir</th><th scope="col">Batas laju, cm/hari</th><th scope="col">Batas total, cm</th><th scope="col"><span class="vh">Tindakan</span></th></tr></thead><tbody>
-    ${list.map((i) => `<tr><th scope="row"><span class="idc">${badge(i.kind, KIND_COLOR[i.kind], true)}<span>${esc(i.id)}<small>${KINDS[i.kind]}${i.created_by ? `, oleh ${esc(names[i.created_by] || 'anggota')}` : ''}</small></span></span></th><td>${esc(i.pit || '')}</td><td class="num">${n2(i.e, 1)}</td><td class="num">${n2(i.n, 1)}</td><td class="num">${n2(i.z)}</td><td>${lastOf(i.id) ? fmtDay(lastOf(i.id)) : '–'}</td>
-      ${i.kind === 'crack' ? `<td><input data-lim="rate" data-id="${esc(i.id)}" value="${lim(i, 'rate')}" placeholder="1; 2; 5" aria-label="Batas laju ${esc(i.id)}: waspada, siaga, awas"></td><td><input data-lim="total" data-id="${esc(i.id)}" value="${lim(i, 'total')}" placeholder="10; 20; 30" aria-label="Batas total ${esc(i.id)}: waspada, siaga, awas"></td>` : '<td></td><td></td>'}
-      <td class="act">${i.kind === 'crack' ? `<button class="btn small" data-act="inst-lim" data-id="${esc(i.id)}">Simpan batas</button>` : ''}<a class="ib" href="#/catat?iid=${encodeURIComponent(i.id)}" aria-label="Betulkan posisi ${esc(i.id)}">${icon('edit', 18)}</a><button class="ib" data-act="inst-del" data-id="${esc(i.id)}" aria-label="Hapus ${esc(i.id)}">${icon('trash', 18)}</button></td></tr>`).join('') || '<tr><td colspan="9" class="empty">Belum ada instrumen. Impor dari Excel, atau tambah satu.</td></tr>'}
-    </tbody></table></div><p class="hint">Batas crack meter: tiga angka naik untuk waspada, siaga, awas. Kosong berarti tidak ada peringatan.</p>`;
+    <p class="lead">Ambil langsung dari Excel GWL, debit drainhole, dan crack meter, atau tambah satu per satu. Anggota yang dicentang di Jenis dan izin juga bisa menambah dan mengisi bacaan dari lapangan.</p>
+    <div class="btns"><label class="btn primary">${icon('table', 20)}Ambil dari Excel<input type="file" id="imp-file" accept=".xlsx,.xlsm,.xls" multiple data-change="inst-file" class="vh"></label>${Object.entries(KINDS).map(([k, l]) => `<a class="btn" href="#/catat?type=${k}">Tambah ${l}</a>`).join('')}</div>
+    <p class="hint">Boleh beberapa berkas sekaligus, dan boleh diulang kapan saja: yang masuk hanya alat baru, bacaan baru, dan bacaan yang berubah.</p>
+    <div id="imp-sum">${booksHtml()}</div><p class="msg" id="inst-msg" role="status"></p>
+    ${['crack', 'gwl', 'drainhole'].map(part).join('') || '<p class="empty">Belum ada instrumen.</p>'}`;
 }
+
+let books = [], had = EMPTY; // the workbooks being looked at: { name, book, pit, apart, c: what they change }, and what the server had when they were opened
+function compare(b) { // apart: instruments with one and the same place in Excel come in without a place, so that the field can fill it in
+  const mine = { ...b.book, instruments: b.book.instruments.map((i) => ({ ...i, pit: b.pit })), rainfall: b.book.rainfall.map((r) => ({ ...r, pit: b.pit })) }; b.c = bookChanges(mine, had);
+  const twin = new Set(b.c.twins.flat()); b.twins = [...b.c.fresh, ...b.c.placed].filter((i) => twin.has(i.id)).map((i) => i.id);
+  if (b.apart) { b.c.fresh = b.c.fresh.map((i) => (twin.has(i.id) ? { ...i, e: null, n: null, z: null } : i)); b.c.placed = b.c.placed.filter((i) => !twin.has(i.id)); }
+  return b;
+}
+const sum = (f) => books.reduce((n, b) => n + (b.c ? f(b.c) : 0), 0);
+function booksHtml() {
+  if (!books.length) return '';
+  const one = (b, k) => {
+    if (!b.book) return `<section class="panel"><h2>${esc(b.name)}</h2><p class="msg bad">${esc(b.error)}</p></section>`;
+    const { c, book } = b, sk = book.skipped, where = (l) => esc(names(l.map((x) => `${x.id}${x.date ? ` ${fullDay(x.date)}` : ''}`), 4)), said = [
+      c.moved.length && `Posisi ${esc(names(c.moved))} di Excel berbeda dengan di aplikasi. Yang dipakai tetap posisi di aplikasi.`, c.wrong.length && `${esc(names(c.wrong))} sudah terdaftar sebagai jenis alat lain, jadi dilewati.`,
+      sk.other.length && `${sk.other.length} baris memakai ID alat lain, dibaca sebagai milik lembar tempatnya: ${where(sk.other)}.`, sk.dup.length && `${sk.dup.length} tanggal ditulis dua kali, dipakai baris yang terakhir: ${where(sk.dup)}.`, sk.undated.length && `${sk.undated.length} angka tanpa tanggal, dilewati: lembar ${where(sk.undated)}.`].filter(Boolean);
+    return `<section class="panel" data-book="${k}"><div class="head"><div><h2>${KINDS[book.kind]}, ${book.instruments.length} alat</h2><p class="hint">${esc(b.name)}</p></div><label class="field">Pit<select data-change="imp-pit" data-k="${k}">${b.pit ? '' : '<option value="">Pilih pit</option>'}${PITS.map((p) => `<option ${p === b.pit ? 'selected' : ''}>${p}</option>`).join('')}</select></label></div>
+      <dl class="cells">${[['Alat baru', c.fresh.length], ['Bacaan baru', c.add.length], ['Bacaan berubah', c.change.length], ['Sudah ada', c.same], ...(book.kind === 'crack' ? [] : [['Hari hujan baru', c.rain.length]])].map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      ${b.twins.length ? `<label class="lrow twins"><input type="checkbox" data-change="imp-apart" data-k="${k}" ${b.apart ? 'checked' : ''}><span>Di Excel, koordinat ${b.twins.length} alat ini sama persis: ${esc(names(b.twins))}. Kosongkan dulu posisinya, supaya tidak bertumpuk di peta dan bisa diisi dari lapangan.</span></label>` : ''}
+      ${said.length ? `<ul class="said">${said.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
+      ${c.change.length ? `<details class="fold"><summary>Bacaan yang berubah, mengikuti Excel</summary><div class="tbl"><table class="t"><thead><tr><th scope="col">Tanggal</th><th scope="col">ID</th><th scope="col">Di aplikasi</th><th scope="col">Di Excel</th></tr></thead><tbody>${c.change.slice(0, 60).map((r) => `<tr><td>${fullDay(r.date)}</td><td>${esc(r.instrument_id)}</td><td>${valueText(book, r.was)}</td><td><b>${valueText(book, r.vals)}</b></td></tr>`).join('')}</tbody></table></div>${c.change.length > 60 ? `<p class="hint">60 dari ${c.change.length}.</p>` : ''}</details>` : ''}</section>`;
+  };
+  const inst = sum((c) => c.fresh.length + c.placed.length), read = sum((c) => c.add.length + c.change.length), rain = sum((c) => c.rain.length), what = names([inst && `${inst} alat`, read && `${read} bacaan`, rain && `${rain} hari hujan`].filter(Boolean)), open = books.some((b) => b.c && !b.pit);
+  return `${books.map(one).join('')}${sum(() => 1) && !what ? '<p class="note">Isinya sudah ada semua di aplikasi, tidak ada yang perlu disimpan.</p>' : ''}
+    <div class="btns">${what ? `<button class="btn primary" data-act="inst-import" ${open ? 'disabled' : ''}>${open ? 'Pilih pit dulu' : `Simpan ${what}`}</button>` : ''}<button class="btn" data-act="imp-close">${what ? 'Batal' : 'Tutup'}</button></div>`;
+}
+const drawBooks = () => { if ($('imp-sum')) $('imp-sum').innerHTML = booksHtml(); };
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 export const instrumenAdminChanges = {
   async 'inst-file'(ctx, el) {
-    const file = el.files[0]; el.value = ''; if (!file) return;
-    try { pendingBook = readInstrumentBook(new Uint8Array(await file.arrayBuffer()), $('imp-pit').value); }
-    catch (e) { $('imp-sum').innerHTML = `<p class="msg">${esc(e.message)}</p>`; return; }
-    const b = pendingBook, sk = [b.skipped.blank && `${b.skipped.blank} baris tanpa angka/tanggal`, b.skipped.dup && `${b.skipped.dup} tanggal dobel (dipakai yang terakhir)`].filter(Boolean);
-    $('imp-sum').innerHTML = `<p><b>${KINDS[b.kind]}</b>: ${b.instruments.length} instrumen (${esc(b.instruments.map((i) => i.id).join(', '))}), ${b.readings.length} bacaan${b.rainfall.length ? `, ${b.rainfall.length} hari curah hujan` : ''}.</p>
-      ${sk.length ? `<p class="hint">Dilewati: ${sk.join('; ')}.</p>` : ''}<button class="btn primary" data-act="inst-import">Simpan ke server</button>`;
+    const files = [...el.files]; el.value = ''; if (!files.length) return;
+    $('imp-sum').innerHTML = '<p class="loading" role="status">Membaca Excel...</p>';
+    const [instruments, readings, rainfall] = await Promise.all([ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]).catch((e) => { books = []; drawBooks(); throw e; }); had = { instruments, readings, rainfall }; books = [];
+    for (const f of files) {
+      try { const book = readInstrumentBook(new Uint8Array(await f.arrayBuffer()), ''); books.push(compare({ name: f.name, book, pit: pitOfFile(f.name, book), apart: true })); }
+      catch (e) { books.push({ name: f.name, error: /dikenali/.test(e.message) ? e.message : 'Berkas ini tidak bisa dibaca. Simpan ulang di Excel, lalu coba lagi.' }); }
+    }
+    drawBooks();
+  },
+  'imp-pit'(ctx, el) { const b = books[el.dataset.k]; b.pit = el.value; compare(b); drawBooks(); },
+  'imp-apart'(ctx, el) { const b = books[el.dataset.k]; b.apart = el.checked; compare(b); drawBooks(); },
+  async 'inst-lim'(ctx, el) {
+    const i = (await ctx.api.instruments()).find((x) => x.id === el.dataset.id); if (!i) return;
+    const v = parseLimits(el.value); if (!v) { toast('Batas harus tiga angka yang naik: waspada; siaga; awas. Contoh 1; 2; 5'); return el.focus(); }
+    await ctx.api.saveInstrument({ ...i, limits: { ...i.limits, [el.dataset.lim]: v } }); toast(v.length ? `Batas ${i.id} disimpan` : `Batas ${i.id} dikosongkan, tidak ada peringatan`); pullInst(ctx);
   },
 };
 export const instrumenAdminActions = {
+  'imp-close'() { books = []; drawBooks(); },
   async 'inst-import'(ctx) {
-    const b = pendingBook; if (!b) return; const out = $('imp-sum');
+    const out = $('imp-sum'), all = books.filter((b) => b.c), inst = all.flatMap((b) => [...b.c.fresh.map((i) => ({ limits: {}, active: true, ...i })), ...b.c.placed]), read = all.flatMap((b) => [...b.c.add, ...b.c.change.map(({ was, ...r }) => r)]), rain = all.flatMap((b) => b.c.rain);
+    const say = (t) => { out.innerHTML = `<p class="loading" role="status">${t}</p>`; }; let k = 0;
     try {
-      const old = new Map((await ctx.api.instruments()).map((i) => [i.id, i]));
-      for (const i of b.instruments) { const o = old.get(i.id) || {}; await ctx.api.saveInstrument({ ...o, ...i, e: i.e ?? o.e, n: i.n ?? o.n, z: i.z ?? o.z, limits: o.limits || {}, active: o.active ?? true }); }
-      let k = 0; for (const part of chunks(b.readings, 300)) { await ctx.api.saveReadings(part); k += part.length; out.innerHTML = `<p>Mengirim bacaan ${k} / ${b.readings.length}...</p>`; }
-      for (const part of chunks(b.rainfall, 300)) await ctx.api.saveRainfall(part);
-      pendingBook = null; toast(`${b.instruments.length} instrumen dan ${b.readings.length} bacaan tersimpan`); await ctx.render();
-    } catch (e) { out.innerHTML = `<p class="msg">${esc(e.message || 'Gagal menyimpan')}</p>`; }
-  },
-  async 'inst-lim'(ctx, el) {
-    const i = (await ctx.api.instruments()).find((x) => x.id === el.dataset.id); if (!i) return;
-    const get = (k) => parseLimits(document.querySelector(`[data-lim="${k}"][data-id="${CSS.escape(i.id)}"]`).value), rate = get('rate'), total = get('total');
-    if (!rate || !total) return toast('Batas harus angka yang naik: waspada; siaga; awas. Contoh 1; 2; 5');
-    await ctx.api.saveInstrument({ ...i, limits: { rate, total } }); toast(rate.length || total.length ? `Batas ${i.id} disimpan` : `Batas ${i.id} dikosongkan, tidak ada peringatan`); await ctx.render();
+      for (const i of inst) { say(`Menyimpan alat ${++k} dari ${inst.length}...`); await ctx.api.saveInstrument(i); }
+      k = 0; for (const part of chunks(read, 300)) { say(`Menyimpan bacaan ${k} dari ${read.length}...`); await ctx.api.saveReadings(part); k += part.length; }
+      for (const part of chunks(rain, 300)) await ctx.api.saveRainfall(part);
+    } catch (e) { out.innerHTML = `<p class="msg bad">${e.code === 'offline' ? 'Sinyal terputus' : esc(e.message || 'Gagal menyimpan')}. Ambil lagi Excel yang sama untuk melanjutkan: yang sudah masuk tidak dikirim dua kali.</p>`; books = []; return; }
+    books = []; pullInst(ctx); await ctx.render(); toast(`Tersimpan: ${names([inst.length && `${inst.length} alat`, read.length && `${read.length} bacaan`, rain.length && `${rain.length} hari hujan`].filter(Boolean))}`);
   },
   async 'inst-del'(ctx, el) {
     if (!(await ask(`Hapus instrumen ${el.dataset.id}?`, { text: 'Semua bacaannya ikut terhapus dan tidak bisa dipulihkan.', ok: 'Hapus', danger: true }))) return;
-    await ctx.api.deleteInstrument(el.dataset.id); toast('Dihapus'); await ctx.render();
+    await ctx.api.deleteInstrument(el.dataset.id); toast('Dihapus'); pullInst(ctx); await ctx.render();
   },
 };
 
-// ---------- Data page tabs ----------
+// ---------- the chart of one instrument, the same on Live and on the Data page: rows are its readings from that day on ----------
+export function chartParts(i, rows, rainfall, from) {
+  const lim = i.limits || {}, known = rows.every((r) => r.elev != null), y = i.kind === 'crack' ? (r) => r.total : i.kind === 'drainhole' ? (r) => r.debit : known ? (r) => r.elev : (r) => (r.depth == null ? null : -r.depth);
+  const levels = i.kind === 'crack' && Array.isArray(lim.total) ? lim.total.map((v, k) => ({ v, label: LEVELS[k + 1].label, color: LEVELS[k + 1].color })).filter((k) => k.v != null) : [];
+  return {
+    line: { title: i.kind === 'crack' ? 'Total pergerakan, cm' : i.kind === 'drainhole' ? 'Debit, L/detik' : known ? 'Muka air tanah, mdpl' : 'Kedalaman air dari permukaan, m', data: rows.map((r) => ({ date: r.date, v: y(r), r })).filter((p) => p.v != null), color: i.kind === 'crack' ? '#10263a' : KIND_COLOR[i.kind], zero: i.kind !== 'gwl', limits: levels },
+    bars: i.kind === 'crack' ? { title: 'Laju, cm/hari', data: rows.map((r) => { const k = crackLevel({ rate: r.rate, total: 0 }, { rate: lim.rate }); return { date: r.date, v: r.rate, color: k ? LEVELS[k].color : '#8fa1ac' }; }) }
+      : { title: `Hujan${i.pit ? ` Pit ${esc(i.pit)}` : ''}, mm`, data: rainfall.filter((h) => h.pit === i.pit && h.mm != null && h.date >= from).map((h) => ({ date: h.date, v: h.mm, color: '#7fa6c9' })) },
+  };
+}
+
+// ---------- Data page: as in his workbooks, first a resume with one row per instrument, then everything of the one that is picked ----------
+const change = (v, water) => (v == null ? '–' : `<span class="${!water || Math.abs(v) < 0.005 ? '' : v > 0 ? 'fell' : 'rose'}">${Math.abs(v) < 0.005 ? '' : v > 0 ? '↓ ' : '↑ '}${n2(Math.abs(v))}</span>`); // his RESUME: ↓ the water went down, ↑ it rose
+const th = (l, cls = '', more = '') => `<th scope="col"${cls ? ` class="${cls}"` : ''}${more}>${l}</th>`, group = (l, n) => `<th scope="colgroup" class="grp" colspan="${n}">${l}</th>`, over = (l, cls = '') => th(l, cls, ' rowspan="2"');
+const tag = (r, i) => { const x = levelInfo(r, i); return `<span class="lv" style="--c:${x.color}">${x.label}</span>`; }, num0 = (v, d) => `<td class="num">${n2(v, d) || '–'}</td>`;
+const RESUME = {
+  gwl: { head: `${over('Hole ID')}${over('Pit')}${group('Pengukuran', 2)}${group('Koordinat', 3)}${group('Water depth, m', 3)}`, sub: `${th('Awal')}${th('Update')}${th('Easting', 'num')}${th('Northing', 'num')}${th('Elevasi', 'num')}${th('Awal', 'num')}${th('Update', 'num')}${th('Deviasi', 'num')}`, cells: (i, a, b) => `${num0(i.e)}${num0(i.n)}${num0(i.z)}${num0(a?.depth)}${num0(b?.depth)}<td class="num">${change(b && b.depth - a.depth, true)}</td>` },
+  drainhole: { head: `${over('ID Hole')}${over('Pit')}${group('Pengukuran', 2)}${group('Koordinat', 3)}${group('Debit, liter/detik', 3)}`, sub: `${th('Awal')}${th('Update')}${th('Easting', 'num')}${th('Northing', 'num')}${th('Elevasi', 'num')}${th('Awal', 'num')}${th('Update', 'num')}${th('Perubahan', 'num')}`, cells: (i, a, b) => `${num0(i.e)}${num0(i.n)}${num0(i.z)}${num0(a?.debit)}${num0(b?.debit)}<td class="num">${b ? signed(b.debit - a.debit) : '–'}</td>` },
+  crack: { head: `${over('ID')}${over('Pit')}${over('Lokasi')}${group('Pengukuran', 2)}${group('Field measurement, cm', 2)}${group('Total displacement', 2)}${over('Status')}`, sub: `${th('Awal')}${th('Update')}${th('Horizontal', 'num')}${th('Vertikal', 'num')}${th('Laju, cm/hari', 'num')}${th('Total, cm', 'num')}`, cells: (i, a, b) => `${num0(b?.h)}${num0(b?.v)}${num0(b?.rate)}${num0(b?.total)}<td>${b ? tag(b, i) : '–'}</td>` },
+};
+const DETAIL = {
+  gwl: { head: `${th('No', 'no num')}${th('Tanggal')}${th('Water depth, m', 'num')}${th('Elevasi muka air', 'num')}${th('Deviasi', 'num')}${th('Curah hujan, mm', 'num')}`, cells: (r) => `${num0(r.depth)}${num0(r.elev)}<td class="num">${signed(r.dev) || '–'}</td>${num0(r.rain, 1)}` },
+  drainhole: { head: `${th('No', 'no num')}${th('Tanggal')}${th('Debit, liter/detik', 'num')}${th('Jam hujan', 'num')}${th('Curah hujan, mm', 'num')}`, cells: (r) => `${num0(r.debit)}${num0(r.hours, 1)}${num0(r.rain, 1)}` },
+  crack: { head: `${over('No', 'no num')}${over('Tanggal')}${group('Field measurement, cm', 2)}${group('Pergerakan harian, cm', 2)}${group('Total displacement', 2)}${over('Status')}</tr><tr>${th('Horizontal', 'num')}${th('Vertikal', 'num')}${th('Δ H', 'num')}${th('Δ V', 'num')}${th('Laju, cm/hari', 'num')}${th('Total, cm', 'num')}`, cells: (r, i) => `${num0(r.h)}${num0(r.v)}${num0(r.dh)}${num0(r.dv)}${num0(r.rate)}${num0(r.total)}<td>${tag(r, i)}</td>` },
+};
+let shown = null; // the instrument on the Data page, for its chart
 export async function instrumentTabHtml(ctx, kind, f) {
-  const d = await instData(ctx), list = d.instruments.filter((i) => i.kind === kind && (!f.pit || i.pit === f.pit));
-  const ids = list.map((i) => i.id), pick = f.id && ids.includes(f.id) ? f.id : '';
-  const inRange = (r) => (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to);
-  const rows = list.filter((i) => !pick || i.id === pick).flatMap((i) => rowsFor(d, i).filter(inRange).map((r) => ({ i, r })));
-  const H = { gwl: ['Tanggal', 'Hole ID', 'Water depth (m)', 'Elevasi muka air', 'Deviasi', 'Curah hujan (mm)'], drainhole: ['Tanggal', 'ID Hole', 'Debit (L/detik)', 'Jam hujan', 'Curah hujan (mm)'], crack: ['Tanggal', 'ID', 'H (cm)', 'V (cm)', 'Δ H', 'Δ V', 'Laju (cm/hari)', 'Total (cm)', 'Status'] }[kind];
-  const cells = ({ i, r }) => (kind === 'gwl' ? [r.date, i.id, n2(r.depth), n2(r.elev), n2(r.dev), n2(r.rain, 1)] : kind === 'drainhole' ? [r.date, i.id, n2(r.debit), n2(r.hours, 1), n2(r.rain, 1)]
-    : [r.date, i.id, n2(r.h, 1), n2(r.v, 1), n2(r.dh), n2(r.dv), n2(r.rate), n2(r.total), levelInfo(r, i).label]);
-  return { ids, pick, count: rows.length, html: `${pick && rows.length > 1 ? `<figure class="chart">${trend(rows[0].i, rows.map((x) => x.r))}</figure>` : ''}
-    <div class="tbl"><table class="t" style="min-width:760px"><thead><tr>${H.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>
-    ${rows.slice().sort((a, b) => b.r.date.localeCompare(a.r.date) || a.i.id.localeCompare(b.i.id, 'id', { numeric: true })).map((x) => `<tr>${cells(x).map((c, k) => (k === 1 ? `<th scope="row">${esc(c)}</th>` : `<td${k > 1 ? ' class="num"' : ''}>${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table>
-    ${rows.length ? '' : '<p class="hint" style="padding:12px">Belum ada bacaan untuk filter ini.</p>'}</div>` };
+  const d = await instData(ctx), list = d.instruments.filter((i) => i.kind === kind && (!f.pit || i.pit === f.pit)).sort(byId), ids = list.map((i) => i.id), pick = ids.includes(f.id) ? f.id : ids.length === 1 ? ids[0] : '';
+  const rows = (i) => rowsFor(d, i).filter((r) => (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)); shown = null;
+  if (!list.length) return { ids, pick, count: '', html: `<p class="empty">Belum ada ${KINDS[kind]}${f.pit ? ` di Pit ${esc(f.pit)}` : ''}.</p>${ctx.me.role === 'admin' ? '<a class="btn" href="#/admin/instrumen">Ambil dari Excel</a>' : ''}` };
+  if (!pick) {
+    const t = RESUME[kind];
+    return { ids, pick, count: `${list.length} alat`, html: `<div class="tbl"><table class="t pin"><thead><tr>${t.head}</tr><tr>${t.sub}</tr></thead><tbody>${list.map((i) => { const rs = rows(i), a = rs[0], b = rs[rs.length - 1];
+      return `<tr data-act="inst-pick" data-id="${esc(i.id)}"><th scope="row"><button type="button" class="idc" aria-label="Semua bacaan ${esc(i.id)}">${badge(i.kind, colorNow(d, i), true)}<b>${esc(i.id)}</b></button></th><td>${esc(i.pit || '–')}</td>${kind === 'crack' ? `<td class="place">${esc(i.location || '–')}</td>` : ''}<td class="day">${a ? fullDay(a.date) : '–'}</td><td class="day">${b ? fullDay(b.date) : '–'}</td>${t.cells(i, a, b)}</tr>`; }).join('')}</tbody></table></div><p class="hint">Ketuk satu baris untuk grafik dan semua bacaannya.</p>` };
+  }
+  const i = list.find((x) => x.id === pick), rs = rows(i), t = DETAIL[kind], b = rs[rs.length - 1]; shown = { i, rs, rain: d.rainfall, from: f.from || rs[0]?.date };
+  return { ids, pick, count: `${rs.length} bacaan`, html: `<div class="onehead">${badge(i.kind, colorNow(d, i), true)}<div><h2>${esc(i.id)}</h2><p class="hint">${[...new Set([KINDS[kind], i.pit && `Pit ${esc(i.pit)}`, esc(i.location || '')])].filter(Boolean).join(', ')}</p></div>${ids.length > 1 ? `<button type="button" class="link" data-act="inst-pick" data-id="">Semua ${KINDS[kind]}</button>` : ''}</div>
+    <dl class="cells">${[['Easting', n2(i.e)], ['Northing', n2(i.n)], ['Elevasi', n2(i.z)], ['Awal', rs.length ? fullDay(rs[0].date) : ''], ['Update', b ? fullDay(b.date) : ''], ...(kind === 'crack' && b ? [['Status', tag(b, i)]] : [])].map(([l, v]) => `<div><dt>${l}</dt><dd>${v || '–'}</dd></div>`).join('')}</dl>
+    ${rs.length > 1 ? '<p class="read" id="inst-read" role="status"></p><div class="rchart" id="inst-chart"></div>' : ''}
+    <div class="tbl"><table class="t pin"><thead><tr>${t.head}</tr></thead><tbody>${rs.map((r, k) => `<tr><td class="no num">${k + 1}</td><th scope="row" class="day">${fullDay(r.date)}</th>${t.cells(r, i)}</tr>`).reverse().join('')}</tbody></table></div>${rs.length ? '' : '<p class="empty">Belum ada bacaan untuk tanggal ini.</p>'}` };
+}
+export async function instrumentTabMounted() { // the numbers above the chart follow the date under the finger
+  const el = $('inst-chart'); if (!el || !shown) return;
+  const { i, rs, rain, from } = shown, { line, bars } = chartParts(i, rs, rain, from); if (line.data.length < 2) return el.remove();
+  const text = (r) => (i.kind === 'crack' ? `H ${n2(r.h)}, V ${n2(r.v)} cm, laju ${n2(r.rate)} cm/hari, total ${n2(r.total)} cm` : i.kind === 'gwl' ? [`Depth ${n2(r.depth)} m`, r.elev != null && `muka air ${n2(r.elev)} mdpl`, r.dev != null && `deviasi ${signed(r.dev)} m`, r.rain != null && `hujan ${n2(r.rain, 1)} mm`].filter(Boolean).join(', ') : [`Debit ${n2(r.debit)} L/detik`, r.rain != null && `hujan ${n2(r.rain, 1)} mm`].filter(Boolean).join(', '));
+  const { readingChart } = await import('../readingchart.js'); if (el.isConnected) readingChart(el, line, bars, (r) => { $('inst-read').innerHTML = `<b>${fullDay(r.date)}</b> ${text(r)}`; });
 }
 export async function exportInstruments(ctx, kind, f, ext) {
   const d = await instData(ctx), list = d.instruments.filter((i) => i.kind === kind && (!f.pit || i.pit === f.pit) && (!f.id || i.id === f.id));
   const ids = new Set(list.map((i) => i.id)), readings = d.readings.filter((r) => ids.has(r.instrument_id) && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to));
-  const name = `${{ gwl: 'Monitoring_GWL', drainhole: 'Monitoring_Debit_Drainhole', crack: 'Crack_Meter' }[kind]}_${today()}`;
-  if (ext === 'xlsx') return download(`${name}.xlsx`, new Blob([writeInstrumentBook(kind, list, readings, d.rainfall)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const wb = XLSX.read(writeInstrumentBook(kind, list, readings, d.rainfall), { type: 'array' }); // CSV = the long table (Query1 / RAW / every crack sheet's rows)
-  const first = wb.Sheets[wb.SheetNames[0]];
-  return download(`${name}.csv`, XLSX.utils.sheet_to_csv(kind === 'crack' ? XLSX.utils.aoa_to_sheet(wb.SheetNames.flatMap((s) => XLSX.utils.sheet_to_json(wb.Sheets[s], { header: 1 }).slice(7).map((r) => [s, ...r]))) : first), 'text/csv');
+  const name = `${{ gwl: 'Monitoring_GWL', drainhole: 'Monitoring_Debit_Drainhole', crack: 'Crack_Meter' }[kind]}${f.pit ? `_${f.pit}` : ''}_${today()}`;
+  if (!list.length) return toast(`Belum ada ${KINDS[kind]} untuk diunduh`);
+  if (ext === 'xlsx') return download(`${name}.xlsx`, new Blob([await writeInstrumentBook(kind, list, readings, d.rainfall)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  return download(`${name}.csv`, XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(longTable(kind, list, readings, d.rainfall))), 'text/csv');
 }
