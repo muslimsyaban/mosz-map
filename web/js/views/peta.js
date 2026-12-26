@@ -95,7 +95,7 @@ async function featureSheet(ctx, id, geom, stop = stopNow()) {
     <p class="hint">${fmtTime(f.created_at || f.updated_at)}${by ? `, ${esc(by)}` : ''}${state ? `, ${state}` : ''}</p>
     <div class="btns">${f.type_code === 'rockmass' ? `<button type="button" class="btn primary" data-act="rm-open" data-id="${esc(f.id)}">Buka rock mass</button>` : ''}<button type="button" class="btn" data-act="nav">${icon('go', 18)}Navigasi ke sini</button>${canEdit(ctx, f) ? `<button type="button" class="btn" data-act="edit" data-id="${esc(f.id)}">${icon('edit', 18)}Ubah</button>` : ''}</div>`, false, stop);
   await fillPhotos(f.id, !READONLY.includes(ctx.me.role));
-  if (pt) mark(f.geom.coordinates);
+  mark(pt ? f.geom.coordinates : null);
 }
 
 // ---------- an instrument's sheet ----------

@@ -411,5 +411,5 @@ export function bindSheetDrag(s = $('sheet')) {
   s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
   s.addEventListener('click', (e) => { if (swiped) { swiped = false; e.stopPropagation(); e.preventDefault(); } }, true); // the end of a pull is not a tap
   s.addEventListener('input', (e) => { if (e.target.closest('form')) s.dataset.typed = '1'; }); // a stray tap on the map must not throw this away
-  s.addEventListener('focusin', (e) => { if (s.dataset.stop === 'low' && e.target.matches('input, select, textarea')) rest(s, 'mid', true); });
+  s.addEventListener('focusin', (e) => { if (s.dataset.stop === 'low' && e.target.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=range])')) rest(s, 'mid', true); }); // room to type
 }

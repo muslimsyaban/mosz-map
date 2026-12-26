@@ -11,6 +11,7 @@ SEED = """(() => {
   const mem = JSON.parse(localStorage.mem), A = mem.members.find((m) => m.name === 'Anggota A'), now = new Date().toISOString(), day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const pt = (name, type_code, e, n, x = {}) => ({ id: crypto.randomUUID(), workspace_id: mem.workspace.id, type_code, name, name_locked: true, pit: 'Utara', geom: { type: 'Point', coordinates: [e, n] }, z: 84.25, attrs: {}, note: '', created_by: A.id, updated_by: A.id, created_at: now, updated_at: now, deleted: false, ...x });
   mem.features = [pt('T-01', 'tension_crack', 577000, 129500, { attrs: { bukaan: 12.5 }, note: 'Retakan di crest, melebar sejak hujan kemarin sore' }), pt('P-03', 'pengamatan', 576950, 129450)];
+  mem.features.push({ ...pt('J-01', 'garis_lain', 0, 0), geom: { type: 'LineString', coordinates: [[576930, 129520], [576970, 129520]] }, z: null });
   mem.perms = [{ member_id: A.id, type_code: 'crack', can_view: true, can_write: true }];
   mem.instruments = [{ id: 'CM_P6_01', kind: 'crack', pit: 'Utara', e: 577010, n: 129440, z: 80, location: 'HW Pit 6', active: true, limits: { rate: [1, 5, 10], total: [10, 30, 60] }, created_by: A.id, updated_at: now }];
   mem.readings = [6, 5, 4, 3, 2, 1].map((d, k) => ({ instrument_id: 'CM_P6_01', date: day(d), vals: { h: 3 + k, v: 1 + k }, member_id: A.id, updated_at: now })); mem.rainfall = [];
@@ -58,6 +59,7 @@ async def phone(b, errors, w, h):
     await tap(577040, 129520); assert (await size())['stop'] == 'low' and await title() == 'T-01', 'a stray tap on the map leaves it'
     # another point is shown at the same height, and its ring is in sight above the window
     await look(576975, 129470); await tap(576950, 129450); assert await title() == 'P-03' and (await size())['stop'] == 'low'; x, y = await pg.evaluate(RING); assert 0 < x < w and 40 < y < base - low, (x, y, base - low)
+    await tap(576950, 129520); assert await title() == 'J-01' and await pg.evaluate(RING) is None, ('the ring of the point before does not stay when a line is shown', await title(), await pg.evaluate(RING))
     await tap(577000, 129500); assert await title() == 'T-01'
     # up again: a finger on the window itself lifts it to half, a flick on its head to full, a tap on its head goes down and up
     await finger(w * .4, base - 40, base - 40 - a['H'] * .2); c = await size(); assert c['stop'] == 'mid' and near(c['h'], a['H'] * .5), c
@@ -111,7 +113,8 @@ async def phone(b, errors, w, h):
     # the other windows: layers are switched with the map in sight; a menu has nothing to read beside the map, so a short pull or one flick closes it as it always did
     await pg.tap('[data-act=layers]'); await pg.wait_for_selector('#sheet [data-toggle=team]'); await pg.wait_for_timeout(300); await pull(base - a['H'] * .5 + 10); assert (await size())['stop'] == 'mid'
     await pg.locator('#sheet [data-toggle=team]').scroll_into_view_if_needed(); await pg.tap('#sheet [data-toggle=team]'); await pg.wait_for_timeout(300); assert (await size())['stop'] == 'mid' and await pg.evaluate("window.__map.getLayoutProperty('pts', 'visibility')") == 'none'
-    await pg.tap('#sheet [data-toggle=team]'); await pg.tap('#sheet [data-tab=titik]'); await pg.wait_for_selector('#sheet #list'); assert (await size())['stop'] == 'mid', 'another tab at the same height'
+    await pg.tap('#sheet [data-toggle=team]'); await pg.tap('#sheet [data-tab=titik]'); await pg.wait_for_selector('#sheet #list [data-act=feat-vis]'); await pull(base - 120); assert (await size())['stop'] == 'low'; await pg.tap('#sheet #list [data-act=feat-vis] >> nth=0'); await pg.wait_for_timeout(300); assert (await size())['stop'] == 'low', 'a tick does not lift it'
+    await pg.tap('#sheet [data-tab=garis]'); await pg.wait_for_selector('#sheet #list >> text=J-01'); assert (await size())['stop'] == 'low', 'another tab at the same height'
     await pg.tap('#sheet [data-act=close]'); await pg.wait_for_selector('#sheet', state='hidden')
     for slow, by in ((True, 90), (False, 60)):
         await pg.tap('[data-act=plus]'); await pg.wait_for_selector('#sheet .tiles'); await pg.wait_for_timeout(300); c = await size(); assert near(c['h'], min(c['full'], c['H'] * .78)), c
