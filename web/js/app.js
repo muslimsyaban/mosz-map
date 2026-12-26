@@ -206,7 +206,7 @@ window.__onBack = () => {
   if ($('ask')) { $('ask').cancel(); return true; }
   if (document.body.classList.contains('nav-open')) { openNav(false); return true; }
   const sheet = document.getElementById('sheet');
-  if (sheet && !sheet.hidden) { closeSheet(sheet); return true; }
+  if (sheet && !sheet.hidden) { const cross = sheet.querySelector('.sheet-head .ib'); if (cross) cross.click(); else closeSheet(sheet); return true; } // a form goes back to what it was about
   const h = location.hash;
   if (h === '#/live' && liveBack()) return true;
   if (h.startsWith('#/rm?')) return rockmassBack() || (stepBack(home()), true);

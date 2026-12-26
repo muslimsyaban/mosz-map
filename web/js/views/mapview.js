@@ -333,36 +333,81 @@ export function flyToEN(e, n) { setFollow(false); live.map.flyTo({ center: ll(e,
 export function fitEN([e0, n0, e1, n1], duration = 500) { setFollow(false); live.map.fitBounds([ll(e0, n0), ll(e1, n1)], { padding: 30, duration }); }
 
 // ---------- the sheet: from the bottom on a phone, docked at the side on a tablet ----------
+// On a phone it rests at three heights: as tall as what is in it, half the screen ('mid'), a quarter ('low'). Lowered, the map above it is in use.
 let closing = null;
-export function sheet(html, keep = false) { // keep: the same panel drawn again stays where it was scrolled
+const shown = (s) => !!s && !s.hidden && !s.classList.contains('closing');
+export const stopNow = () => (shown($('sheet')) ? $('sheet').dataset.stop || '' : '');
+// keep: the same panel drawn again stays as high as it was and scrolled where it was. stop: the height something else opens at
+export function sheet(html, keep = false, stop = '') {
   const s = $('sheet'); if (!s) return;
   if (!html) return closeSheet(s);
-  const was = !s.hidden && !s.classList.contains('closing');
-  clearTimeout(closing); s.classList.remove('closing'); s.style.transform = ''; const top = s.scrollTop; s.innerHTML = html; s.hidden = false; s.scrollTop = was && keep ? top : 0;
+  const same = shown(s) && keep, top = s.scrollTop;
+  clearTimeout(closing); s.classList.remove('closing'); s.style.transform = s.style.maxHeight = ''; if (!same) s.dataset.stop = stop; delete s.dataset.typed;
+  s.innerHTML = html; s.hidden = false; s.scrollTop = same ? top : 0;
   document.body.classList.add('sheet-open');
 }
 export function closeSheet(s = $('sheet')) { // slide away, then hide (a sheet opened meanwhile cancels this)
   mark(null);
   document.body.classList.remove('sheet-open');
-  if (!s || s.hidden || s.classList.contains('closing')) return;
+  if (!shown(s)) return;
   s.classList.add('closing');
-  closing = setTimeout(() => { s.hidden = true; s.classList.remove('closing'); s.style.transform = ''; }, 180);
+  closing = setTimeout(() => { s.hidden = true; s.classList.remove('closing'); s.style.transform = s.style.maxHeight = ''; }, 180);
 }
 // a ring around what the open sheet is about, moved out from under that sheet when it would hide it
-export function mark(at) {
-  const map = live?.map, src = map?.getSource('sel'); if (!src) return;
+export function mark(at, still = false) { // still: the map stays where the finger put it
+  const src = live?.map?.getSource('sel'); if (!src) return;
+  live.marked = at;
   src.setData({ type: 'FeatureCollection', features: at ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: ll(...at) }, properties: {} }] : [] });
-  const s = $('sheet'); if (!at || !s || s.hidden) return;
-  const m = map.getContainer().getBoundingClientRect(), p = map.project(ll(...at)), docked = s.offsetWidth < m.width * 0.8;
-  const w = docked ? m.width - s.offsetWidth : m.width, h = docked ? m.height : Math.max(60, m.height - (s.offsetHeight - (s.parentElement.getBoundingClientRect().bottom - m.bottom))); // what stays visible of the map
-  if (p.x > w - 30 || p.y > h - 30 || p.y < 40) { setFollow(false); map.panBy([docked && p.x > w - 30 ? p.x - w / 2 : 0, p.y > h - 30 || p.y < 40 ? p.y - h / 2 : 0], { duration: 250 }); }
+  if (!still) { showMarked(); setTimeout(showMarked, 220); } // once more when the sheet has its height
 }
-export const sheetHead = (title, sub = '', mark = '') => `<div class="sheet-head">${mark}<div><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div><button type="button" class="ib" data-act="close" aria-label="Tutup">${icon('close')}</button></div>`;
-// pulling the sheet's head down closes it: no need to reach for the cross with one hand
+const inSight = () => { const s = $('sheet'), b = shown(s) && live?.marked && live.map.getContainer().getBoundingClientRect(); return !!b && b.top + live.map.project(ll(...live.marked)).y < s.getBoundingClientRect().top; };
+function showMarked() {
+  const s = $('sheet'), at = live?.marked, map = live?.map; if (!at || !shown(s)) return;
+  const m = map.getContainer().getBoundingClientRect(), p = map.project(ll(...at)), beside = s.offsetWidth < m.width * 0.8;
+  const w = beside ? m.width - s.offsetWidth : m.width, h = beside ? m.height : Math.max(60, m.height - (s.offsetHeight - (s.parentElement.getBoundingClientRect().bottom - m.bottom))); // what stays visible of the map
+  const dx = p.x < 0 || p.x > w - 30 ? p.x - w / 2 : 0, dy = p.y < 40 || p.y > h - 30 ? p.y - h / 2 : 0;
+  if (dx || dy) { setFollow(false); map.panBy([dx, dy], { duration: 250 }); }
+}
+export const sheetHead = (title, sub = '', mark = '', act = 'close') => `<div class="sheet-head">${mark}<div><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div><button type="button" class="ib" data-act="${act}" aria-label="${act === 'close' ? 'Tutup' : 'Batal'}">${icon('close')}</button></div>`;
+// The head is pulled up or down, and a tap on it goes between full and a quarter. At a quarter the whole panel can be pulled or tapped.
+// It closes only below that quarter, and never while a form in it is being filled in.
+function stopsOf(s) { // tallest first; only those clearly lower than the panel itself
+  const H = s.parentElement.clientHeight, full = Math.min(s.scrollHeight, H * 0.78), all = [['', full]];
+  if (!matchMedia('(max-height: 520px)').matches) all.push(...[['mid', H * 0.5], ['low', Math.max(150, H * 0.25)]].filter(([, h]) => h < full - 40)); // as in app.css: no room for less with the keyboard up
+  return all;
+}
+function rest(s, stop, seen) { // seen: the ring was in sight before, so it stays in sight. A map that was slid elsewhere is left alone, and so is one under a form: its crosshair may already be on the new place
+  s.dataset.stop = stop; s.style.transition = s.style.transform = s.style.maxHeight = '';
+  if (stop === 'low' && !s.querySelector('form, .form')) s.scrollTop = 0; // the name and the numbers, not the middle of a list
+  if (seen && !s.querySelector('.form')) setTimeout(showMarked, 220);
+}
 export function bindSheetDrag(s = $('sheet')) {
-  let y0 = null, dy = 0;
-  s.addEventListener('pointerdown', (e) => { if (!e.target.closest('.sheet-head') || e.target.closest('button, a') || matchMedia('(min-width: 900px)').matches) return; y0 = e.clientY; dy = 0; s.setPointerCapture(e.pointerId); });
-  s.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); s.style.transform = dy ? `translateY(${dy}px)` : ''; });
-  const end = () => { if (y0 == null) return; y0 = null; if (dy > 70) closeSheet(s); else s.style.transform = ''; };
+  let d = null, swiped = false; // d: the finger on it
+  const beside = () => matchMedia('(min-width: 900px)').matches;
+  s.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) return; swiped = false;
+    if (beside() || !(e.target.closest('.sheet-head') || s.dataset.stop === 'low') || e.target.closest('input, select, textarea')) return;
+    d = { y: e.clientY, h: s.offsetHeight, now: s.offsetHeight, seen: inSight(), stops: stopsOf(s), way: [[e.timeStamp, e.clientY]] };
+  });
+  s.addEventListener('pointermove', (e) => {
+    if (!d || !e.isPrimary) return;
+    if (!swiped) { if (Math.abs(e.clientY - d.y) < 8) return; swiped = true; s.setPointerCapture(e.pointerId); s.style.transition = 'none'; }
+    const least = d.stops[d.stops.length - 1][1]; d.now = Math.min(d.h + d.y - e.clientY, d.stops[0][1]);
+    s.style.maxHeight = `${Math.max(d.now, least)}px`; s.style.transform = d.now < least ? `translateY(${least - d.now}px)` : '';
+    d.way = [...d.way.filter(([t]) => e.timeStamp - t < 100), [e.timeStamp, e.clientY]];
+  });
+  const end = (e) => {
+    if (!d || !e.isPrimary) return; const { stops, now, seen, way: [[t, y]] } = d, last = stops[stops.length - 1]; d = null;
+    if (!swiped) { if (e.type === 'pointerup' && !e.target.closest('button, a, label, summary')) rest(s, s.dataset.stop ? '' : last[0], seen); return; } // a tap; not left to click, which the browser may hold back after a flick
+    setTimeout(() => { swiped = false; }, 50); // the click that may follow a pull is over by then
+    const speed = e.type === 'pointerup' ? (e.clientY - y) / Math.max(1, e.timeStamp - t) : 0; // px per ms, downwards
+    const near = stops.reduce((a, b) => (Math.abs(b[1] - now) < Math.abs(a[1] - now) ? b : a));
+    const to = speed > 0.35 ? stops.find(([, h]) => h < now - 1) : speed < -0.35 ? stops.filter(([, h]) => h > now + 1).pop() || stops[0] : now < last[1] * 0.6 ? null : near; // a flick goes one step on
+    if (to || s.dataset.typed || s.querySelector('.form')) return rest(s, (to || last)[0], seen);
+    s.style.transition = s.style.transform = ''; closeSheet(s);
+  };
   s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
+  s.addEventListener('click', (e) => { if (swiped) { swiped = false; e.stopPropagation(); e.preventDefault(); } }, true); // the end of a pull is not a tap
+  s.addEventListener('input', (e) => { if (e.target.closest('form')) s.dataset.typed = '1'; }); // a stray tap on the map must not throw this away
+  s.addEventListener('focusin', (e) => { if (s.dataset.stop === 'low' && e.target.matches('input, select, textarea')) rest(s, 'mid', true); });
 }

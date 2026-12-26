@@ -12,9 +12,10 @@ import { forgetSurface, addReliefLayer, removeReliefLayer } from '../surfacemap.
 import { badge, icon } from '../icons.js';
 import { lineStats } from '../export.js';
 import { recorder } from '../gps.js';
-import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, copyable, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, openKop, bindKop, navigateTo, sheet, closeSheet, sheetHead, bindSheetDrag, showInstruments } from './mapview.js';
+import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, copyable, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, openKop, bindKop, navigateTo, sheet, closeSheet, stopNow, sheetHead, bindSheetDrag, drawFeatures, showInstruments } from './mapview.js';
 import { lapisanActions, canEdit } from './lapisan.js';
 import { fotoActions, photosHtml, fillPhotos } from './foto.js';
+import { formSheet, catatActions } from './catat.js';
 
 export { unmountMap, loadFeatures, showInstruments, closeSheet } from './mapview.js';
 
@@ -66,13 +67,18 @@ export async function petaMounted(ctx) {
     a.href = '#/pembaruan'; a.textContent = 'Belum bisa dibuka tanpa sinyal. Ketuk untuk menyiapkan.'; a.hidden = false;
   });
   bindSheetDrag(); bindKop();
-  await mountMap($('map'), ctx, { onTap: (p, ev, hit) => (!p ? sheet('') : p.iid ? openInstrument(ctx, p.iid) : featureSheet(ctx, p.id, hit?.geometry)) });
+  await mountMap($('map'), ctx, { onTap(p, ev, hit) {
+    const s = $('sheet');
+    if (!s.hidden && (s.dataset.typed || s.querySelector('.form'))) return p && toast('Simpan atau tutup dulu isian yang terbuka'); // what is being filled in is not lost to a stray tap
+    if (!p) return stopNow() ? null : sheet(''); // a lowered window is there to be read beside the map
+    return p.iid ? openInstrument(ctx, p.iid) : featureSheet(ctx, p.id, hit?.geometry);
+  } });
   pullSurfaces(ctx);
 }
 
 const fmtV = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100).replace('.', ',') : String(v));
 // a tapped point or line: everything that was written down, where it is, and what can be done with it
-async function featureSheet(ctx, id, geom) {
+async function featureSheet(ctx, id, geom, stop = stopNow()) {
   const f = live?.rows?.find((r) => r.id === id); if (!f) return;
   const t = (await ctx.types()).find((x) => x.code === f.type_code), pt = f.geom.type === 'Point', by = ctx.names()[f.created_by], here = lastFix.value;
   live.tapped = { name: f.name || t?.label || 'titik ini', geom: geom || f.geom };
@@ -87,24 +93,24 @@ async function featureSheet(ctx, id, geom) {
     ${f.note ? `<p>${esc(f.note)}</p>` : ''}
     ${photosHtml(f.id)}
     <p class="hint">${fmtTime(f.created_at || f.updated_at)}${by ? `, ${esc(by)}` : ''}${state ? `, ${state}` : ''}</p>
-    <div class="btns">${f.type_code === 'rockmass' ? `<button type="button" class="btn primary" data-act="rm-open" data-id="${esc(f.id)}">Buka rock mass</button>` : ''}<button type="button" class="btn" data-act="nav">${icon('go', 18)}Navigasi ke sini</button>${canEdit(ctx, f) ? `<button type="button" class="btn" data-act="feat-edit" data-id="${esc(f.id)}">${icon('edit', 18)}Ubah</button>` : ''}</div>`);
+    <div class="btns">${f.type_code === 'rockmass' ? `<button type="button" class="btn primary" data-act="rm-open" data-id="${esc(f.id)}">Buka rock mass</button>` : ''}<button type="button" class="btn" data-act="nav">${icon('go', 18)}Navigasi ke sini</button>${canEdit(ctx, f) ? `<button type="button" class="btn" data-act="edit" data-id="${esc(f.id)}">${icon('edit', 18)}Ubah</button>` : ''}</div>`, false, stop);
   await fillPhotos(f.id, !READONLY.includes(ctx.me.role));
   if (pt) mark(f.geom.coordinates);
 }
 
 // ---------- an instrument's sheet ----------
-async function openInstrument(ctx, id) {
+async function openInstrument(ctx, id, stop = stopNow()) {
   const m = await import('./instrumen.js');
-  const show = async () => { sheet(await m.instrumentSheetHtml(ctx, id)); const form = document.querySelector('#sheet form.reading'); if (form) await m.bindReading(ctx, form); };
+  const show = async (again) => { sheet(await m.instrumentSheetHtml(ctx, id), again, stop); const form = document.querySelector('#sheet form.reading'); if (form) await m.bindReading(ctx, form); };
   await show();
   const i = (await m.instData(ctx)).instruments.find((x) => x.id === id); if (i?.e != null && i.n != null) mark([i.e, i.n]);
   // someone else may have read it this morning: refreshed underneath, unless a number is being typed already
-  if (m.staleInst(60000) && await m.pullInst(ctx) && document.querySelector(`#sheet form.reading[data-iid="${CSS.escape(id)}"]`) && !$('sheet').contains(document.activeElement)) await show();
+  if (m.staleInst(60000) && await m.pullInst(ctx) && document.querySelector(`#sheet form.reading[data-iid="${CSS.escape(id)}"]`) && !$('sheet').dataset.typed && !$('sheet').contains(document.activeElement)) await show(true);
 }
 
 const tile = (act, mark, label, extra = '') => `<button type="button" class="tile" data-act="${act}" ${extra}>${mark}<span>${esc(label)}</span></button>`;
 export const petaActions = {
-  ...lapisanActions, ...fotoActions,
+  ...lapisanActions, ...fotoActions, ...catatActions,
   close() { sheet(''); },
   follow() {
     if (!live) return;
@@ -134,6 +140,10 @@ export const petaActions = {
   ukur(ctx) { ctx.go('#/garis?ukur'); },
   penampang(ctx) { ctx.go('#/garis?ukur&penampang'); },
   'rm-open'(ctx, el) { closeSheet(); ctx.go(`#/rm?id=${el.dataset.id}`); },
+
+  // correcting what the window is about, in that same window: afterwards it is as high as it was
+  edit(ctx, el) { const { id } = el.dataset, stop = stopNow(); return formSheet(ctx, { id }, async (gone) => { await drawFeatures(ctx); return gone ? sheet('') : featureSheet(ctx, id, null, stop); }); },
+  'inst-edit'(ctx, el) { const { id } = el.dataset, stop = stopNow(); return formSheet(ctx, { iid: id }, (gone) => { showInstruments(ctx, true); return gone ? sheet('') : openInstrument(ctx, id, stop); }); },
 
   // instruments
   'inst-open'(ctx, el) { return openInstrument(ctx, el.dataset.id); },

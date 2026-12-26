@@ -11,7 +11,7 @@ import { parseDxf, swatch } from '../dxf.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
 import { limitRings, clipDesign, knownRows, OUTSIDE } from '../pitlimit.js';
 import { badge, icon } from '../icons.js';
-import { live, layerState, saveLayers, GRID, gridOf, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, sheetHead } from './mapview.js';
+import { live, layerState, saveLayers, GRID, gridOf, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, stopNow, sheetHead } from './mapview.js';
 
 const mapById = async (id) => (await listMaps()).find((x) => x.id === id), designById = async (id) => (await listDesigns()).find((x) => x.id === id), surfaceById = async (id) => (await listSurfaces()).find((x) => x.id === id);
 export const canEdit = (ctx, f) => !!f && (f.local || (!READONLY.includes(ctx.me.role) && (f.created_by === ctx.me.member_id || !f.created_by || ['admin', 'supervisor'].includes(ctx.me.role))));
@@ -155,14 +155,14 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
   const seq = ++lseq, still = () => seq === lseq && box.isConnected && !box.hidden && !box.classList.contains('closing') && !!box.querySelector('.ltabs');
   const TABS = [['peta', 'Peta'], ['garis', 'Garis'], ['titik', 'Titik']], types = await ctx.types(); if (types.some((t) => t.kind === 'instrumen')) TABS.push(['inst', 'Instrumen']);
   const head = `${sheetHead('Lapisan')}<div class="tabs ltabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-act="ltab" data-tab="${k}">${l}</button>`).join('')}</div>`;
-  const same = !box.hidden && !box.classList.contains('closing') && box.querySelector('.tab.on')?.dataset.tab === tab;
-  if (!same) sheet(`${head}<p class="loading" role="status">Memuat lapisan...</p>`);
+  const same = !box.hidden && !box.classList.contains('closing') && box.querySelector('.tab.on')?.dataset.tab === tab, stop = box.querySelector('.ltabs') ? stopNow() : ''; // another tab at the same height
+  if (!same) sheet(`${head}<p class="loading" role="status">Memuat lapisan...</p>`, false, stop);
   if (tab === 'inst') {
     const html = await (await import('./instrumen.js')).instrumentListHtml(ctx, layerState().instOff || {});
     if (!still()) return;
-    sheet(head + html, same); filterList(); return;
+    sheet(head + html, same, stop); filterList(); return;
   }
-  if (tab !== 'peta') return featureTab(ctx, tab, head, types);
+  if (tab !== 'peta') return featureTab(ctx, tab, head, types, stop);
   const st = layerState(), maps = ordered(await listMaps(), st);
   const [designs, surfaces] = await Promise.all([listDesigns(), listSurfaces()]);
   let bkey = cachedKey();
@@ -189,7 +189,7 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
     <div id="import-progress" class="progress" hidden><span></span></div>
     <button type="button" class="btn" id="import-cancel" data-act="import-cancel" hidden>Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
-    <p class="hint">PDF harus GeoPDF. File yang ditambah di sini hanya ada di HP ini. mosz map ${esc(VERSION)}, <a class="link" href="#/pembaruan">cek pembaruan</a>.</p>`, same);
+    <p class="hint">PDF harus GeoPDF. File yang ditambah di sini hanya ada di HP ini. mosz map ${esc(VERSION)}, <a class="link" href="#/pembaruan">cek pembaruan</a>.</p>`, same, stop);
   if (msg) $('layer-msg').scrollIntoView({ block: 'nearest' });
   const s = $('sheet'), map = live?.map;
   // the slow parts come after the panel is on screen: the server, and counting each PDF's tiles
@@ -238,7 +238,7 @@ async function dxfSheet(ctx, file) {
 }
 
 // Lapisan > Garis / Titik: every line or point on the map (the team's too); hide one, fly to it, open its form
-function featureTab(ctx, tab, head, types) {
+function featureTab(ctx, tab, head, types, stop) {
   const pt = tab === 'titik', hidden = layerState().hidden || {}, label = (c) => types.find((t) => t.code === c)?.label || c;
   const denied = new Set(ctx.outbox.denied().map((f) => f.id)), pending = live?.pendingIds || new Set();
   const rows = (live?.rows || []).filter((f) => (f.geom?.type === 'Point') === pt).sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
@@ -249,7 +249,7 @@ function featureTab(ctx, tab, head, types) {
     <ul id="list" class="list rows plist">${rows.map((f) => `<li data-act="fly" data-id="${esc(f.id)}" data-text="${esc(`${f.name || ''} ${label(f.type_code)} ${f.pit || ''}`.toLowerCase())}">
       <input type="checkbox" data-act="feat-vis" data-id="${esc(f.id)}" ${hidden[f.id] ? '' : 'checked'} aria-label="Tampilkan ${esc(f.name || 'titik baru')}">${mark(f)}
       <div><b>${esc(f.name || 'Baru')}</b> ${esc(label(f.type_code))}<small>${f.pit ? `${esc(f.pit)}, ` : ''}${fmtTime(f.updated_at)}</small></div>
-      ${state(f)}${canEdit(ctx, f) ? `<button type="button" class="ib" data-act="feat-edit" data-id="${esc(f.id)}" aria-label="Ubah ${esc(f.name || 'titik baru')}">${icon('edit', 20)}</button>` : ''}</li>`).join('') || `<li class="empty">Belum ada ${pt ? 'titik' : 'garis'}</li>`}</ul>`);
+      ${state(f)}${canEdit(ctx, f) ? `<button type="button" class="ib" data-act="feat-edit" data-id="${esc(f.id)}" aria-label="Ubah ${esc(f.name || 'titik baru')}">${icon('edit', 20)}</button>` : ''}</li>`).join('') || `<li class="empty">Belum ada ${pt ? 'titik' : 'garis'}</li>`}</ul>`, false, stop);
   filterList();
 }
 function filterList() {

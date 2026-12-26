@@ -1,5 +1,6 @@
 // One form for everything recorded in the field: a new point, a line just drawn, a new instrument with its first reading,
 // and correcting any of them later.   #/catat?e=&n=&type=   ?garis&type=   ?id=<point, line, track>   ?iid=<instrument>
+// Something tapped on the map is corrected in the window over that map (formSheet), everything else on a page of its own.
 import { $, esc, setBar, toast, ask, num, numEN, today, PITS, READONLY } from '../ui.js';
 import { toUtm50, toUtm, fromUtm, fromUtm50, zoneOf, zoneName } from '../utm.js';
 import { watchPosition } from '../gps.js';
@@ -11,10 +12,11 @@ import { updateLocalTrack, deleteLocalTrack } from './track.js';
 import { listSurfaces } from '../tilestore.js';
 import { surfaceZ } from '../surfacemap.js';
 import { pickPhoto } from './foto.js';
+import { liveMap, sheet, sheetHead, mark } from './mapview.js';
 
 const LAST = 'gp_last', DRAFT = 'gp_draft_line';
 const json = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-let F = null; // the form on screen: { f, inst, line, types, insts, busy, stopGps }
+let F = null; // the form on screen: { f, inst, line, types, insts, title, busy, stopGps, after }. after(gone): it stands in the window; what comes there when it is done
 
 const colorOf = (t) => KIND_COLOR[t] || TYPE_COLORS[t] || '#4b5f6b';
 const opt = (o, cur) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${String(k) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
@@ -37,26 +39,32 @@ function lookHtml(f, code, line) {
     <p class="hint">B = warna bawaan jenis. Tim melihat warna dan simbol yang sama.</p></details>`;
 }
 
-export async function catatView(ctx) {
-  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+const asked = () => new URLSearchParams(location.hash.split('?')[1] || '');
+export const catatView = (ctx) => formHtml(ctx, asked(), setBar);
+export async function formSheet(ctx, q, after) {
+  const html = await formHtml(ctx, new URLSearchParams(q)); if (!F) return toast('Data ini sudah tidak ada di HP ini');
+  F.after = after; sheet(`${sheetHead(esc(F.title), '', '', 'edit-back')}${html}`, false, 'mid');
+  await catatMounted(ctx);
+}
+async function formHtml(ctx, q, bar) { // bar: the page's own title and way back; in the window there is none
   F?.stopGps?.(); F = null;
-  if (READONLY.includes(ctx.me.role)) { setBar('Catat titik', '#/peta'); return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p><a class="btn" href="#/data">Buka data</a></div>'; }
+  if (READONLY.includes(ctx.me.role)) { bar?.('Catat titik', '#/peta'); return '<div class="narrow"><p class="lead">Akun ini hanya untuk melihat data.</p><a class="btn" href="#/data">Buka data</a></div>'; }
   const all = await ctx.types(), insts = all.some((t) => t.kind === 'instrumen') ? (await instData(ctx)).instruments : [];
   const f = q.get('id') ? ctx.feature(q.get('id')) : null, inst = q.get('iid') ? insts.find((i) => i.id === q.get('iid')) : null;
-  if ((q.get('id') && !f) || (q.get('iid') && !inst)) { setBar('Ubah', '#/peta'); return '<div class="narrow"><h1>Data tidak ada di HP ini</h1><p class="lead">Mungkin sudah dihapus, atau belum terunduh. Buka peta saat ada sinyal, lalu coba lagi.</p><a class="btn" href="#/peta">Kembali ke peta</a></div>'; }
+  if ((q.get('id') && !f) || (q.get('iid') && !inst)) { bar?.('Ubah', '#/peta'); return '<div class="narrow"><h1>Data tidak ada di HP ini</h1><p class="lead">Mungkin sudah dihapus, atau belum terunduh. Buka peta saat ada sinyal, lalu coba lagi.</p><a class="btn" href="#/peta">Kembali ke peta</a></div>'; }
   const line = q.has('garis') || f?.geom.type === 'LineString', kind = line ? 'garis' : 'titik', last = json(LAST) || {};
   const types = all.filter((t) => (t.can_write && (t.kind === kind || (!f && !line && t.kind === 'instrumen'))) || t.code === (f?.type_code || inst?.kind));
   F = { f, inst, line, types, insts, draft: q.has('garis') ? json(DRAFT) : null };
-  if (q.has('garis') && !(F.draft?.length > 1)) { setBar('Simpan garis', '#/peta'); return '<div class="narrow"><h1>Belum ada garis</h1><p class="lead">Gambar garisnya dulu di peta.</p><a class="btn primary" href="#/garis">Gambar garis</a></div>'; }
+  if (q.has('garis') && !(F.draft?.length > 1)) { bar?.('Simpan garis', '#/peta'); return '<div class="narrow"><h1>Belum ada garis</h1><p class="lead">Gambar garisnya dulu di peta.</p><a class="btn primary" href="#/garis">Gambar garis</a></div>'; }
   const code = f?.type_code || inst?.kind || [q.get('type'), last[kind]].find((c) => types.some((t) => t.code === c)) || types[0]?.code;
   const title = f ? `Ubah ${f.name || 'titik'}` : inst ? `Betulkan ${inst.id}` : line ? 'Simpan garis' : 'Catat titik';
-  setBar(title, q.has('garis') ? `#/garis${q.get('type') ? `?type=${q.get('type')}` : ''}` : '#/peta');
+  F.title = title; bar?.(title, q.has('garis') ? `#/garis${q.get('type') ? `?type=${q.get('type')}` : ''}` : '#/peta');
   if (!types.length) return '<div class="narrow"><h1>Belum ada izin mengisi</h1><p class="lead">Minta admin mencentang jenis titik untuk akun Anda.</p></div>';
   const pits = ctx.me.pits || PITS, pit = f?.pit || inst?.pit || (pits.includes(last.pit) ? last.pit : pits[0]), own = !inst || canFix(ctx, inst);
   const group = (k, l) => { const ts = types.filter((t) => t.kind === k); return ts.length ? `<optgroup label="${l}">${ts.map((t) => `<option value="${t.code}" ${t.code === code ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</optgroup>` : ''; };
   const lock = (v) => (own || v == null || v === '' ? '' : 'readonly');
-  return `<div class="narrow form">
-    <h1 class="vh">${esc(title)}</h1>
+  return `<div class="${bar ? 'narrow ' : ''}form">
+    ${bar ? `<h1 class="vh">${esc(title)}</h1>` : ''}
     ${f?.local || inst ? '' : `<div class="typ"><span id="type-mk"></span><label class="field">Jenis<select id="type">${line ? group('garis', 'Garis') : `${group('titik', 'Titik')}${group('instrumen', 'Instrumen baru')}`}</select></label></div>`}
     ${inst ? `<p class="hint">${own ? 'Bacaan yang sudah ada tidak berubah.' : 'Posisi yang sudah terisi hanya bisa diubah pembuatnya, supervisor, atau admin. Yang masih kosong boleh Anda isi.'}</p>` : `<label class="field"><span id="name-l">Nama</span><input id="name" maxlength="60" value="${esc(f?.name || '')}" autocomplete="off"></label>
     <p class="msg" id="name-msg"></p>`}
@@ -76,11 +84,12 @@ export async function catatView(ctx) {
 
 // the form shows and takes the zone the position lies in; the server always gets 50N metres
 let zone = { zone: 50, south: false };
-function fillEN(e, n) {
+function fillEN(e, n, still) {
   const p = fromUtm50(e, n); zone = zoneOf(p.lat, p.lon);
   const u = zoneName(zone) === '50N' ? { e, n } : toUtm(p.lat, p.lon, zone);
   if (!$('e').readOnly) $('e').value = u.e.toFixed(1).replace('.', ','); if (!$('n').readOnly) $('n').value = u.n.toFixed(1).replace('.', ',');
   document.querySelectorAll('.zone').forEach((el) => { el.textContent = zoneName(zone); });
+  if (F.after) mark([e, n], still); // over the map the ring shows where that is
   showEom();
 }
 function readEN() {
@@ -99,7 +108,7 @@ async function showEom() {
 export async function catatMounted(ctx) {
   zone = { zone: 50, south: false };
   if (!F || !$('fields')) return;
-  const { f, inst } = F, q = new URLSearchParams(location.hash.split('?')[1] || ''); // from the map: GPS or map centre
+  const { f, inst } = F, q = asked(); // from the map: GPS or map centre
   const at = f?.geom.type === 'Point' ? f.geom.coordinates : inst?.e != null ? [inst.e, inst.n] : q.get('e') && q.get('n') ? [Number(q.get('e')), Number(q.get('n'))] : null;
   if (at && $('e')) fillEN(at[0], at[1]);
   for (const id of ['e', 'n']) $(id)?.addEventListener('input', () => { F.stopGps?.(); showEom(); }); // a typed number is not overwritten by the next GPS fix
@@ -136,7 +145,7 @@ function drawPit() {
   $('lim-hint').textContent = lim ? `Batas waspada, siaga, awas mengikuti ${lim.from}: laju ${l('rate')} cm/hari, total ${l('total')} cm. Admin bisa mengubahnya.` : 'Belum ada batas waspada, siaga, awas. Tanpa itu tidak ada peringatan; minta admin mengisinya di halaman Instrumen.';
 }
 
-const leave = (ctx, text) => { F.stopGps?.(); toast(text); ctx.back('#/peta', /^#\/(garis|catat)/); }; // back to where it started, not to the drawing screen or an older form
+const leave = (ctx, text, gone) => { F.stopGps?.(); toast(text); if (F.after) return F.after(gone); ctx.back('#/peta', /^#\/(garis|catat)/); }; // back to where it started, not to the drawing screen or an older form
 const savedText = (ctx) => (navigator.onLine === false ? 'Tersimpan di HP, dikirim saat ada sinyal' : 'Tersimpan');
 export const catatActions = {
   gps() {
@@ -154,7 +163,8 @@ export const catatActions = {
     if (!F.stopGps) stop(); // failed at once: stop was not assigned yet inside end()
     else timer = setTimeout(() => end(best ? `${acc()}, terbaik dalam 30 detik` : 'GPS tidak tersedia, isi E dan N manual'), 30000);
   },
-  centre() { F.stopGps?.(); const v = json('gp_view')?.center; if (!v) return toast('Buka peta dulu'); const u = toUtm50(v[1], v[0]); fillEN(u.e, u.n); },
+  centre() { F.stopGps?.(); const v = liveMap()?.getCenter().wrap().toArray() || json('gp_view')?.center; if (!v) return toast('Buka peta dulu'); const u = toUtm50(v[1], v[0]); fillEN(u.e, u.n, true); },
+  'edit-back'() { F.stopGps?.(); return F.after(); },
   'z-eom'(ctx, el) { $('z').value = el.dataset.z.replace('.', ','); },
   'id-next'(ctx, el) { $('name').value = el.dataset.id; },
   'save-photo': (ctx, el) => catatActions.save(ctx, el, true),
@@ -201,7 +211,7 @@ export const catatActions = {
       if (inst.pending) ctx.readq.remove(`i|${inst.id}`); else await ctx.api.deleteInstrument(inst.id);
       await pullInst(ctx);
     } else removeFeature(ctx, f);
-    leave(ctx, `${name} dihapus`); ctx.sync();
+    leave(ctx, `${name} dihapus`, true); ctx.sync();
   },
 };
 

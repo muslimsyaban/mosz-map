@@ -118,7 +118,7 @@ export async function instrumentSheetHtml(ctx, id) {
   const by = (r) => { const x = d.readings.find((y) => y.instrument_id === i.id && y.date === r.date); return x?.pending ? 'Belum terkirim' : names[x?.member_id] || ''; };
   const missing = [at ? '' : 'koordinat', i.z == null && i.kind === 'gwl' ? 'elevasi' : ''].filter(Boolean);
   return `<div class="sheet-head">${badge(i.kind, colorNow(d, i), true)}<div><b>${esc(i.id)}</b><small>${KINDS[i.kind]}, Pit ${esc(i.pit || '-')}${i.location ? `, ${esc(i.location)}` : ''}${i.pending ? ', belum terkirim' : ''}</small></div>${close}</div>
-    ${missing.length ? `<p class="note">${missing.join(' dan ').replace(/^./, (c) => c.toUpperCase())} belum diisi${missing.includes('elevasi') ? ', jadi muka air belum bisa dihitung' : ''}. ${can ? `<a class="link" href="#/catat?iid=${encodeURIComponent(i.id)}">Isi sekarang</a>` : ''}</p>` : ''}
+    ${missing.length ? `<p class="note">${missing.join(' dan ').replace(/^./, (c) => c.toUpperCase())} belum diisi${missing.includes('elevasi') ? ', jadi muka air belum bisa dihitung' : ''}. ${can ? `<button type="button" class="link" data-act="inst-edit" data-id="${esc(i.id)}">Isi sekarang</button>` : ''}</p>` : ''}
     ${last ? `<p class="hint">Bacaan terakhir ${last.date === today() ? 'hari ini' : fmtDay(last.date)}</p><dl class="cells">${lastCells(i, last)}</dl>${trend(i, rs)}` : '<p class="hint">Belum ada bacaan.</p>'}
     ${can ? `<form class="reading" data-iid="${esc(i.id)}" data-kind="${i.kind}"><div class="row2">
       <label class="field w2">Tanggal<input type="date" id="rd-date" value="${today()}" max="${today()}"></label>
@@ -127,7 +127,7 @@ export async function instrumentSheetHtml(ctx, id) {
       <p class="hint w2">Isi salah satu, yang lain terhitung sendiri.</p>` : inputs(i.kind, 'rd-')}</div>
       <p class="msg" id="rd-calc" role="status"></p>
       <button type="button" class="btn primary" data-act="rd-save">Simpan bacaan</button></form>` : '<p class="hint">Akun ini hanya bisa melihat instrumen ini.</p>'}
-    <div class="btns">${at ? `<button class="btn" data-act="inst-nav" data-id="${esc(i.id)}">${icon('go', 18)}Navigasi ke sini</button>` : ''}${can && (canFix(ctx, i) || !at || i.z == null || !i.location) ? `<a class="btn" href="#/catat?iid=${encodeURIComponent(i.id)}">${canFix(ctx, i) ? 'Betulkan posisi' : 'Isi posisi'}</a>` : ''}</div>
+    <div class="btns">${at ? `<button class="btn" data-act="inst-nav" data-id="${esc(i.id)}">${icon('go', 18)}Navigasi ke sini</button>` : ''}${can && (canFix(ctx, i) || !at || i.z == null || !i.location) ? `<button type="button" class="btn" data-act="inst-edit" data-id="${esc(i.id)}">${icon('edit', 18)}${canFix(ctx, i) ? 'Betulkan posisi' : 'Isi posisi'}</button>` : ''}</div>
     ${rs.length ? `<details class="fold"${can ? '' : ' open'}><summary>Riwayat bacaan (${rs.length})</summary><ul class="list hist">${rs.slice(-15).reverse().map((r) => histRow(i, r, by(r), can)).join('')}</ul>${rs.length > 15 ? '<p class="hint">15 terakhir. Semuanya ada di halaman Data.</p>' : ''}</details>` : ''}`;
 }
 
