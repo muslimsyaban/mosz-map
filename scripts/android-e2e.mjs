@@ -487,7 +487,7 @@ sh('adb exec-out screencap -p > emu-foto-zoom.png');
 await fingers([[ph0.x - 110, ph0.y], [ph0.x - 20, ph0.y]], [[ph0.x + 110, ph0.y], [ph0.x + 20, ph0.y]]); const ph3 = await lookFoto(); check(ph3.k === 1 && ph3.dx === 0 && ph3.page === 1, `and back to the whole photo (${JSON.stringify(ph3)})`);
 await back(); check(await js("!document.querySelector('#ask') && !document.querySelector('#sheet').hidden"), 'Back closes the photo, the point is still open');
 
-// 4s. the window over the map, by finger: pulled down it rests at a quarter instead of closing, the map above it is slid, and Ubah is filled in there
+// 4u. the window over the map, by finger: pulled down it rests at a quarter instead of closing, the map above it is slid, and Ubah is filled in there
 const win = () => js("(() => { const s = document.querySelector('#sheet'), H = s.parentElement.clientHeight; return { open: !s.hidden, stop: s.dataset.stop || '', h: s.offsetHeight, H, part: Math.round((s.offsetHeight / H) * 100) }; })()"), midMap = () => js("import('./js/utm.js').then(({ toUtm50 }) => { const c = window.__map.getCenter(), u = toUtm50(c.lat, c.lng); return [Math.round(u.e * 10) / 10, Math.round(u.n * 10) / 10]; })");
 const w0 = await win(); await swipeEl('#sheet .sheet-head', w0.h - w0.H * 0.25, 1500); const w1 = await win(); check(w0.stop === '' && w1.open && w1.stop === 'low' && w1.h < w0.h / 1.4, `pulled to a quarter it stays (${JSON.stringify([w0, w1])})`);
 const m0 = await midMap(); await swipeEl('#map', -70, 700); const m1 = await midMap(); check(m1[1] < m0[1] - 10 && (await win()).stop === 'low', `the map slides above it (${m0}, then ${m1})`);
@@ -563,7 +563,13 @@ check(await tapEl('.corner'), 'tapped the menu'); await until("document.body.cla
 await js('window.__signal()'); check(await js("JSON.parse(localStorage.gp_outbox || '[]').length === 1"), 'the point still waits on the phone'); check(await tapEl('[data-act=backup]'), 'tapped Unduh cadangan'); await until("/folder Download/.test(document.querySelector('#ask')?.textContent || '')", 30000);
 sh('adb exec-out screencap -p > emu-cadangan.png'); const zipName = await js("document.querySelector('#ask p').textContent"); sh(`adb pull "/sdcard/Download/${zipName}" cadangan-emu.zip`);
 const backed = JSON.parse(sh('unzip -p cadangan-emu.zip data.json')).features.map((f) => f.note).filter(Boolean); check(backed.includes('dari_pit'), `the backup in Download has the point from the pit (${zipName}: ${JSON.stringify(backed)})`);
-await tapEl('[data-ask=no]'); await sleep(800); await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); await sleep(800);
+await tapEl('[data-ask=no]'); await sleep(800);
+// 4t. a workbook of instruments straight from the phone, one with macros, as Android's own picker offers it: what is new is shown, then saved
+await js("location.hash = '#/admin/instrumen'"); await until("!!document.querySelector('#imp-file')", 15000); await sleep(800); const before = await js("window.__memoryApi.instruments().then((l) => l.length)");
+check(await tapEl('.admin-main .btns label.primary'), 'tapped Ambil dari Excel'); await pickInAndroid('mini-gwl.xlsm'); await until("!!document.querySelector('#imp-sum .panel')", 30000); await sleep(600);
+sh('adb exec-out screencap -p > emu-excel.png'); check(await js("/GWL piezometer/.test(document.querySelector('#imp-sum').textContent)"), `what the workbook brings (${(await js("document.querySelector('#imp-sum').innerText")).replace(/\s+/g, ' ')})`);
+check(await tapEl('[data-act=inst-import]'), 'tapped Simpan'); await until("/Tersimpan: 1 alat/.test(document.querySelector('#toast').textContent)", 20000); check((await js("window.__memoryApi.instruments().then((l) => l.length)")) === before + 1, 'the piezometer from Excel is on the server');
+await js("location.hash = '#/peta'"); await until('window.__map && window.__map.loaded()', 20000); await sleep(800);
 
 const missing = pageErrors.filter((e) => /is not a function|is not defined|Unexpected token/.test(e));
 check(!missing.length, `no errors from browser features this WebView lacks${missing.length ? ': ' + [...new Set(missing.map((e) => e.split('\n')[0]))].join(' | ') : ''}`);
@@ -596,6 +602,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['jendela', 'ubah', 'siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
+shots(['jendela', 'ubah', 'excel', 'siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out
