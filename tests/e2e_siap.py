@@ -18,6 +18,14 @@ async def run(s):
             if standalone is not None: await c.add_init_script(IPHONE % standalone)
             g = await c.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); g.on('console', lambda m: print('  [page]', m.text[:300]) if m.type == 'error' else None); return c, g
         shot = lambda g, name, **k: g.screenshot(path=os.path.join(OUT, f'{name}.png'), **k) if OUT else asyncio.sleep(0)
+        async def until(g, js, ms=30000):  # asked again and again from here: Safari's engine takes an unfinished promise for a yes in wait_for_function
+            for _ in range(ms // 200):
+                try:
+                    if await g.evaluate(js): return
+                except Exception as e:
+                    if 'context was destroyed' not in str(e) and 'navigat' not in str(e): raise  # the page is being opened again
+                await g.wait_for_timeout(200)
+            raise AssertionError((js, 'never came true. On the page:', await g.inner_text('body')))
         async def told(g, text, ms=60000):
             try: await g.wait_for_selector(f'#toast.show >> text={text}', timeout=ms)
             except Exception: raise AssertionError((text, 'was not said. On the page:', await g.inner_text('#toast'), await g.inner_text('#view'))) from None
@@ -31,7 +39,7 @@ async def run(s):
         await ag.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await ag.wait_for_selector('td >> text=mini-eom', timeout=60000)
         await ag.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-geo.pdf')); await ag.wait_for_selector('td >> text=mini-geo', timeout=60000)
         # a laptop that never asked for it keeps nothing: it gets the newest version from the server, as before
-        await ag.goto(s.base + '/web/#/live'); await ag.wait_for_function(MAP); assert await ag.evaluate("navigator.serviceWorker.getRegistrations().then((l) => l.length)") == 0
+        await ag.goto(s.base + '/web/#/live'); await until(ag, MAP); assert await ag.evaluate("navigator.serviceWorker.getRegistrations().then((l) => l.length)") == 0
         await a.close()
 
         # an iPhone in Safari is told to put it on the Home Screen first
@@ -41,7 +49,7 @@ async def run(s):
 
         # opened from its icon, whichever page the icon was made on: sign in, the map says what is still missing
         c, g = await person('true')
-        await g.goto(s.base + '/web/#/pembaruan'); await g.wait_for_selector('#code'); await g.fill('#code', 'budi'); await g.tap('[data-act=redeem]'); await g.wait_for_function(MAP)
+        await g.goto(s.base + '/web/#/pembaruan'); await g.wait_for_selector('#code'); await g.fill('#code', 'budi'); await g.tap('[data-act=redeem]'); await until(g, MAP)
         await g.wait_for_selector('#update:not([hidden]) >> text=Belum bisa dibuka tanpa sinyal'); await g.wait_for_timeout(700); await shot(g, 'pill'); await g.tap('#update')
         await g.wait_for_selector('#siap li:has-text("mini-geo")'); r = {x[0]: x[2] for x in await siap(g)}; assert r['Aplikasi'] == 'Belum' and r['mini-geo'] == 'Unduh', r
         await shot(g, 'belum', full_page=True)
@@ -57,15 +65,14 @@ async def run(s):
         await g.wait_for_timeout(3800); await shot(g, 'siap', full_page=True)
 
         # the rock mass app has its own worker on the same address, and it empties every cache that is not its own
-        await g.evaluate("location.hash = '#/peta'"); await g.wait_for_function(MAP); fid = await g.evaluate("JSON.parse(localStorage.gp_feat_cache).rows.find((r) => r.type_code === 'pengamatan').id")
-        await g.evaluate(f"location.hash = '#/rm?id={fid}'"); rm = g.frame_locator('#rm-frame'); await rm.locator('button, input, a').first.wait_for(); await g.wait_for_function("navigator.serviceWorker.getRegistrations().then((l) => l.length === 2 && l.every((x) => x.active))")
+        await g.evaluate("location.hash = '#/peta'"); await until(g, MAP); fid = await g.evaluate("JSON.parse(localStorage.gp_feat_cache).rows.find((r) => r.type_code === 'pengamatan').id")
+        await g.evaluate(f"location.hash = '#/rm?id={fid}'"); rm = g.frame_locator('#rm-frame'); await rm.locator('button, input, a').first.wait_for(); await until(g, "navigator.serviceWorker.getRegistrations().then((l) => l.length === 2 && l.every((x) => x.active))")
 
         # no signal at all: the app opens, the map is there with the team's points, the heights, the design and the PDF map
-        s.net('off'); await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP, timeout=30000); assert await g.evaluate('location.hash') == '#/peta'
+        s.net('off'); await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); assert await g.evaluate('location.hash') == '#/peta'
         assert await g.locator('#update').is_hidden()
         on = lambda js: g.evaluate("(async () => { const m = (await import('./js/views/mapview.js')).liveMap(), { fromUtm50 } = await import('./js/utm.js'); " + js + " })()")
-        await g.wait_for_function("import('./js/views/mapview.js').then((m) => !!m.liveMap()?.getSource('inst') && m.liveMap().getStyle().layers.some((l) => l.id.startsWith('dsg-')))")
-        print('di peta:', await on("const s = m.getStyle().sources; return Object.keys(s).map((k) => k + (m.getSource(k) ? '' : ' (hilang)') + (m.getSource(k)?.getData ? '' : ' (tanpa getData)')).join(', ') + ' | ' + navigator.userAgent + ' | ' + location.hash;"))
+        await until(g, "import('./js/views/mapview.js').then((m) => !!m.liveMap()?.getSource('inst') && m.liveMap().getStyle().layers.some((l) => l.id.startsWith('dsg-')))")
         n = await on("const c = async (k) => (await m.getSource(k).getData()).features.length; return [await c('features'), await c('inst')];"); print('titik, alat:', n); assert n[0] > 70 and n[1] > 5, n
         layers = await on("return m.getStyle().layers.map((l) => l.id);"); assert any(x.startswith('dsg-') for x in layers) and any(x.startswith('pdf-') for x in layers), layers
         await on("const p = fromUtm50(577000, 129150); m.jumpTo({ center: [p.lon, p.lat], zoom: 17 });"); await g.wait_for_function("/^Z \\d/.test(document.querySelector('#cc-z').textContent)", timeout=15000); await g.wait_for_timeout(1200); await shot(g, 'tanpa-sinyal')
@@ -79,21 +86,21 @@ async def run(s):
         s.net('ok'); await g.evaluate("window.dispatchEvent(new Event('online'))"); await g.wait_for_timeout(1500); assert s.sql("select count(*)::int n from feature where type_code = 'rembesan' and created_at > now() - interval '3 minutes'")[0]['n'] == 1
         s.post('/__test/file', {'path': 'web/js/version.js', 'body': "export const VERSION = 'uji 2';\n"}); s.asked()
         ver = lambda: g.evaluate("import('./js/version.js').then((m) => m.VERSION)")
-        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP); assert await ver() == 'dev'
-        await g.wait_for_function("import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); a = s.asked(); assert a == ['/web/js/version.js'], a
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); assert await ver() == 'dev'
+        await until(g, "import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); a = s.asked(); assert a == ['/web/js/version.js'], a
         await g.evaluate("location.hash = '#/pembaruan'"); await g.wait_for_selector('#siap >> text=Versi baru sudah diunduh'); await shot(g, 'versi-baru', full_page=True)
-        s.net('off'); await g.tap('#siap [data-act=up-reload]'); await g.wait_for_function(MAP); assert await ver() == 'uji 2'
+        s.net('off'); await g.tap('#siap [data-act=up-reload]'); await until(g, MAP); assert await ver() == 'uji 2'
 
         # GitHub answers with an old copy of a changed file: that set is not used, the one on the phone keeps working
         s.net('ok'); s.post('/__test/file', {'path': 'web/js/utm.js', 'body': 'export const broken = 1;\n'}); await g.request.get(s.base + '/web/files.json'); s.post('/__test/file', {'path': 'web/js/utm.js', 'body': 'something else', 'list': False})
-        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP); await g.wait_for_timeout(1500); assert not (await g.evaluate("import('./js/offline.js').then((m) => m.appState())"))['fresh']
-        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP); assert await ver() == 'uji 2'
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); await g.wait_for_timeout(1500); assert not (await g.evaluate("import('./js/offline.js').then((m) => m.appState())"))['fresh']
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); assert await ver() == 'uji 2'
         # and a version that breaks the page is replaced by the next one without anybody's help
         s.post('/__test/file', {'path': 'web/js/app.js', 'body': 'this is not a program\n'}); s.post('/__test/file', {'path': 'web/js/utm.js', 'body': open(os.path.join(ROOT, 'web/js/utm.js')).read()})
-        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function("import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); known = len(errors)
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, "import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); known = len(errors)
         await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_timeout(1200); assert not (await g.inner_text('#view')).strip(); del errors[known:]
         s.post('/__test/file', {'path': 'web/js/app.js', 'body': open(os.path.join(ROOT, 'web/js/app.js')).read()})
-        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_timeout(2500); del errors[known:]; await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_function(MAP)
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await g.wait_for_timeout(2500); del errors[known:]; await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP)
         await b.close()
     assert not errors, errors
     print('PASS e2e_siap')
