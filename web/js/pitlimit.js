@@ -7,7 +7,7 @@ export const limitRings = (rows) => rows.filter((f) => isOutline(f) && f.attrs?.
 export const knownRows = (ctx) => { const wait = ctx.outbox.pending(), ids = new Set(wait.map((f) => f.id)); return [...ctx.featureCache.saved().filter((f) => !ids.has(f.id)), ...wait]; };
 export const OUTSIDE = 'Data ini seluruhnya di luar batas pit. Cek batas pit di Admin, atau matikan centangnya.';
 
-const boxOf = (pts) => pts.reduce(([a, b, c, d], [e, n]) => [Math.min(a, e), Math.min(b, n), Math.max(c, e), Math.max(d, n)], [Infinity, Infinity, -Infinity, -Infinity]);
+export const boxOf = (pts) => pts.reduce(([a, b, c, d], [e, n]) => [Math.min(a, e), Math.min(b, n), Math.max(c, e), Math.max(d, n)], [Infinity, Infinity, -Infinity, -Infinity]);
 const crossings = (ring, n) => { const xs = []; ring.forEach(([e1, n1], i) => { const [e2, n2] = ring[(i + 1) % ring.length]; if ((n1 > n) !== (n2 > n)) xs.push(e1 + ((n - n1) * (e2 - e1)) / (n2 - n1)); }); return xs.sort((a, b) => a - b); };
 const inside = (rings, e, n) => rings.some((r) => crossings(r, n).filter((x) => x > e).length % 2 === 1);
 
