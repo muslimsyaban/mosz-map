@@ -26,7 +26,7 @@ export function ask(title, { text = '', ok = 'Ya', no = 'Batal', danger = false,
   return new Promise((done) => {
     const from = document.activeElement, d = document.createElement('div'), input = value !== undefined;
     d.className = 'ask'; d.id = 'ask';
-    d.innerHTML = `<form role="dialog" aria-modal="true" aria-labelledby="ask-t"><h2 id="ask-t">${esc(title)}</h2>${img ? `<img src="${img}" alt="">` : ''}${text ? `<p>${esc(text)}</p>` : ''}
+    d.innerHTML = `<form ${img ? 'class="look" ' : ''}role="dialog" aria-modal="true" aria-labelledby="ask-t"><h2 id="ask-t">${esc(title)}</h2>${img ? `<div class="pic"><img src="${img}" alt=""></div>` : ''}${text ? `<p>${esc(text)}</p>` : ''}
       ${input ? `<label class="field">${esc(label)}<input id="ask-in" type="${type}" value="${esc(value)}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
       <div class="btns">${extra ? `<button type="button" class="btn danger" data-ask="extra">${esc(extra)}</button>` : ''}${no ? `<button type="button" class="btn" data-ask="no">${esc(no)}</button>` : ''}<button type="submit" class="btn ${danger ? 'danger' : 'primary'}" data-ask="yes">${esc(ok)}</button></div></form>`;
     const close = (v) => { if (!d.isConnected) return; d.remove(); from?.focus?.(); done(v); };

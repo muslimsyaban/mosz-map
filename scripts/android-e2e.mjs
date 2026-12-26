@@ -466,7 +466,23 @@ check(/Pictures\/mosz map/.test(gal), `and in the phone's gallery (${gal})`);
 await tapAt(...Object.values(await js("(() => { const p = window.__fromUtm(576960, 129330), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()")));
 await until("document.querySelectorAll('.photos .ph img').length === 1", 15000);
 check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); check(await pickPicture(), 'picked a picture in Android\'s own picker'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
-await sleep(600); sh('adb exec-out screencap -p > emu-foto.png'); await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(600);
+await sleep(600); sh('adb exec-out screencap -p > emu-foto.png');
+// two fingers on the photo enlarge the photo in its frame, never the screen around it; one finger moves it; Back closes it
+async function fingers(...paths) { // each path [[x0, y0], [x1, y1]], as real touches
+  const at = (i) => paths.map(([a, b], id) => ({ x: a[0] + ((b[0] - a[0]) * i) / 12, y: a[1] + ((b[1] - a[1]) * i) / 12, id }));
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let i = 1; i <= 12; i++) { await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) }); await sleep(16); }
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(400);
+}
+const lookFoto = () => js("(() => { const f = document.querySelector('#ask .pic').getBoundingClientRect(), i = document.querySelector('#ask img').getBoundingClientRect(); return { x: Math.round(f.left + f.width / 2), y: Math.round(f.top + f.height / 2), h: Math.round(f.height), k: Math.round((i.width / f.width) * 100) / 100, dx: Math.round(i.left + i.width / 2 - f.left - f.width / 2), page: visualViewport.scale }; })()");
+check(await tapEl('.ph[data-act=photo-open]'), 'tapped the photo'); await until("document.querySelector('#ask .pic img')?.naturalWidth > 0", 10000); await sleep(600);
+const ph0 = await lookFoto(); await fingers([[ph0.x - 30, ph0.y], [ph0.x - 100, ph0.y]], [[ph0.x + 30, ph0.y], [ph0.x + 100, ph0.y]]); const ph1 = await lookFoto();
+check(ph0.k === 1 && ph1.k > 2 && ph1.page === 1, `two fingers enlarge the photo, not the screen (${JSON.stringify([ph0, ph1])})`);
+await fingers([[ph0.x, ph0.y], [ph0.x - 60, ph0.y]]); const ph2 = await lookFoto(); check(ph2.dx < ph1.dx - 40, `one finger moves it (${ph1.dx}, then ${ph2.dx})`);
+sh('adb exec-out screencap -p > emu-foto-zoom.png');
+await fingers([[ph0.x - 110, ph0.y], [ph0.x - 20, ph0.y]], [[ph0.x + 110, ph0.y], [ph0.x + 20, ph0.y]]); const ph3 = await lookFoto(); check(ph3.k === 1 && ph3.dx === 0 && ph3.page === 1, `and back to the whole photo (${JSON.stringify(ph3)})`);
+await back(); check(await js("!document.querySelector('#ask') && !document.querySelector('#sheet').hidden"), 'Back closes the photo, the point is still open');
+await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(600);
 
 // 4m. the table saved as a file on the phone, in Download, as any app would
 await js("location.hash = '#/data'"); await until("!!document.querySelector('#rows tr')", 15000); await sleep(600);
@@ -553,6 +569,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'section-line', 'style']);
+shots(['live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out

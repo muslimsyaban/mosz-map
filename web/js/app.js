@@ -213,6 +213,7 @@ window.__onBack = () => {
   stepBack(home());
   return true;
 };
+document.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari enlarges the page in spite of maximum-scale (see html in app.css)
 const awake = () => { if (me && document.visibilityState === 'visible') { ctx.sync(); checkAccess(); } };
 window.addEventListener('online', awake);
 document.addEventListener('visibilitychange', awake);
