@@ -6,6 +6,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 8812
 URL = os.environ.get('E2E_URL', f'http://localhost:{PORT}/web/') + '?api=memory'
 ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+FIX = os.path.join(ROOT, 'tests', 'fixtures')
+
+
+async def phone(b, errors):  # the admin is in the field too: every page fits a small phone, also with the tables of a workbook on it
+    ctx = await b.new_context(viewport={'width': 320, 'height': 640}, is_mobile=True, has_touch=True)
+    pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
+    async def fits(where): w = await pg.evaluate('[innerWidth, document.documentElement.scrollWidth]'); assert w == [320, 320], (where, w)
+    await pg.goto(URL + '#/masuk-admin'); await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.press('#pw', 'Enter'); await pg.wait_for_function("window.__map && window.__map.loaded()")
+    await pg.evaluate("location.hash = '#/admin/instrumen'"); await pg.wait_for_selector('#imp-file', state='attached')
+    async with pg.expect_file_chooser() as fc: await pg.tap('label:has(#imp-file)')
+    await (await fc.value).set_files([os.path.join(FIX, f) for f in ('mini-crack.xlsx', 'mini-gwl.xlsx')]); await pg.wait_for_selector('[data-book="1"]'); await fits('workbooks')
+    await pg.select_option('[data-book="0"] select', 'Utara'); await pg.tap('[data-act=inst-import]'); await pg.wait_for_selector('#toast.show >> text=Tersimpan'); await pg.wait_for_timeout(500)
+    for h in ('#/admin', '#/admin/jenis', '#/admin/peta', '#/admin/instrumen', '#/admin/riwayat', '#/data', '#/kirim', '#/pembaruan', '#/live', '#/peta'):
+        await pg.evaluate('(h) => { location.hash = h; }', h); await pg.wait_for_timeout(600); await fits(h)
+        for i in range(await pg.locator('[data-act=tab]').count() if h == '#/data' else 0): await pg.locator('[data-act=tab]').nth(i).tap(); await pg.wait_for_timeout(500); await fits(f'{h} tab {i}')
+    await ctx.close()
 
 
 async def run():
@@ -61,6 +77,7 @@ async def run():
         await gst.goto(URL + '#/kode'); await gst.fill('#code', 'GAM-TAMU-2345'); await gst.click('[data-act=redeem]')
         await gst.wait_for_timeout(300)
         await gst.goto(URL + '#/catat'); await gst.wait_for_selector('text=Akun ini hanya untuk melihat data')
+        await phone(b, errors)
         await b.close()
     assert not errors, errors
     print('E2E ADMIN PASS')

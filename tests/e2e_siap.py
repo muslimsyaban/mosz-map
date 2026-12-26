@@ -94,14 +94,17 @@ async def run(s):
         s.post('/__test/file', {'path': 'web/js/version.js', 'body': "export const VERSION = 'uji 2';\n"}); s.asked()
         ver = lambda: g.evaluate("import('./js/version.js').then((m) => m.VERSION)")
         await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); assert await ver() == 'dev'
-        await until(g, "import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); a = s.asked(); assert a == ['/web/js/version.js'], a
-        await g.evaluate("location.hash = '#/pembaruan'"); await g.wait_for_selector('#siap >> text=Versi baru sudah diunduh'); await shot(g, 'versi-baru', full_page=True)
-        s.net('off'); await g.tap('#siap [data-act=up-reload]'); await until(g, MAP); assert await ver() == 'uji 2'
+        # and says so on the map by itself: one tap, not closing the app and opening it twice
+        await g.wait_for_selector('#update >> text=Versi baru sudah siap', timeout=30000); a = s.asked(); assert a == ['/web/js/version.js'], a; await shot(g, 'versi-baru')
+        s.net('off'); await g.tap('#update'); await until(g, "import('./js/version.js').then((m) => m.VERSION === 'uji 2')"); await until(g, MAP); assert await g.locator('#update').is_hidden()
+        # an app left open and looked at again hears of the next one too
+        s.net('ok'); s.post('/__test/file', {'path': 'web/js/version.js', 'body': "export const VERSION = 'uji 3';\n"}); await g.evaluate("(() => { const now = Date.now; Date.now = () => now() + 660000; document.dispatchEvent(new Event('visibilitychange')); })()"); await g.wait_for_selector('#update >> text=Versi baru sudah siap', timeout=30000)
+        await g.evaluate("location.hash = '#/pembaruan'"); await g.wait_for_selector('#siap >> text=Versi baru sudah diunduh'); s.net('off'); await g.tap('#siap [data-act=up-reload]'); await until(g, "import('./js/version.js').then((m) => m.VERSION === 'uji 3')"); await until(g, MAP)
 
         # GitHub answers with an old copy of a changed file: that set is not used, the one on the phone keeps working
         s.net('ok'); s.post('/__test/file', {'path': 'web/js/utm.js', 'body': 'export const broken = 1;\n'}); await g.request.get(s.base + '/web/files.json'); s.post('/__test/file', {'path': 'web/js/utm.js', 'body': 'something else', 'list': False})
         await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); await g.wait_for_timeout(1500); assert not (await g.evaluate("import('./js/offline.js').then((m) => m.appState())"))['fresh']
-        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); assert await ver() == 'uji 2'
+        await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, MAP); assert await ver() == 'uji 3'
         # and a version that breaks the page is replaced by the next one without anybody's help
         s.post('/__test/file', {'path': 'web/js/app.js', 'body': 'this is not a program\n'}); s.post('/__test/file', {'path': 'web/js/utm.js', 'body': open(os.path.join(ROOT, 'web/js/utm.js')).read()})
         await g.goto('about:blank'); await g.goto(s.base + '/web/'); await until(g, "import('./js/offline.js').then((m) => m.appState()).then((x) => x.fresh)"); known = len(errors)

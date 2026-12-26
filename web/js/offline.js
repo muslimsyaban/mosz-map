@@ -22,6 +22,6 @@ export async function keepApp(say) {
   await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
   return askWorker(await worker(), 'update', say);
 }
-// a page can stay open for days: now and then ask for a newer version, for those who keep the app
-let asked = Date.now();
-export async function freshen() { if (Date.now() - asked < 6 * 3600000) return; asked = Date.now(); const w = await worker(); if (w) askWorker(w, 'update').catch(() => {}); }
+// for those who keep the app: asked when it opens and when it is looked at again (it can stay open for days). True: a newer version is here, used from the next page load
+let asked = 0;
+export async function freshen() { if (Date.now() - asked < 600000) return false; asked = Date.now(); const w = await worker(); return !!w && askWorker(w, 'update').then((r) => r.fresh, () => false); }

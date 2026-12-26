@@ -31,8 +31,9 @@ async function get(url, o) {
   try { const r = await fetch(url, { cache: 'no-store', signal: c.signal, ...o }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return { type: r.headers.get('content-type'), body: await r.arrayBuffer() }; } finally { clearTimeout(t); }
 }
 // Fetches what is missing. What did arrive stays, so with a weak signal the next try goes on from there.
+// The time in the address of the list: GitHub hands out an old copy of it for ten minutes after a release.
 async function update() {
-  const files = JSON.parse(new TextDecoder().decode((await get('files.json')).body)), before = await list('now'), have = new Set(await run('files', 'readonly', (s) => s.getAllKeys()));
+  const files = JSON.parse(new TextDecoder().decode((await get(`files.json?t=${Date.now()}`)).body)), before = await list('now'), have = new Set(await run('files', 'readonly', (s) => s.getAllKeys()));
   const want = [...new Map(Object.entries(files).map(([path, [hash, size]]) => [hash, { path, hash, size }])).values()].filter((f) => !have.has(f.hash));
   const total = want.reduce((sum, f) => sum + f.size, 0); let done = 0; tell({ done, total });
   await Promise.all([0, 1, 2, 3].map(async () => {

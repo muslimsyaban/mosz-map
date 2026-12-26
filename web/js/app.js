@@ -13,7 +13,7 @@ import { catatView, catatMounted, catatActions } from './views/catat.js';
 import { kirimView, kirimActions } from './views/kirim.js';
 import { dataView, dataMounted, dataActions, dataChanges } from './views/data.js';
 import { liveView, liveMounted, liveActions, liveChanges, liveBack } from './views/live.js';
-import { petaView, petaMounted, petaActions, unmountMap, closeSheet, loadFeatures, showInstruments } from './views/peta.js';
+import { petaView, petaMounted, petaActions, offerVersion, unmountMap, closeSheet, loadFeatures, showInstruments } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions, localTracks } from './views/track.js';
 import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges, instrumenView } from './views/admin.js';
@@ -218,7 +218,7 @@ window.__onBack = () => {
   return true;
 };
 document.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari enlarges the page in spite of maximum-scale (see html in app.css)
-const awake = () => { if (document.visibilityState === 'visible') freshen(); if (me && document.visibilityState === 'visible') { ctx.sync(); checkAccess(); } };
+const awake = () => { if (document.visibilityState === 'visible') freshen().then((fresh) => { if (fresh && !offerVersion()) toast('Versi baru sudah siap. Muat ulang di menu Pembaruan.'); }); if (me && document.visibilityState === 'visible') { ctx.sync(); checkAccess(); } };
 window.addEventListener('online', awake);
 document.addEventListener('visibilitychange', awake);
 setInterval(() => { if (me && (outbox.pending().length || readq.pending().length)) ctx.sync(); }, 60000);

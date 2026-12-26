@@ -57,13 +57,18 @@ async function pullSurfaces(ctx) {
   toast('Desain dan EOM dari admin sudah diperbarui');
 }
 
+// a browser that keeps the app has a newer version ready: one tap, instead of closing the app and opening it twice
+export function offerVersion() {
+  const a = $('update'); if (!a) return false;
+  a.dataset.act = 'up-reload'; a.href = '#/pembaruan'; a.textContent = 'Versi baru sudah siap. Ketuk untuk memakainya.'; a.hidden = false; return true;
+}
 export async function petaMounted(ctx) {
   if (window.Capacitor?.isNativePlatform?.()) checkUpdate({ version: VERSION, fetch: window.fetch.bind(window), storage: localStorage }).then((u) => {
     const a = $('update'); if (!u || !a) return;
     a.href = '#/pembaruan'; a.textContent = `Versi baru ${u.tag}. Ketuk untuk memperbarui.`; a.hidden = false;
   });
-  if (isWeb() && matchMedia('(pointer: coarse)').matches) appState().then(({ kept }) => {
-    const a = $('update'); if (kept || !a) return;
+  if (isWeb()) appState().then(({ kept, fresh }) => {
+    if (fresh) return offerVersion(); const a = $('update'); if (kept || !a || !matchMedia('(pointer: coarse)').matches) return;
     a.href = '#/pembaruan'; a.textContent = 'Belum bisa dibuka tanpa sinyal. Ketuk untuk menyiapkan.'; a.hidden = false;
   });
   bindSheetDrag(); bindKop();
@@ -161,6 +166,7 @@ export const petaActions = {
   async 'rn-save'(ctx) { const m = await import('./instrumen.js'); if (await m.saveRain(ctx)) sheet(''); },
 
   menu() { $('menu').click(); },
+  'up-reload'() { location.reload(); },
   // coordinates and going there. On a tablet the block is always open, so a tap goes to the format at once
   'coord-more'() { if (matchMedia('(min-width: 900px)').matches) petaActions['coord-fmt'](); else openKop(); },
   'coord-copy'() { const m = live.map.getCenter().wrap(); return copyText(copyable(m.lat, m.lng, live.z)); },
