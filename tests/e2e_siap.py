@@ -16,8 +16,11 @@ async def run(s):
         async def person(standalone=None, w=390, h=780, touch=True):
             c = await b.new_context(viewport={'width': w, 'height': h}, is_mobile=touch, has_touch=touch, device_scale_factor=2 if touch else 1, timezone_id=ZONE, locale='id-ID', geolocation={'latitude': 1.17, 'longitude': 117.69, 'accuracy': 4}, permissions=['geolocation'])
             if standalone is not None: await c.add_init_script(IPHONE % standalone)
-            g = await c.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); return c, g
+            g = await c.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); g.on('console', lambda m: print('  [page]', m.text[:300]) if m.type == 'error' else None); return c, g
         shot = lambda g, name, **k: g.screenshot(path=os.path.join(OUT, f'{name}.png'), **k) if OUT else asyncio.sleep(0)
+        async def told(g, text, ms=60000):
+            try: await g.wait_for_selector(f'#toast.show >> text={text}', timeout=ms)
+            except Exception: raise AssertionError((text, 'was not said. On the page:', await g.inner_text('#toast'), await g.inner_text('#view'))) from None
         siap = lambda g: g.evaluate("[...document.querySelectorAll('#siap li')].map((l) => [l.querySelector('b').textContent, l.querySelector('small').textContent, (l.querySelector('.tag') || l.querySelector('.btn')).textContent])")
 
         for k in ('crack', 'gwl', 'drainhole'): s.sql('select set_permission($1, $2, true, true)', s.id['Budi Santoso'], k, who='admin')
@@ -44,13 +47,13 @@ async def run(s):
         await shot(g, 'belum', full_page=True)
 
         # the signal goes in the middle: what arrived stays, the next try goes on from there
-        s.net('off', after=60); await g.tap('#siap-go'); await g.wait_for_selector('#toast.show >> text=Sinyal terputus', timeout=70000); assert (await siap(g))[0][2] == 'Belum'
+        s.net('off', after=60); await g.tap('#siap-go'); await told(g, 'Sinyal terputus', 70000); assert (await siap(g))[0][2] == 'Belum'
         s.net('ok'); before = s.asked()
-        await g.tap('#siap-go'); await g.wait_for_selector('#toast.show >> text=Siap dipakai tanpa sinyal', timeout=60000); await g.wait_for_selector('#siap >> text=Siap dipakai tanpa sinyal.')
+        await g.tap('#siap-go'); await told(g, 'Siap dipakai tanpa sinyal'); await g.wait_for_selector('#siap >> text=Siap dipakai tanpa sinyal.')
         again = s.asked(); print('berkas, sebelum terputus dan sesudahnya:', len(before), len(again)); assert len(before) >= 60 and 40 < len(again) < 75, (len(before), len(again))
         r = await siap(g); print(r); assert {x[0] for x in r if x[2] == 'Tersimpan'} == {'Aplikasi', 'Titik dan garis tim', 'Alat dan bacaannya', 'Desain Des', 'mini-eom'}, r
         assert await g.inner_text('#siap-go') == 'Perbarui semua data'
-        await g.tap('[data-act=siap-pdf]'); await g.wait_for_selector('#toast.show >> text=mini-geo siap dipakai', timeout=60000); assert dict((x[0], x[2]) for x in await siap(g))['mini-geo'] == 'Tersimpan'
+        await g.tap('[data-act=siap-pdf]'); await told(g, 'mini-geo siap dipakai'); assert dict((x[0], x[2]) for x in await siap(g))['mini-geo'] == 'Tersimpan'
         await g.wait_for_timeout(3800); await shot(g, 'siap', full_page=True)
 
         # the rock mass app has its own worker on the same address, and it empties every cache that is not its own
