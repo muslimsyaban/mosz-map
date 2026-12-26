@@ -33,7 +33,7 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Emulator Android dan simulator iPhone (`scripts/iphone-e2e.mjs`) hanya di GitHub Actions, sekitar 10 menit, untuk push ke `tahap2a`. Pemilik minta fitur baru dicoba di sana seperti orang memakainya: ketukan di layar, bukan panggilan fungsi.
 
 ## Cabang dan rilis
-- Kerjakan di `tahap2a`, tunggu Android E2E dan iPhone E2E hijau, baru gabungkan ke `main`.
+- Kerjakan di `tahap2a`, tunggu Android E2E dan job `webkit` di iPhone E2E (mesin Safari) hijau, baru gabungkan ke `main`. Job `simulator` memakai Mac gratis GitHub yang antreannya bisa berjam-jam: baca hasilnya kalau sudah ada, tetapi rilis tidak menunggunya.
 - Push ke `main` langsung memasang web dan menawarkan APK baru ke semua HP tim.
 - Repo ini publik: jangan menyimpan data tambang, nama orang, foto, atau kunci. Berkas di `tests/fixtures/` karangan.
 - Kunci `service_role` tidak pernah masuk kode atau chat. Kunci tanda tangan APK tidak boleh diganti: APK dengan kunci lain tidak bisa dipasang di atas yang lama.
