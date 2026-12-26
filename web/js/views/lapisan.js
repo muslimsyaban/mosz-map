@@ -1,5 +1,5 @@
 // Lapisan: maps, designs and EOM on this phone, and the lists of lines, points and instruments.
-import { $, esc, fmtTime, ask, READONLY } from '../ui.js';
+import { $, esc, fmtTime, ask, mb, READONLY } from '../ui.js';
 import { basemapKey, cachedKey, setBasemap } from '../basemap.js';
 import { styleOf } from '../maplayers.js';
 import { VERSION } from '../version.js';
@@ -13,7 +13,6 @@ import { limitRings, clipDesign, knownRows, OUTSIDE } from '../pitlimit.js';
 import { badge, icon } from '../icons.js';
 import { live, layerState, saveLayers, GRID, gridOf, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, sheetHead } from './mapview.js';
 
-const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',')} MB`;
 const mapById = async (id) => (await listMaps()).find((x) => x.id === id), designById = async (id) => (await listDesigns()).find((x) => x.id === id), surfaceById = async (id) => (await listSurfaces()).find((x) => x.id === id);
 export const canEdit = (ctx, f) => !!f && (f.local || (!READONLY.includes(ctx.me.role) && (f.created_by === ctx.me.member_id || !f.created_by || ['admin', 'supervisor'].includes(ctx.me.role))));
 

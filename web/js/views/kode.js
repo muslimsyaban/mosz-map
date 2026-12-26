@@ -1,4 +1,5 @@
 import { $, esc, setBar, toast } from '../ui.js';
+import { isIphone, onHomeScreen } from '../offline.js';
 
 export function kodeView(ctx) {
   setBar('mosz map'); document.body.classList.add('bare');
@@ -13,7 +14,7 @@ export function kodeView(ctx) {
     <button class="btn primary big-btn" data-act="redeem">Masuk</button>
     <p class="msg bad" id="kode-msg" role="alert"></p>
     <p class="hint">Username atau kode diberikan admin geotek. Cukup sekali di perangkat ini.</p>
-    <div class="links"><a class="link" href="#/masuk-admin">Masuk sebagai admin</a><a class="link" href="#/pembaruan">Pembaruan aplikasi</a></div>
+    <div class="links"><a class="link" href="#/masuk-admin">Masuk sebagai admin</a><a class="link" href="#/pembaruan">${isIphone() && !onHomeScreen() ? 'Pasang di iPhone' : 'Pembaruan aplikasi'}</a></div>
   </div></div>`;
 }
 

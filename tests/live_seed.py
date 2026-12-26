@@ -60,3 +60,11 @@ def seed(s):
     for d in range(60, 0, -1):
         for pit in ('Utara', 'Selatan'): s.sql("insert into rainfall(workspace_id, pit, date, mm, hours) values ((select id from workspace), $1, $2, $3, 2)", pit, str(ago(d)), round(random.uniform(4, 60), 1) if random.random() < .4 else 0)
     return F
+
+
+if __name__ == '__main__':  # python3 tests/live_seed.py 8904: the invented mine stays online, for scripts/iphone-e2e.mjs
+    import sys
+    with Server(int(sys.argv[1])) as s:
+        seed(s)
+        for k in ('crack', 'gwl', 'drainhole'): s.sql('select set_permission($1, $2, true, true)', s.id['Budi Santoso'], k, who='admin')
+        print('seeded', flush=True); sys.stdin.read()

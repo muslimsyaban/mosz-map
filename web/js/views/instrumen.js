@@ -20,6 +20,7 @@ function store(d) {
   mem = null;
   try { localStorage.setItem(CACHE, JSON.stringify(d)); } catch { mem = d; try { localStorage.setItem(CACHE, JSON.stringify({ ...d, readings: d.readings.filter(recent), rainfall: d.rainfall.filter(recent) })); } catch { /* this session only */ } }
 }
+export const keptInst = copy; // null: this device never had any
 // true when the server answered. recent: only the last two weeks are asked again, for a screen that stays open all day (free egress)
 export function pullInst(ctx, recent = false) {
   return (pulling ||= (async () => {

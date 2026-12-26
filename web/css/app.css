@@ -49,7 +49,7 @@ main { padding: 20px 16px 56px; }
 .narrow { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .wide { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; } .head > div:first-child { display: grid; gap: 6px; }
-section { display: grid; gap: 8px; }
+section { display: grid; gap: 8px; } .steps { margin: 0; padding-left: 24px; display: grid; gap: 6px; } .siap { gap: 12px; } .siap img { border-radius: 4px; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 16px; font-weight: 500; } .field > small, .field span small { font-weight: 400; }
 input, select, textarea { width: 100%; min-height: 48px; padding: 9px 12px; border: 1px solid #8fa1ac; border-radius: var(--r); background: var(--paper); color: var(--ink); font: 500 18px/1.3 var(--type); font-variant-numeric: inherit; }
 input::placeholder, textarea::placeholder { color: #7c8f9a; font-weight: 400; } input[readonly], textarea[readonly] { background: var(--film); border-color: var(--rule); color: var(--sub); }

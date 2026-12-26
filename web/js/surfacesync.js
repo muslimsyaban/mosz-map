@@ -5,13 +5,14 @@ import { listDesigns, saveDesign, deleteDesign, listSurfaces, saveSurface, delet
 import { nativePdf } from './pdfrender.js';
 import { unpackEom, unpackDesign } from './surfacefile.js';
 
-export async function syncSurfaces(api) {
+export const FILE = { eom: 'EOM', design: 'Desain bulanan', final: 'Desain final', pdf: 'Peta PDF' };
+export async function syncSurfaces(api, say = () => {}) { // say(row): the file being downloaded now
   const rows = await api.surfaces();
   const [ds, ss] = await Promise.all([listDesigns(), listSurfaces()]);
   let changed = false;
   for (const r of rows) {
     if (r.kind === 'pdf' || (r.kind === 'eom' ? ss : ds).some((x) => x.id === r.id)) continue;
-    const bytes = await api.downloadSurface(r), created = Date.parse(r.created_at);
+    say(r); const bytes = await api.downloadSurface(r), created = Date.parse(r.created_at);
     if (r.kind !== 'eom') {
       const x = await unpackDesign(bytes);
       await saveDesign({ id: r.id, server: true, final: r.kind === 'final', name: r.name, created, roles: x.roles, design: x.design });

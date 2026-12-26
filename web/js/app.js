@@ -21,6 +21,7 @@ import { instrumenAdminActions, instrumenAdminChanges, keepInst, pullInst } from
 import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './views/rockmass.js';
 import { pembaruanView, pembaruanActions, pembaruanMounted } from './views/pembaruan.js';
 import { penampangView, penampangActions, penampangMounted } from './views/penampang.js';
+import { freshen, onHomeScreen } from './offline.js';
 
 const api = makeApi(config);
 const store = { get: (k) => localStorage.getItem(`gp_${k}`), set: (k, v) => localStorage.setItem(`gp_${k}`, v), remove: (k) => localStorage.removeItem(`gp_${k}`) };
@@ -63,7 +64,7 @@ const ctx = {
     say('Mengirim...'); const r = await ctx.sync();
     if (r.error) throw Object.assign(new Error('Belum bisa dikirim'), { code: r.error });
     say('Mengambil data tim...'); await featureCache.all(true); if ((await ctx.types()).some((t) => t.kind === 'instrumen') && !(await pullInst(ctx))) throw Object.assign(new Error('offline'), { code: 'offline' });
-    say('Mengecek EOM dan desain...'); await (await import('./surfacesync.js')).syncSurfaces(api);
+    say('Mengecek EOM dan desain...'); const { syncSurfaces, FILE } = await import('./surfacesync.js'); await syncSurfaces(api, (r) => say(`Mengunduh ${FILE[r.kind]} ${r.name}...`));
     checkedAt = 0; await checkAccess();
     return r.sent;
   },
@@ -214,13 +215,14 @@ window.__onBack = () => {
   return true;
 };
 document.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari enlarges the page in spite of maximum-scale (see html in app.css)
-const awake = () => { if (me && document.visibilityState === 'visible') { ctx.sync(); checkAccess(); } };
+const awake = () => { if (document.visibilityState === 'visible') freshen(); if (me && document.visibilityState === 'visible') { ctx.sync(); checkAccess(); } };
 window.addEventListener('online', awake);
 document.addEventListener('visibilitychange', awake);
 setInterval(() => { if (me && (outbox.pending().length || readq.pending().length)) ctx.sync(); }, 60000);
 
 (async () => {
   if (api.demo) banner('Mode demo, belum terhubung ke server');
+  if (onHomeScreen() && location.hash === '#/pembaruan') history.replaceState(null, '', '#/'); // an iPhone opens the page its icon was made on, every time
   showStatus();
   if (!me) { try { ctx.setMe(await api.me()); } catch { /* no signal: the sign-in page says so when they try */ } }
   render();

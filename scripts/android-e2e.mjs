@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 // Drives the debug APK in an Android emulator through the WebView's DevTools socket and presses the real
 // Android Back key (adb keyevent 4). Run by .github/workflows/android-e2e.yml after the app is started.
 import { execSync } from 'node:child_process';
@@ -468,11 +468,15 @@ await until("document.querySelectorAll('.photos .ph img').length === 1", 15000);
 check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); check(await pickPicture(), 'picked a picture in Android\'s own picker'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
 await sleep(600); sh('adb exec-out screencap -p > emu-foto.png');
 // two fingers on the photo enlarge the photo in its frame, never the screen around it; one finger moves it; Back closes it
-async function fingers(...paths) { // each path [[x0, y0], [x1, y1]], as real touches
-  const at = (i) => paths.map(([a, b], id) => ({ x: a[0] + ((b[0] - a[0]) * i) / 12, y: a[1] + ((b[1] - a[1]) * i) / 12, id }));
-  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
-  for (let i = 1; i <= 12; i++) { await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) }); await sleep(16); }
-  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(400);
+async function fingers(...paths) { // each path [[x0, y0], [x1, y1]] in page pixels, written to the touch screen itself: DevTools touches never reach this WebView, and `input` has one finger
+  sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true'); const wv = webViewBox(), k = (+wv[3] - +wv[1]) / (await js('innerWidth')), [W, H] = sh('adb shell wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+  const dev = sh('adb shell getevent -lp 2>/dev/null').split('add device').find((d) => /"virtio_input_multi_touch_1"/.test(d)).match(/\/dev\/input\/event\d+/)[0], e = (type, code, value) => `sendevent ${dev} ${type} ${code} ${value}`, out = [];
+  for (let i = 0; i <= 10; i++) {
+    paths.forEach(([p, q], id) => out.push(e(3, 47, id), ...(i ? [] : [e(3, 57, 40 + id)]), e(3, 53, Math.round(((+wv[1] + (p[0] + ((q[0] - p[0]) * i) / 10) * k) / W) * 32767)), e(3, 54, Math.round(((+wv[2] + (p[1] + ((q[1] - p[1]) * i) / 10) * k) / H) * 32767)), e(3, 58, 512)));
+    out.push(e(0, 0, 0));
+  }
+  paths.forEach((_, id) => out.push(e(3, 47, id), e(3, 57, -1))); out.push(e(0, 0, 0));
+  writeFileSync('fingers.sh', `${out.join('\n')}\n`); sh('adb push fingers.sh /data/local/tmp/fingers.sh'); sh('adb shell su 0 sh /data/local/tmp/fingers.sh'); await sleep(500);
 }
 const lookFoto = () => js("(() => { const f = document.querySelector('#ask .pic').getBoundingClientRect(), i = document.querySelector('#ask img').getBoundingClientRect(); return { x: Math.round(f.left + f.width / 2), y: Math.round(f.top + f.height / 2), h: Math.round(f.height), k: Math.round((i.width / f.width) * 100) / 100, dx: Math.round(i.left + i.width / 2 - f.left - f.width / 2), page: visualViewport.scale }; })()");
 check(await tapEl('.ph[data-act=photo-open]'), 'tapped the photo'); await until("document.querySelector('#ask .pic img')?.naturalWidth > 0", 10000); await sleep(600);
@@ -551,6 +555,11 @@ await js("location.hash = '#/pembaruan'");
 for (let i = 0; i < 4 && !(await js("document.querySelector('#up-go') && !document.querySelector('#up-go').hidden")); i++) { await sleep(8000); console.log('  update check:', await js("document.querySelector('#up-state')?.textContent"), await js("fetch('https://api.github.com/repos/muslimsyaban/mosz-map/releases/latest').then((r) => r.status + ' left ' + r.headers.get('x-ratelimit-remaining'))")); await js("document.querySelector('[data-act=up-check]')?.click()"); }
 await until("document.querySelector('#up-go') && !document.querySelector('#up-go').hidden", 30000);
 console.log('  update page:', await js("document.querySelector('#up-state').textContent"));
+// 4s. what this phone holds for a place without a signal, and the button that fetches all of it
+const held = "[...document.querySelectorAll('#siap li')].map((l) => l.querySelector('b').textContent + ': ' + (l.querySelector('.tag') || l.querySelector('.btn')).textContent).join(', ')";
+await until("document.querySelectorAll('#siap li').length > 1", 20000); const held0 = await js(held); check(!/Aplikasi/.test(held0) && /Titik dan garis tim: Tersimpan/.test(held0), `what this phone holds (${held0})`);
+check(await tapEl('#siap-go'), 'tapped the button that fetches everything'); await until("/Siap dipakai tanpa sinyal/.test(document.querySelector('#toast.show')?.textContent || '')", 40000); await sleep(600); check(!/Belum/.test(await js(held)), `ready without a signal (${await js(held)})`);
+sh('adb exec-out screencap -p > emu-siap.png');
 check(await tapEl('#up-go'), 'tapped Perbarui sekarang');
 let settings = false; for (let i = 0; i < 60 && !settings; i++) { await sleep(1000); settings = /settings/i.test(focused()); }
 check(settings, `downloaded, then Android's permission page opens (${await js("document.querySelector('#up-msg').textContent")})`);
@@ -569,6 +578,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
+shots(['siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out

@@ -17,7 +17,7 @@ async def run():
         b = await p.chromium.launch(); errors = []
         ctx = await b.new_context(viewport={'width': 360, 'height': 700}); pg = await ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
         await pg.goto(URL + '#/kode'); await pg.click('text=Pembaruan aplikasi')
-        await pg.wait_for_selector('text=Versi web selalu yang terbaru')
+        await pg.wait_for_selector('text=Muat ulang untuk memakai yang terbaru')
         ctx = await b.new_context(viewport={'width': 360, 'height': 700}); await ctx.add_init_script(FAKE)
         up = [True]
         async def gh(route):

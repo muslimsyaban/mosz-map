@@ -5,6 +5,7 @@ import { FORMATS, coordFmt, setCoordFmt, fmtLatLon, parseLatLon } from '../coord
 import { styleOf, navInfo, TYPE_COLORS } from '../maplayers.js';
 import { checkUpdate } from '../update.js';
 import { VERSION } from '../version.js';
+import { appState, isWeb } from '../offline.js';
 import { listMaps, listDesigns, listSurfaces } from '../tilestore.js';
 import { addDesignLayer, showDesign, removeDesignLayer } from '../designmap.js';
 import { forgetSurface, addReliefLayer, removeReliefLayer } from '../surfacemap.js';
@@ -59,6 +60,10 @@ export async function petaMounted(ctx) {
   if (window.Capacitor?.isNativePlatform?.()) checkUpdate({ version: VERSION, fetch: window.fetch.bind(window), storage: localStorage }).then((u) => {
     const a = $('update'); if (!u || !a) return;
     a.href = '#/pembaruan'; a.textContent = `Versi baru ${u.tag}. Ketuk untuk memperbarui.`; a.hidden = false;
+  });
+  if (isWeb() && matchMedia('(pointer: coarse)').matches) appState().then(({ kept }) => {
+    const a = $('update'); if (kept || !a) return;
+    a.href = '#/pembaruan'; a.textContent = 'Belum bisa dibuka tanpa sinyal. Ketuk untuk menyiapkan.'; a.hidden = false;
   });
   bindSheetDrag(); bindKop();
   await mountMap($('map'), ctx, { onTap: (p, ev, hit) => (!p ? sheet('') : p.iid ? openInstrument(ctx, p.iid) : featureSheet(ctx, p.id, hit?.geometry)) });

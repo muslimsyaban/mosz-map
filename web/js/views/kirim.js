@@ -4,9 +4,9 @@ import { badge, icon } from '../icons.js';
 import { styleOf } from '../maplayers.js';
 import { KIND_COLOR, KINDS } from './instrumen.js';
 import { FIELDS } from '../instruments.js';
+import { FILE } from '../surfacesync.js';
 
 const n1 = (v) => String(v).replace('.', ',');
-const FILE = { eom: 'EOM', design: 'Desain bulanan', final: 'Desain final', pdf: 'Peta PDF' };
 // one line per instrument, reading, rainfall or uploaded file
 function instRow(e, kindOf) {
   const { kind, row } = e;
@@ -18,6 +18,8 @@ function instRow(e, kindOf) {
 }
 const hm = (iso) => new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 const dayName = (day) => { const y = new Date(); y.setDate(y.getDate() - 1); return day === today() ? 'Hari ini' : day === dayOf(y) ? 'Kemarin' : fmtDay(day); };
+
+export const lastTime = (ms) => `${dayName(dayOf(new Date(ms))).replace(/^[HK]/, (c) => c.toLowerCase())} pukul ${hm(ms)}`; // hari ini pukul 10.40
 
 let busy = ''; // what the sync by hand is doing now
 export async function kirimView(ctx) {
@@ -38,10 +40,10 @@ export async function kirimView(ctx) {
   const line = (x) => { const r = x.kind === 'feature' ? { mark: badge(x.row.type_code, styleOf(x.row).color), title: x.row.name || label(x.row.type_code), sub: [label(x.row.type_code), x.row.pit, x.act].filter(Boolean).join(', ') } : instRow(x, kindOf);
     return `<li><time datetime="${esc(x.at)}">${hm(x.at)}</time>${r.mark}<div><b>${esc(r.title)}</b><small>${esc(r.sub)}</small></div></li>`; };
   const part = (title, rows) => (rows.length ? `<section><h2>${title}</h2><ul class="list rows">${rows.join('')}</ul></section>` : '');
-  const at = Math.max(ctx.featureCache.at(), log[0] ? Date.parse(log[0].at) : 0), day = at && dayName(dayOf(new Date(at)));
+  const at = Math.max(ctx.featureCache.at(), log[0] ? Date.parse(log[0].at) : 0);
   return `<div class="narrow" id="list">
     <h1>Status kirim</h1>
-    <p class="lead">${bad.length || wait.length ? 'Yang belum sampai ke server tetap aman di HP ini, dan dikirim sendiri begitu ada sinyal.' : 'Semua data dari HP ini sudah sampai ke server.'}${at ? ` Sinkron terakhir ${day.replace(/^[HK]/, (c) => c.toLowerCase())} pukul ${hm(at)}.` : ''}</p>
+    <p class="lead">${bad.length || wait.length ? 'Yang belum sampai ke server tetap aman di HP ini, dan dikirim sendiri begitu ada sinyal.' : 'Semua data dari HP ini sudah sampai ke server.'}${at ? ` Sinkron terakhir ${lastTime(at)}.` : ''}</p>
     <button class="btn primary big-btn" data-act="sync-now" ${busy ? 'disabled' : ''}>${busy || 'Sinkronkan sekarang'}</button>
     ${part('Ditolak', bad)}${part('Belum terkirim', wait)}
     <section><h2>Riwayat kirim</h2>${days.map((d) => `<h3>${dayName(d)}</h3><ul class="list rows log">${sent.filter((x) => dayOf(new Date(x.at)) === d).map(line).join('')}</ul>`).join('') || '<p class="empty">Belum ada yang dikirim dari HP ini</p>'}</section></div>`;

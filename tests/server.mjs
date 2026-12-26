@@ -1,12 +1,14 @@
 // A stand-in for the live server: the real supabase/schema.sql in PGlite behind the few Supabase URLs the app calls,
 // plus the web app itself. The signal can be turned bad on purpose. Usage: node tests/server.mjs <port>
-//   POST /__test/net {"mode":"ok"|"down"|"hang"|"up"|"read"}   down = connection refused, hang = weak signal (no answer ever comes),
+//   POST /__test/net {"mode":"ok"|"down"|"hang"|"up"|"read"|"off"}   off = nothing answers, not even the web page itself; down = connection refused, hang = weak signal (no answer ever comes),
 //                                                       up = what the phone sends arrives, the lists it asks for do not, read = the other way round
 //   POST /__test/sql {"sql":"...","params":[],"as":"admin"|"db"}
+//   POST /__test/file {"path":"web/js/version.js","body":"..."}   another version of a file is online from now on ("list": false: but files.json does not know it yet)
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { freshDb, actAs, uid } from './db/pg.mjs';
+import { appFiles } from '../scripts/app-files.mjs';
 
 const PORT = Number(process.argv[2] || 8900), ROOT = new URL('..', import.meta.url).pathname;
 const db = await freshDb();
@@ -20,7 +22,9 @@ const session = (id, anon, ttl = 3600) => { const exp = Math.floor(Date.now() / 
 const claims = (req) => { try { return JSON.parse(Buffer.from(req.headers.authorization.split(' ')[1].split('.')[1], 'base64url')); } catch { return null; } };
 
 const sql = async (text, params = []) => (await db.query(text, params)).rows;
-const sigs = new Map();
+const sigs = new Map(), bucket = new Map(), newer = new Map();
+let listed = null; // what files.json says, as when the web was put online
+const online = (file) => newer.get(file) ?? (file.endsWith('/web/js/config.js') ? Buffer.from(`export const SUPABASE_URL = 'http://localhost:${PORT}';\nexport const SUPABASE_ANON_KEY = 'test-anon-key';\n`) : readFileSync(file));
 async function rpc(fn, args) {
   if (!sigs.has(fn)) { await db.exec('reset role'); sigs.set(fn, (await sql('select proargnames names, proargtypes::regtype[]::text[] types, proretset as set, prorettype::regtype::text ret from pg_proc where proname = $1', [fn]))); }
   return (as) => as(async () => {
@@ -41,17 +45,19 @@ function where(q) {
   return { text: parts.length ? ` where ${parts.join(' and ').replace(/"(\w+_at)"::text (\S+) (\$\d+)::text/g, '"$1" $2 $3::timestamptz')}` : '', params };
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(body === undefined ? '' : JSON.stringify(body)); };
   const chunks = []; for await (const c of req) chunks.push(c);
   const raw = Buffer.concat(chunks), body = () => (raw.length ? JSON.parse(raw) : {});
   try {
+    if (url.pathname === '/__test/file') { const b = body(); newer.set(join(ROOT, b.path), Buffer.from(b.body)); if (b.list !== false) listed = null; return send(200, {}); }
     if (url.pathname === '/__test/net') { mode = body().mode; return send(200, { mode }); }
     if (url.pathname === '/__test/sql') {
       const { sql: text, params, as = 'admin' } = body();
       return send(200, await oneAtATime(async () => { if (as === 'admin') await actAs(db, uid(1)); else await db.exec('reset role'); return sql(text, params); }));
     }
+    if (mode === 'off') return req.socket.destroy();
     if (/^\/(auth|rest|storage)\/v1\//.test(url.pathname)) {
       if (mode === 'down') return req.socket.destroy();
       if (mode === 'hang') return; // the request sits there, as it does at the edge of the pit
@@ -67,6 +73,12 @@ createServer(async (req, res) => {
       }
       if (path === '/auth/v1/logout') return send(204);
       const c = claims(req);
+      if (path.startsWith('/storage/')) { // files of EOM and design: who may read them is tested in tests/db
+        const key = decodeURIComponent(path.replace(/^\/storage\/v1\/object\/(authenticated\/)?surfaces\//, ''));
+        if (req.method === 'POST') { const f = [...(await new Response(raw, { headers: { 'content-type': req.headers['content-type'] } }).formData()).values()].find((v) => v instanceof Blob); bucket.set(key, Buffer.from(await f.arrayBuffer())); return send(200, { Key: key }); }
+        if (!bucket.has(key)) return send(404, { message: 'Object not found' });
+        res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(bucket.get(key));
+      }
       if (path === '/auth/v1/user') return c?.sub ? send(200, user(c.sub, c.is_anonymous)) : send(401, { message: 'no user' });
       const as = (fn) => oneAtATime(async () => { if (c?.sub) await actAs(db, c.sub, { anonymous: !!c.is_anonymous }); else await db.exec("reset role; set request.jwt.claims = ''; set role anon"); return fn(); });
       if (path.startsWith('/rest/v1/rpc/')) { const r = await (await oneAtATime(() => rpc(path.slice(13), body())))(as); return send(r.status, r.body); }
@@ -78,8 +90,8 @@ createServer(async (req, res) => {
     }
     const file = normalize(join(ROOT, decodeURIComponent(url.pathname), url.pathname.endsWith('/') ? 'index.html' : ''));
     if (!file.startsWith(ROOT)) return send(403);
-    let data = readFileSync(file);
-    if (file.endsWith('/web/js/config.js')) data = `export const SUPABASE_URL = 'http://localhost:${PORT}';\nexport const SUPABASE_ANON_KEY = 'test-anon-key';\n`;
+    if (file.endsWith('/web/files.json')) return send(200, listed ||= appFiles(join(ROOT, 'web'), online));
+    const data = online(file);
     res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }); res.end(data);
   } catch (e) { send(e.code === 'ENOENT' ? 404 : 400, { code: e.code || 'P0001', message: e.message }); }
 }).listen(PORT, () => console.log(`ready on ${PORT}`));

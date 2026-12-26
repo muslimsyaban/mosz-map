@@ -1,0 +1,29 @@
+name: iPhone E2E
+on:
+  workflow_dispatch:
+  push:
+    branches: [tahap2a]
+    paths: ['web/**', 'scripts/iphone-e2e.mjs', '.github/workflows/iphone-e2e.yml']
+permissions: { contents: read }
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      # the rock mass app is served from its own repo's code, unchanged, at web/rockmass (spec: same code, not a copy)
+      - uses: actions/checkout@v4
+        with: { repository: muslimsyaban/rockmass, path: web/rockmass }
+      - run: rm -rf web/rockmass/.git
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: The driver that touches the simulator's screen, built by Appium
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view -R appium/WebDriverAgent --json tagName,assets --jq '.tagName, .assets[].name'
+          gh release download -R appium/WebDriverAgent --pattern '*Sim*arm64*' --dir wda && ls -la wda && for z in wda/*.zip; do unzip -q "$z" -d wda; done; ls wda
+      - run: node scripts/iphone-e2e.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone-screens, path: 'iphone-*.png', if-no-files-found: ignore }

@@ -2,6 +2,8 @@ import { $, esc, setBar, fmtTime } from '../ui.js';
 import { VERSION } from '../version.js';
 import { latestRelease, isNewer } from '../update.js';
 import { recorder } from '../gps.js';
+import { siapHtml, siapMounted, siapActions, iphoneHtml } from './siap.js';
+import { isIphone } from '../offline.js';
 
 const updater = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Updater : null);
 const APK = 'https://github.com/muslimsyaban/mosz-map/releases/latest/download/mosz-map.apk';
@@ -9,10 +11,10 @@ let found = null, busy = false;
 
 export function pembaruanView(ctx) {
   setBar('Pembaruan', ctx.me ? '' : '#/kode');
-  if (!updater()) return `<div class="narrow"><h1>Pembaruan</h1>
-    <p class="lead">Versi web selalu yang terbaru setiap kali halaman dimuat ulang.</p>
-    <button class="btn primary" data-act="up-reload">Muat ulang</button>
-    <p class="hint">Untuk HP atau tablet Android: <a class="link" href="${APK}">unduh aplikasi</a>.</p></div>`;
+  if (!updater()) return `<div class="narrow"><h1>Pembaruan</h1>${iphoneHtml(ctx)}${siapHtml()}
+    <section><h2>Versi web</h2><p>Yang terbuka sekarang ${esc(VERSION)}. Muat ulang untuk memakai yang terbaru.</p>
+    <button class="btn" data-act="up-reload">Muat ulang</button>
+    ${isIphone() ? '' : `<p class="hint">Untuk HP atau tablet Android: <a class="link" href="${APK}">unduh aplikasi</a>.</p>`}</section></div>`;
   return `<div class="narrow"><h1>Pembaruan</h1>
     <p class="lead">Versi terpasang: <b>${esc(VERSION)}</b></p>
     <p id="up-state" role="status">Mengecek versi terbaru...</p>
@@ -20,10 +22,11 @@ export function pembaruanView(ctx) {
     <div id="up-bar" class="progress" hidden><span></span></div>
     <p class="msg" id="up-msg" role="status"></p>
     <button class="btn" data-act="up-check">Cek lagi</button>
-    <p class="hint">Titik, track, peta, dan bacaan di HP ini tetap ada setelah diperbarui.</p></div>`;
+    <p class="hint">Titik, track, peta, dan bacaan di HP ini tetap ada setelah diperbarui.</p>${ctx.me ? siapHtml() : ''}</div>`;
 }
 
-export async function pembaruanMounted() {
+export async function pembaruanMounted(ctx) {
+  if ($('siap')) siapMounted(ctx);
   if (!updater() || !$('up-state')) return;
   $('up-state').textContent = 'Mengecek versi terbaru...';
   try { found = await latestRelease(window.fetch.bind(window), localStorage); } catch { found = null; }
@@ -40,8 +43,9 @@ const WHY = {
   NOT_ALLOWED: 'Android belum mengizinkan mosz map memasang aplikasi. Tekan Perbarui sekarang lagi, lalu nyalakan izinnya.',
 };
 export const pembaruanActions = {
+  ...siapActions,
   'up-reload'() { location.reload(); },
-  'up-check'() { if (!busy) pembaruanMounted(); },
+  'up-check'(ctx) { if (!busy) pembaruanMounted(ctx); },
   async 'up-go'() {
     if (busy || !found) return;
     const say = (t) => { const m = $('up-msg'); if (m) m.textContent = t; };
