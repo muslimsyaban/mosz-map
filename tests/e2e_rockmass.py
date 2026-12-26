@@ -51,6 +51,8 @@ async def run():
         await frame.locator('text=Tambah kekar manual').click()
         f = pg.frame(url=lambda u: 'rockmass/index.html' in u)
         await f.wait_for_function("location.hash.includes('/j/')")
+        # two fingers in there would enlarge the whole page on an iPhone, and the map gives no way back
+        assert await f.evaluate("(() => { const e = new Event('gesturestart', { bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return [e.defaultPrevented, getComputedStyle(document.documentElement).touchAction]; })()") == [True, 'pan-x pan-y']
         # enter dip direction / dip like a user
         await f.fill('input[data-orient=j][data-part=a]', '120')
         await f.fill('input[data-orient=j][data-part=b]', '60')

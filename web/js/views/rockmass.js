@@ -31,7 +31,8 @@ export async function rockmassMounted(ctx) {
   if (!$('rm-frame')) return; // the user left meanwhile
   open = { ctx, f, entry: `#/st/${encodeURIComponent(st.id)}` };
   setBar(`Rock mass ${f.name || st.id}`, '#/peta');
-  $('rm-frame').src = `rockmass/index.html${open.entry}`;
+  const fr = $('rm-frame'); fr.src = `rockmass/index.html${open.entry}`;
+  fr.onload = () => { const d = fr.contentDocument; d.documentElement.style.touchAction = 'pan-x pan-y'; d.addEventListener('gesturestart', (e) => e.preventDefault()); }; // as in our own pages: an enlarged page cannot be made small again on the map
 }
 
 // Back: inside the rock mass pages first (to the station), then out to the map
