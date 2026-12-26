@@ -55,7 +55,7 @@ async def run():
         await pg.click('[data-act=save]'); await on_map()
         await form(); await pg.fill('#e', '576861.4'); await pg.fill('#n', '129615.0'); await pg.fill('#note', 'salah tekan'); await pg.click('[data-act=save]'); await on_map()
         assert await pg.evaluate("document.body.classList.contains('q-wait')")  # the dot on the menu button
-        await pg.click('.corner'); assert (await pg.inner_text('#q')).split() == ['2', 'belum', 'terkirim'], await pg.inner_text('#q')
+        await pg.click('.corner'); await pg.wait_for_selector('#q', state='visible'); assert (await pg.inner_text('#q')).split() == ['2', 'belum', 'terkirim'], await pg.inner_text('#q')
         wrong = await pg.evaluate("JSON.parse(localStorage.gp_outbox).find((f) => f.note === 'salah tekan').id")
         await form(f'#/catat?id={wrong}'); await pg.click('[data-act=remove]'); await pg.click('[data-ask=yes]'); await on_map()
         await pg.click('.corner'); await pg.click('#nav >> text=Status kirim'); await pg.wait_for_selector('text=Belum terkirim'); assert 'retakan crest' in await pg.inner_text('#list')
