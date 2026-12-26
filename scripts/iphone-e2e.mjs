@@ -97,7 +97,12 @@ try {
   // 2. from its icon: signed in, the map says what is missing, one button fetches it
   await wda('POST', '/wda/homescreen'); await sleep(1500); shot('layar-utama'); await openIcon(); await need(has('Peta lapangan tim geoteknik'), 200000); shot('dari-ikon');
   check(!(await find(named('Pasang di iPhone dulu'), 1500)), 'opened from the icon the page no longer asks to be put on the Home Screen');
-  await tap('type == "XCUIElementTypeTextField"'); await sleep(1500); await S('POST', '/wda/keys', { value: [...'budi'] }).catch((e) => console.log('  keys:', e.message)); await sleep(800); shot('ketik'); console.log('  typed:', await seen());
+  const field = await tap('type == "XCUIElementTypeTextField"'); await sleep(1500);
+  for (let i = 0; i < 6; i++) { // a busy phone loses letters
+    await S('POST', '/wda/keys', { value: [...'budi'], frequency: 4 }).catch((e) => console.log('  keys:', e.message)); await sleep(1500); const v = await S('GET', `/element/${field}/attribute/value`).catch(() => ''); if (v === 'budi') break;
+    console.log('  typed only:', v); await S('POST', `/element/${field}/clear`, {}).catch(() => {}); await sleep(1500);
+  }
+  await sleep(800); shot('ketik'); console.log('  typed:', await seen());
   await S('POST', '/wda/keys', { value: ['\n'] }); await allow(); // the keyboard lies over Masuk: its own Enter signs in
   await need(has('Belum bisa dibuka tanpa sinyal'), 200000); await sleep(1500); await allow(); shot('peta'); await tap(has('Belum bisa dibuka tanpa sinyal')); await need(named('Unduh semua data'), 20000); shot('belum');
   await tap('Unduh semua data'); await need(has('Siap dipakai tanpa sinyal'), 300000); await sleep(4500); shot('siap'); console.log('  ready:', await seen());
