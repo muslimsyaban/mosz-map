@@ -60,7 +60,7 @@ async function work(ctx, job) {
   say('Menghubungi server...'); document.querySelectorAll('#siap button').forEach((b) => { b.disabled = true; });
   const lock = await navigator.wakeLock?.request('screen').catch(() => null); // a phone that goes to sleep stops the download
   let end;
-  try { end = await job(say); toast(end); } catch (e) { end = e.code === 'offline' ? 'Sinyal terputus. Yang sudah masuk tetap tersimpan, ketuk lagi untuk melanjutkan.' : e.message || 'Belum bisa diunduh. Coba lagi.'; toast(end); }
+  try { end = await job(say); toast(end); } catch (e) { console.error(e); end = e.code === 'offline' ? 'Sinyal terputus. Yang sudah masuk tetap tersimpan, ketuk lagi untuk melanjutkan.' : e.message || 'Belum bisa diunduh. Coba lagi.'; toast(end); }
   finally { lock?.release().catch(() => {}); busy = ''; await draw(ctx); server = (await ctx.api.surfaces().catch(() => null)) || server; await draw(ctx); }
 }
 export const siapActions = {

@@ -11,16 +11,19 @@ const run = async (store, mode, fn) => {
   return new Promise((ok, fail) => {
     const tx = db.transaction(store, mode); let out;
     Promise.resolve(fn(tx.objectStore(store))).then((v) => { out = v; });
-    tx.oncomplete = () => ok(out); tx.onerror = () => fail(tx.error); tx.onabort = () => fail(tx.error);
+    tx.oncomplete = () => ok(out); tx.onerror = tx.onabort = () => fail(tx.error || new Error('Penyimpanan perangkat ini menolak datanya.')); // Safari can refuse without a reason
   });
 };
 const req = (r) => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 
-export const putTiles = (entries) => run('tiles', 'readwrite', (s) => { for (const [k, blob] of entries) s.put(blob, k); });
-export const getTile = (key) => run('tiles', 'readonly', (s) => req(s.get(key)));
+// Pictures and PDFs are kept as bytes, not as Blobs: Safari's database refuses Blobs or breaks on them (webkit.org/b/268037, webkit.org/b/292142). What older versions kept is still a Blob.
+export const bytesOf = async (blob) => ({ buf: await blob.arrayBuffer(), type: blob.type });
+export const blobOf = (x) => (x?.buf ? new Blob([x.buf], { type: x.type }) : x);
+export async function putTiles(entries) { const rows = await Promise.all(entries.map(async ([k, blob]) => [k, await bytesOf(blob)])); return run('tiles', 'readwrite', (s) => { for (const [k, x] of rows) s.put(x, k); }); }
+export const getTile = async (key) => blobOf(await run('tiles', 'readonly', (s) => req(s.get(key))));
 export const tileKeys = () => run('tiles', 'readonly', (s) => req(s.getAllKeys()));
-export const putPdf = (id, blob) => run('pdfs', 'readwrite', (s) => { s.put(blob, id); });
-export const getPdf = (id) => run('pdfs', 'readonly', (s) => req(s.get(id)));
+export async function putPdf(id, blob) { const x = await bytesOf(blob); return run('pdfs', 'readwrite', (s) => { s.put(x, id); }); }
+export const getPdf = async (id) => blobOf(await run('pdfs', 'readonly', (s) => req(s.get(id))));
 export const saveMap = (meta) => run('maps', 'readwrite', (s) => { s.put(meta); });
 export const listMaps = async () => (await run('maps', 'readonly', (s) => req(s.getAll()))).sort((a, b) => b.created - a.created);
 // remove a map's tiles at zoom fromZ and closer (detail drawn while viewing); the overview stays

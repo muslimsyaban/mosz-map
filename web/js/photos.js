@@ -1,4 +1,5 @@
 // Photos of a point or line. They stay on this phone (agreed: the server is for data); in the APK the camera's own file also goes to the gallery.
+import { bytesOf, blobOf } from './tilestore.js';
 let dbp = null;
 const open = () => (dbp ||= new Promise((ok, no) => {
   const r = indexedDB.open('mosz-photos', 1);
@@ -7,10 +8,10 @@ const open = () => (dbp ||= new Promise((ok, no) => {
 }));
 const run = async (mode, fn) => {
   const tx = (await open()).transaction('photos', mode), q = fn(tx.objectStore('photos'));
-  return new Promise((ok, no) => { tx.oncomplete = () => ok(q.result); tx.onerror = tx.onabort = () => no(tx.error); });
+  return new Promise((ok, no) => { tx.oncomplete = () => ok(q.result); tx.onerror = tx.onabort = () => no(tx.error || new Error('Penyimpanan perangkat ini menolak fotonya.')); });
 };
-export const photosOf = async (fid) => (await run('readonly', (s) => s.index('fid').getAll(fid))).sort((a, b) => a.t - b.t);
-export const savePhoto = (p) => run('readwrite', (s) => s.put(p)); // { id, fid, t, blob }
+export const photosOf = async (fid) => (await run('readonly', (s) => s.index('fid').getAll(fid))).map(({ buf, type, ...p }) => (buf ? { ...p, blob: blobOf({ buf, type }) } : p)).sort((a, b) => a.t - b.t);
+export async function savePhoto({ blob, ...p }) { const x = await bytesOf(blob); return run('readwrite', (s) => s.put({ ...p, ...x })); } // { id, fid, t, blob }
 export const deletePhoto = (id) => run('readwrite', (s) => s.delete(id));
 
 // 1600 px on the long side: enough for a report slide, about 400 kB instead of the camera's 5 to 12 MB
