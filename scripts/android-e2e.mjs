@@ -525,7 +525,7 @@ check(await tapEl('.corner'), 'tapped the menu in the corner of the map'); await
 sh('adb exec-out screencap -p > emu-menu.png'); check(await js("document.querySelector('#q').textContent.trim() === '1 belum terkirim'"), 'the menu says how many wait');
 check(await tapEl('#nav a[href="#/kirim"]'), 'tapped Status kirim'); await until("!!document.querySelector('[data-act=sync-now]')", 10000); await sleep(600);
 check(await tapEl('[data-act=sync-now]'), 'tapped Sinkronkan sekarang'); await until("/Sinyal belum cukup/.test(document.querySelector('#toast').textContent)", 15000); check(true, 'without signal it says so');
-await js("window.__memoryApi.offline = false"); await sleep(3500); check(await tapEl('[data-act=sync-now]'), 'tapped it again with signal'); await until("/1 data terkirim/.test(document.querySelector('#toast').textContent)", 20000);
+await js("window.__memoryApi.offline = false"); await sleep(3500); check(await tapEl('[data-act=sync-now]'), 'tapped it again with signal'); await until("/1 data terkirim|Sudah sinkron/.test(document.querySelector('#toast').textContent)", 20000); // the app also sends by itself every minute and may have been first
 const top1 = await js("[...document.querySelectorAll('.log li')][0]?.innerText.replace(/\\s+/g, ' ')"); check(/^\d\d[.:]\d\d R-01 Rembesan air, .*Baru$/.test(top1 || ''), `history, newest first (${top1})`);
 sh('adb exec-out screencap -p > emu-sinkron.png'); await back(); check((await js('location.hash')) === '#/peta' && !(await js("document.body.classList.contains('q-wait')")), 'back on the map, no dot left');
 
