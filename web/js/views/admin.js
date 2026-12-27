@@ -1,10 +1,11 @@
-import { $, esc, setBar, toast, ask, today, fmtTime, PITS } from '../ui.js';
+import { $, esc, setBar, toast, ask, today, fmtTime, copyText, PITS, READONLY } from '../ui.js';
 import { badge, icon } from '../icons.js';
 import { TYPE_COLORS, polygonArea } from '../maplayers.js';
 import { isOutline, limitRings, clipSurface, clipDesign, knownRows, boxOf, OUTSIDE } from '../pitlimit.js';
 import { KIND_COLOR } from './instrumen.js';
 import { buildBackup } from '../backup.js';
 import { download } from '../export.js';
+import { isWeb } from '../offline.js';
 
 const ROLES = [['supervisor', 'Supervisor'], ['anggota', 'Anggota'], ['tamu', 'Tamu (hanya lihat)'], ['kantor', 'Kantor (lihat dan ekspor)']];
 const roleLabel = (r) => (r === 'admin' ? 'Admin' : ROLES.find((x) => x[0] === r)?.[1] || r);
@@ -56,12 +57,12 @@ export async function anggotaView(ctx) {
       <div class="m-name"><b>${name}</b><small>${devs.length ? `${devs.length} perangkat, sinkron ${fmtTime(last)}` : 'Belum pernah masuk'}</small></div>
       <label><span class="cap">Peran</span><select data-change="role" data-id="${m.id}" aria-label="Peran ${name}">${ROLES.map(([v, t]) => `<option value="${v}"${v === m.role ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <label><span class="cap">Akses pit</span><select data-change="pit" data-id="${m.id}" aria-label="Akses pit ${name}">${['Semua', ...PITS].map((p) => `<option${pitLabel(m.pits) === p ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
-      <div class="m-code"><span class="cap">Username atau kode</span>${mc.map((c) => `<span class="code${c.active ? '' : ' off'}">${esc(c.code)}${c.has_password ? '<small>pakai password</small>' : ''}${c.active ? '' : '<small>nonaktif</small>'}</span>`).join('') || `<button type="button" class="btn small primary" data-act="issue" data-id="${m.id}">Buat kode</button>`}</div>
+      <div class="m-code"><span class="cap">Username atau kode</span>${mc.map((c) => `<span class="code${c.active ? '' : ' off'}">${esc(c.code)}${c.has_password ? '<small>pakai password</small>' : ''}${c.active ? '' : '<small>nonaktif</small>'}</span>${c.active && !c.has_password && READONLY.includes(m.role) ? `<button type="button" class="btn small" data-act="link" data-code="${esc(c.code)}">Salin link</button>` : ''}`).join('') || `<button type="button" class="btn small primary" data-act="issue" data-id="${m.id}">Buat kode</button>`}</div>
       <button type="button" class="ib" data-act="row-open" aria-expanded="false" aria-label="Atur ${name}">${icon('more')}</button>
       <div class="m-panel">${mc.map((c) => `<div><span class="code${c.active ? '' : ' off'}">${esc(c.code)}</span><span class="btns">${c.active ? `<button type="button" class="btn small" data-act="code-pw" data-code="${esc(c.code)}">${c.has_password ? 'Ganti password' : 'Beri password'}</button><button type="button" class="btn small" data-act="revoke" data-code="${esc(c.code)}">Nonaktifkan</button>` : ''}<button type="button" class="btn small danger" data-act="code-del" data-code="${esc(c.code)}">Hapus</button></span></div>`).join('')}
         <div class="btns">${mc.some((c) => c.active) ? `<button type="button" class="btn small" data-act="replace" data-id="${m.id}">Ganti kode</button>` : mc.length ? `<button type="button" class="btn small" data-act="issue" data-id="${m.id}">Buat kode</button>` : ''}<button type="button" class="btn small danger" data-act="member-del" data-id="${m.id}" data-name="${name}">Hapus anggota</button></div></div></li>`;
   }).join('');
-  return shell('#/admin', `<div class="head"><div><h1>Anggota</h1><p class="lead">Username atau kode cukup dimasukkan sekali di HP anggota. Tamu hanya melihat, Kantor melihat dan mengekspor.</p></div><button type="button" class="btn" data-act="backup">${icon('down', 18)}Unduh cadangan</button></div>
+  return shell('#/admin', `<div class="head"><div><h1>Anggota</h1><p class="lead">Username atau kode cukup dimasukkan sekali di HP anggota. Tamu hanya melihat, Kantor melihat dan mengekspor. <b>Salin link</b> membuka Live tanpa login, jadi siapa pun yang mendapat link itu bisa melihat datanya.</p></div><button type="button" class="btn" data-act="backup">${icon('down', 18)}Unduh cadangan</button></div>
     <div class="addrow"><input id="new-name" placeholder="Nama anggota baru" aria-label="Nama anggota baru" autocomplete="off">
       <select id="new-role" aria-label="Peran">${ROLES.map(([v, t]) => `<option value="${v}"${v === 'anggota' ? ' selected' : ''}>${t}</option>`).join('')}</select>
       <select id="new-pit" aria-label="Akses pit">${['Semua', ...PITS].map((p) => `<option value="${p}">${p === 'Semua' ? 'Semua pit' : `Pit ${p}`}</option>`).join('')}</select>
@@ -81,6 +82,8 @@ export const anggotaActions = {
     const chosen = await askCode(); if (chosen === null) return;
     try { const c = await ctx.api.issueCode(el.dataset.id, chosen); toast(`Kode baru ${c}`); ctx.render(); } catch (e) { toast(e.message); }
   },
+  // from the APK too the link must lead to the web
+  link(ctx, el) { return copyText(`${isWeb() ? location.href.split('#')[0] : 'https://muslimsyaban.github.io/mosz-map/'}#/buka/${el.dataset.code}`); },
   async replace(ctx, el) {
     if (!(await ask('Ganti kode?', { text: 'Kode lama dinonaktifkan, dan perangkat yang memakainya harus masuk lagi dengan kode baru.', ok: 'Lanjut' }))) return;
     const chosen = await askCode(); if (chosen === null) return;
@@ -115,7 +118,7 @@ export const anggotaActions = {
   },
 };
 export const anggotaChanges = {
-  async role(ctx, el) { const m = (await ctx.api.members()).find((x) => x.id === el.dataset.id); await ctx.api.updateMember(m.id, { ...m, role: el.value }); toast('Peran disimpan'); },
+  async role(ctx, el) { const m = (await ctx.api.members()).find((x) => x.id === el.dataset.id); await ctx.api.updateMember(m.id, { ...m, role: el.value }); toast('Peran disimpan'); ctx.render(); },
   async pit(ctx, el) { const m = (await ctx.api.members()).find((x) => x.id === el.dataset.id); await ctx.api.updateMember(m.id, { ...m, pits: pitsOf(el.value) }); toast('Akses pit disimpan'); },
 };
 

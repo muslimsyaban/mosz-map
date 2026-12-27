@@ -28,6 +28,15 @@ with Server(8903) as s, sync_playwright() as p:
     g = page(); sign_in(g, 'operasi'); g.wait_for_function("location.hash === '#/data'"); g.context.close()
     g = page('#/live'); sign_in(g, 'operasi'); g.wait_for_selector('#lv-list .lvrow'); assert hash_of(g) == '#/live'; ready(g); assert not g.evaluate('window.__gpsAsked'), 'a screen to look at does not ask where you are'
 
+    # ---- a link that needs no signing in: straight to Live, only to look, and it does not push out who is signed in already
+    s.person('Pimpinan', 'tamu', 'gam7k3pq9xd'); s.person('Pimpinan 2', 'tamu', 'link2'); role = "import('./js/config.js').then(() => JSON.parse(localStorage.gp_me).name)"
+    v = page('#/buka/GAM-7K3P-Q9XD'); v.wait_for_selector('#lv-list .lvrow'); assert hash_of(v) == '#/live' and v.evaluate(role) == 'Pimpinan' and v.locator('#code').count() == 0; ready(v); shot(v, 'link')
+    v.evaluate("location.hash = '#/peta'"); v.wait_for_selector('#center-chip'); assert v.locator('[data-act=plus]').count() == 0, 'nothing to add for a viewer'
+    v.goto('about:blank'); v.goto(U + '#/buka/GAM-7K3P-Q9XD'); v.wait_for_selector('#lv-list .lvrow'); v.evaluate("location.hash = '#/buka/link2'"); v.wait_for_function(f"{role}.then((n) => n === 'Pimpinan 2')"); v.wait_for_selector('#lv-list .lvrow')
+    s.sql("select revoke_code('gam7k3pq9xd')", who='admin'); v.evaluate("location.hash = '#/buka/GAM-7K3P-Q9XD'"); v.wait_for_selector('text=Link ini sudah tidak berlaku'); v.context.close()
+    v = page('#/buka/joko'); v.wait_for_selector('text=Link ini sudah tidak berlaku'); v.goto(U + '#/peta'); v.wait_for_selector('#code'); v.context.close()  # a code that may write is no link
+    v = page(); sign_in(v, 'budi'); v.wait_for_selector('#center-chip'); v.evaluate("location.hash = '#/buka/link2'"); v.wait_for_selector('#lv-list .lvrow'); assert v.evaluate(role) == 'Budi Santoso'; v.context.close()
+
     # ---- the latest: summary, warning, and a map that shows what the list shows
     t = g.inner_text('#lv-head h1').replace('\n', ' '); assert re.match(r'Hari ini 2 titik, 1 garis, dan \d bacaan dari 2 orang', t), t; assert 'CM_P6_01' in g.inner_text('.lv-warn')
     assert names(g)[0] == 'Rembesan HW blok 6' and 'Culvert C3 tersumbat' in names(g) and 'Pengamatan' in names(g), 'a point without a name goes by its type'; shot(g, 'latest')

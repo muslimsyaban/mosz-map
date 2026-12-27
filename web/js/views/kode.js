@@ -1,4 +1,4 @@
-import { $, esc, setBar, toast } from '../ui.js';
+import { $, esc, setBar, toast, READONLY } from '../ui.js';
 import { isIphone, onHomeScreen } from '../offline.js';
 
 export function kodeView(ctx) {
@@ -17,6 +17,24 @@ export function kodeView(ctx) {
     <p class="hint">Username atau kode diberikan admin geotek. Cukup sekali di perangkat ini.</p>
     <div class="links"><a class="link" href="#/masuk-admin">Masuk sebagai admin</a><a class="link" href="#/pembaruan">Pembaruan aplikasi</a></div>
   </div></div>`;
+}
+
+// #/buka/<code>: a link that signs a viewer in and opens Live, for people who should not have to type anything.
+// It never takes the place of a login someone typed, only of an older link.
+export async function bukaView(ctx, [, code]) {
+  setBar('mosz map'); document.body.classList.add('bare');
+  const old = localStorage.getItem('gp_link'), page = (title, text) => `<div class="narrow"><h1>${title}</h1><p class="lead">${text}</p><div class="btns"><button class="btn primary" data-act="retry">Coba lagi</button></div></div>`;
+  if (!ctx.me || (old && old !== code)) {
+    try {
+      const me = await ctx.api.redeem(decodeURIComponent(code), 'Lewat link', '');
+      if (!READONLY.includes(me.role)) { await ctx.api.signOut(); throw new Error('nonaktif'); } // made for looking only; the role may have been changed since
+      ctx.setMe(me); localStorage.setItem('gp_link', code); await ctx.types();
+    } catch (e) {
+      return e.code === 'offline' ? page('Belum tersambung', 'Butuh internet untuk membuka link ini.')
+        : /tidak dikenal|nonaktif|tidak aktif|password/i.test(e.message) ? page('Link ini sudah tidak berlaku', 'Minta link baru ke tim geoteknik.') : page('Belum bisa dibuka', esc(e.message || ''));
+    }
+  }
+  location.replace('#/live'); return '<p class="loading" role="status">Memuat...</p>';
 }
 
 let busy = false;

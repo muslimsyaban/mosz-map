@@ -8,7 +8,7 @@ import { createSentLog } from './sentlog.js';
 import { $, esc, toast, banner, ask, READONLY } from './ui.js';
 import { icon } from './icons.js';
 import { VERSION } from './version.js';
-import { kodeView, kodeActions } from './views/kode.js';
+import { kodeView, kodeActions, bukaView } from './views/kode.js';
 import { catatView, catatMounted, catatActions } from './views/catat.js';
 import { kirimView, kirimActions } from './views/kirim.js';
 import { dataView, dataMounted, dataActions, dataChanges } from './views/data.js';
@@ -34,7 +34,7 @@ const readq = createReadingQueue(queue, api, (e) => { keepInst(ctx, e); sentLog.
 // who uses this phone and what they may fill in stays on the phone, so the app opens with no signal
 const kept = (k) => { try { return JSON.parse(store.get(k)); } catch { return null; } };
 let me = kept('me'), typesCache = me && kept('types'), checkedAt = 0, notice = '';
-const routes = [];
+const routes = [], LINK = /^#\/buka\/([^/?]+)$/;
 export const addRoute = (re, view, actions = {}, mounted, changes = {}) => routes.push({ re, view, actions, mounted, changes });
 
 const ctx = {
@@ -42,7 +42,7 @@ const ctx = {
   get me() { return me; },
   get notice() { return notice; }, // why the sign-in page is showing, when it was not the person's own choice
   setMe(m) {
-    if (m?.member_id !== me?.member_id) { featureCache.clear(); ['types', 'inst', 'names', 'sentlog'].forEach(store.remove); typesCache = null; }
+    if (m?.member_id !== me?.member_id) { featureCache.clear(); ['types', 'inst', 'names', 'sentlog', 'link'].forEach(store.remove); typesCache = null; }
     me = m; notice = ''; if (m) store.set('me', JSON.stringify(m)); else store.remove('me');
     showStatus();
   },
@@ -112,6 +112,7 @@ function showStatus() {
 }
 
 addRoute(/^#\/kode$/, kodeView, kodeActions);
+addRoute(LINK, bukaView);
 addRoute(/^#\/catat(\?.*)?$/, catatView, catatActions, catatMounted);
 addRoute(/^#\/peta$/, petaView, petaActions, petaMounted);
 addRoute(/^#\/live$/, liveView, liveActions, liveMounted, liveChanges);
@@ -136,10 +137,10 @@ const OPEN = ['#/kode', '#/masuk-admin'];
 async function render() {
   const hash = location.hash || '#/';
   if (hash === '#/') { const to = (me && wanted) || home(); if (me) wanted = ''; return location.replace(to); }
-  if (!me && !OPEN.includes(hash) && hash !== '#/pembaruan') { wanted = hash === '#/live' ? hash : ''; return location.replace('#/kode'); } // a link to Live sent to someone still opens Live once they have signed in
+  if (!me && !OPEN.includes(hash) && hash !== '#/pembaruan' && !LINK.test(hash)) { wanted = hash === '#/live' ? hash : ''; return location.replace('#/kode'); } // a link to Live sent to someone still opens Live once they have signed in
   if (me && OPEN.includes(hash)) return location.replace(home()); // Back past the login page lands home
   cameBack = stepped || hash === trail[trail.length - 2]; stepped = false;
-  if (hash === trail[trail.length - 2]) trail.pop(); else if (hash !== trail[trail.length - 1]) trail.push(hash); // a link to the page we came from is a step back
+  if (hash === trail[trail.length - 2]) trail.pop(); else if (hash !== trail[trail.length - 1] && !LINK.test(hash)) trail.push(hash); // a link to the page we came from is a step back
   const r = routes.find((x) => x.re.test(hash)) || routes[0], turn = ++drawing;
   current = r;
   unmountMap(); document.body.classList.remove('fullmap', 'bare', 'sheet-open'); drawNav(hash);
