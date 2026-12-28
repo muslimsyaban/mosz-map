@@ -91,6 +91,7 @@ async function openPhoto(ctx, el) {
   if (go === 'extra') {
     if (!(await ask('Hapus foto ini dari aplikasi?', { text: p.path ? 'Foto ini juga hilang dari server, untuk semua orang.' : '', ok: 'Hapus', danger: true }))) return;
     if (p.path && !(await ctx.api.removePhotos([p.path]))) return toast('Foto di server hanya bisa dihapus pengirimnya, supervisor, atau admin');
+    if (p.path) heard.set(fid, (heard.get(fid) || []).filter((x) => x !== p.path));
     ctx.photoq.remove(p.id); await deletePhoto(p.id); fillPhotos(ctx, fid);
   } else if (go) await sharePhoto(`${name} ${new Date(p.t).toISOString().slice(0, 10)}.jpg`, p.blob);
 }

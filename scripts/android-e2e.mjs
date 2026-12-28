@@ -254,6 +254,19 @@ const relief = await js(`(async () => {
 })()`);
 check(relief > 1000, `relief tile drawn in this WebView (${relief} shaded pixels)`);
 
+// 4c2. an orthophoto from the phone's own Download folder: an ECW, then a GeoTIFF; decoded in this WebView's workers and drawn where its coordinates say
+const ortho = async (file, name) => {
+  await js("document.querySelector('#sheet [data-act=close]')?.click()"); await until("document.querySelector('#sheet').hidden", 5000); await tapEl('[data-act=layers]'); await until("!document.querySelector('#sheet').hidden && !!document.querySelector('[data-act=ortho-pick]')", 15000); await sleep(700);
+  check(await tapEl('[data-act=ortho-pick]'), 'tapped Ortho ECW/TIFF'); await pickInAndroid(file); await until("/siap dipakai|bukan|tidak|gagal|rusak/i.test(document.querySelector('#layer-msg')?.textContent || '')", 60000);
+  const said = await js("document.querySelector('#layer-msg').textContent"); check(said.startsWith(`${name} siap dipakai`), `ortho opened (${said})`); await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(900);
+};
+const orthoAt = (e, n) => js(`(async () => { const [{ listMaps }, { orthoTile }, { lonLatToPixel }, { fromUtm50 }] = await Promise.all([import('./js/tilestore.js'), import('./js/ortho.js'), import('./js/pdfgeo.js'), import('./js/utm.js')]);
+  const m = (await listMaps())[0], p = fromUtm50(${e}, ${n}), [x, y] = lonLatToPixel(p.lon, p.lat, 20), b = await orthoTile(m.id, 20, Math.floor(x / 256), Math.floor(y / 256)); if (!b) return 'no tile';
+  const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const g = c.getContext('2d'); g.drawImage(b, 0, 0); return [...g.getImageData(Math.floor((x % 256) * b.width / 256), Math.floor((y % 256) * b.height / 256), 1, 1).data]; })()`);
+await ortho('emu-ortho.ecw', 'emu-ortho'); const cross = await orthoAt(576451.2 + 3, 130048.8), beside = await orthoAt(576451.2 + 3, 130048.8 + 2); check(cross[0] > 170 && cross[1] < 90 && cross[2] < 90 && !(beside[0] > 170 && beside[1] < 90), `the red cross of the ECW lies where it should (${cross}, beside it ${beside})`);
+sh('adb exec-out screencap -p > emu-ortho.png');
+await ortho('emu-foto.tif', 'emu-foto'); const mean = await orthoAt(576422, 130085); check(mean[3] === 255 && mean[0] > 60, `the GeoTIFF lies where it should (${mean})`);
+
 // 4d. rock mass at a point: the rock mass app (its own code) in a frame, station tied to the point, Back key, sync
 await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');
   const m = (await api.codes()).find((c) => c.code === 'GAM-7K3P-Q9XD').member_id; await api.setPermission(m, 'rockmass', true, true);
@@ -308,6 +321,8 @@ await until("window.__map && window.__map.loaded() && !!window.__map.getLayer('i
 if (await js("document.querySelector('#btn-follow')?.classList.contains('on')")) await tapEl('#btn-follow'); // stop following GPS, as a finger pan would
 await js(`(() => { const p = window.__fromUtm(577000, 129300); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()`);
 await sleep(2000);
+const shownInst = () => js("window.__map.queryRenderedFeatures({ layers: ['inst'] }).map((f) => f.properties.iid)"), instTab = async () => { await tapEl('[data-act=layers]'); await until("!!document.querySelector('#sheet [data-tab=inst]')", 15000); await sleep(800); await tapEl('#sheet [data-tab=inst]'); await until("!!document.querySelector('#sheet [data-act=inst-vis]')", 15000); await sleep(500); };
+const none = await shownInst(); check(!none.length, `points only: the crack meter is not on the map yet (${none})`); await instTab(); check(await tapEl('#sheet [data-kind=crack]'), 'tapped Crack meter in Lapisan'); await sleep(600); await tapEl('#sheet [data-act=close]'); await sleep(1200); const some = await shownInst(); check(some.includes('CM_P6_01'), `now it is (${some})`);
 const mk = await js(`(() => { const p = window.__fromUtm(577000, 129300), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()`);
 await tapAt(mk.x, mk.y);
 await until("!!document.querySelector('#sheet form.reading')", 15000);
@@ -328,7 +343,7 @@ check(await tapEl('[data-act=layers]'), 'tapped Lapisan'); await until("!!docume
 check(await tapEl('#sheet [data-tab=inst]'), 'tapped the Instrumen tab'); await until("!!document.querySelector('#sheet [data-act=inst-vis]')", 15000);
 const tabsFit = await js("(() => { const r = document.querySelector('.ltabs'); return r.scrollWidth <= r.clientWidth + 1; })()");
 check(tabsFit, 'four tabs fit a 320 px screen');
-check(await tapEl('#sheet [data-act=inst-vis]'), 'tapped the first kind off');
+check(await tapEl('#sheet [data-act=inst-vis]'), 'tapped that kind off again');
 check(await js("!document.querySelector('#sheet [data-act=inst-vis]').checked && JSON.parse(localStorage.getItem('gp_layers')).instOff != null"), 'that kind is hidden');
 await tapEl('#sheet [data-act=inst-vis]'); await js("document.querySelector('#sheet [data-act=close]').click()"); await sleep(800);
 sh('adb exec-out screencap -p > emu-instrument.png');
@@ -452,7 +467,7 @@ await openInst('CM_P6_01'); await until("!!document.querySelector('#sh-chart svg
 check(await tapEl('#sh-chart [data-part=total]'), 'tapped Total off'); await sleep(500); check(await js("!document.querySelector('#sh-chart polyline') && document.querySelectorAll('#sh-chart rect').length === 3 && document.documentElement.scrollWidth <= innerWidth"), 'only the daily bars are left, and they fit the screen');
 await tapEl('#sh-chart [data-part=total]'); await openInst('CM_P6_02'); check(await tapEl('#sheet [data-act=inst-edit]'), 'tapped Ubah on my own instrument'); await until("!!document.querySelector('#active')", 10000); await sleep(600);
 await js("(() => { const s = document.querySelector('#active'); s.value = '0'; s.dispatchEvent(new Event('change', { bubbles: true })); })()"); /* the list is Android's own window */ check(await tapEl('#sheet [data-act=save]'), 'tapped Simpan'); await until("/Tidak aktif\\./.test(document.querySelector('#sheet').textContent)", 10000); await sleep(1500);
-const shownInst = () => js("window.__map.queryRenderedFeatures({ layers: ['inst'] }).map((f) => f.properties.iid)"), centred = () => js("(() => { const p = window.__fromUtm(577040, 129280); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()");
+const centred = () => js("(() => { const p = window.__fromUtm(577040, 129280); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()");
 check(await js("window.__memoryApi.instruments().then((l) => l.find((i) => i.id === 'CM_P6_02').active === false)"), 'the server knows it is not in use'); await tapEl('#sheet [data-act=close]'); await centred(); await sleep(1500); const seen1 = await shownInst(); check(seen1.includes('CM_P6_01') && !seen1.includes('CM_P6_02'), `gone from the map (${seen1})`);
 await openInst(''); check(await tapEl('#sheet [data-kind=xcrack]'), 'tapped Crack meter tidak aktif'); await sleep(900); await tapEl('#sheet [data-act=close]'); await sleep(1200); const seen2 = await shownInst(); check(seen2.includes('CM_P6_02'), `back on the map when asked for (${seen2})`); sh('adb exec-out screencap -p > emu-tidak-aktif.png');
 await js("location.hash = '#/data'"); await until("!!document.querySelector('#rows [data-act=edit]')", 15000); await sleep(600); check(await tapEl('#rows [data-act=edit]'), 'tapped the pencil in the table'); await until("!!document.querySelector('#sheet #note')", 10000); await sleep(700); sh('adb exec-out screencap -p > emu-data-ubah.png');
@@ -462,6 +477,7 @@ check(await tapEl('#sheet [data-act=edit-back]'), 'tapped its cross'); await sle
 await js("(() => { const p = window.__fromUtm(576960, 129330); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); return 1; })()"); await sleep(1000);
 await tapEl('[data-act=plus]'); await until("!!document.querySelector('.tile[data-type=pengamatan]')", 10000); await sleep(600); await tapEl('.tile[data-type=pengamatan]'); await until("!!document.querySelector('#save-photo')", 10000); await sleep(600);
 console.log('  camera apps:', sh('adb shell pm list packages | grep -i camera || true').replace(/\s+/g, ' '));
+check(await tapEl('#prio') && await js("document.querySelector('#prio').checked"), 'ticked Prioritas'); await sleep(500); sh('adb exec-out screencap -p > emu-prioritas.png');
 check(await tapEl('#save-photo'), 'tapped Foto in the form');
 let cam = false; for (let i = 0; i < 20 && !cam; i++) { await sleep(1000); cam = /camera/i.test(focused()); }
 check(cam, `Android's camera opens (${focused().split('\n')[0]})`);
@@ -476,8 +492,10 @@ const fotoOf = "window.__memoryApi.features().then(async (fs) => { const f = fs[
 const foto1 = await js(fotoOf); check(/,576960,1,true\]$/.test(foto1 || ''), `the picture is with the point (${foto1})`);
 const gal = sh('adb shell content query --uri content://media/external/images/media --projection relative_path:_display_name:_size | grep "mosz map" || true');
 check(/Pictures\/mosz map/.test(gal), `and in the phone's gallery (${gal})`);
+await until("window.__memoryApi.photos().then((l) => l.length === 1)", 30000); const up = await js("window.__memoryApi.photos().then((l) => l[0].size)"); check(up > 5000 && up <= 400000, `urgent: the photo went to the server by itself, ${Math.round(up / 1024)} KB`);
+const urgentOn = await js("window.__map.queryRenderedFeatures({ layers: ['urgent'] }).length"); check(urgentOn >= 1, `its red mark is on the map (${urgentOn})`);
 await tapAt(...Object.values(await js("(() => { const p = window.__fromUtm(576960, 129330), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()")));
-await until("document.querySelectorAll('.photos .ph img').length === 1", 15000);
+await until("document.querySelectorAll('.photos .ph img').length === 1", 15000); check(await js("!!document.querySelector('.photos i.ok') && /1 foto di server/.test(document.querySelector('.photos').textContent) && document.querySelector('.urgent .lvl').textContent === 'Prioritas'"), 'its window says Prioritas, and that the photo is on the server');
 check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); check(await pickPicture(), 'picked a picture in Android\'s own picker'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
 await sleep(600); sh('adb exec-out screencap -p > emu-foto.png');
 // two fingers on the photo enlarge the photo in its frame, never the screen around it; one finger moves it; Back closes it
@@ -518,6 +536,11 @@ await swipeEl('#sheet .sheet-head', w4.H * 0.25, 1500); check((await win()).stop
 check(await tapEl('#sheet [data-act=centre]') && JSON.stringify(await midMap()) === JSON.stringify(m2), 'tapped Dari tanda + di peta, the map has not moved'); check(await tapEl('#sheet [data-act=save]'), 'tapped Simpan'); await until("!!document.querySelector('#sheet .at')", 10000); await sleep(1500);
 const put = await js("window.__memoryApi.features().then((l) => { const f = l.find((x) => x.note === 'dicek'); return f && f.geom.coordinates; })"); check(!!put && Math.abs(put[0] - m2[0]) < 0.2 && Math.abs(put[1] - m2[1]) < 0.2 && (await win()).open, `the point is where the crosshair was, its window is open (${put} and ${m2})`);
 await swipeEl('#sheet .sheet-head', (await win()).H * 0.8, 1500); check(!(await win()).open, 'one long pull closes it');
+
+// 4w. Live, as the office sees it: the urgent point on top, with its photo from the server
+await js("location.hash = '#/live'"); await until("/Prioritas/.test(document.querySelector('.lv-warn button')?.textContent || '')", 20000); await sleep(1500); sh('adb exec-out screencap -p > emu-live-prioritas.png');
+check(await tapEl('.lv-warn button'), 'tapped the urgent point in Live'); await until("document.querySelector('.lv-item .ph img')?.naturalWidth > 0", 20000); check(await js("!document.querySelector('.lv-item .ph.add') && document.querySelector('#lv').scrollWidth <= document.querySelector('#lv').clientWidth"), 'its photo is there, to look at only');
+await back(); await back(); check(await js("location.hash") === '#/peta', `Back twice: the map (${await js('location.hash')})`); await until("window.__map && window.__map.loaded() && !!window.__map.getLayer('urgent')", 30000); await sleep(1200);
 
 // 4m. the table saved as a file on the phone, in Download, as any app would
 await js("location.hash = '#/data'"); await until("!!document.querySelector('#rows tr')", 15000); await sleep(600);
@@ -615,6 +638,6 @@ await back(); check((await js('location.hash')) === '#/peta', `Back: update page
 await back();
 check(!inApp(), 'Back on the map leaves the app');
 console.log(focused());
-shots(['grafik', 'tidak-aktif', 'data-ubah', 'jendela', 'ubah', 'excel', 'siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
+shots(['ortho', 'prioritas', 'live-prioritas', 'grafik', 'tidak-aktif', 'data-ubah', 'jendela', 'ubah', 'excel', 'siap', 'live', 'live-crack', 'masuk', 'map', 'eom', 'crack', 'satellite', 'menu', 'sinkron', 'cadangan', 'form', 'foto', 'foto-zoom', 'section-line', 'style']);
 console.log(failed ? `${failed} check(s) failed` : 'ANDROID BACK OK');
 setTimeout(() => process.exit(failed ? 1 : 0), 3000); // time for the log to be written out

@@ -27,9 +27,17 @@ Jenis khusus (Rock mass, Material good/bad, GWL piezometer, Debit drainhole, Cra
 
 **Admin → Anggota**, tambah anggota dengan peran Tamu, **Buat kode** dan kosongkan supaya acak, lalu **Salin link**. Yang membuka link itu langsung sampai di Live dan hanya bisa melihat. Siapa pun yang mendapat link bisa melihat, jadi kalau tersebar: **Ganti kode**, link lama langsung mati.
 
+## Ortho ECW atau TIFF
+
+**Lapisan → Ortho ECW/TIFF**, di Peta maupun di Live, juga untuk yang masuk lewat link. Pilih satu file atau lebih; `.tfw` atau `.prj` dipilih bersamaan kalau ada. Filenya disimpan di browser perangkat itu dan tidak diunggah.
+
+## Prioritas dan foto di server
+
+Centang **Prioritas** di formulir titik atau garis: tandanya merah di peta, paling atas di Live, dan fotonya terkirim sendiri dalam ukuran paling besar 400 KB. Foto titik lain tetap di HP kecuali ditekan **Kirim ke server**. **Sudah ditangani** di jendela titik menghapus tandanya. Foto di server ikut dalam **Unduh cadangan**, dan sesudahnya yang lebih dari 7 hari ditawarkan untuk dihapus. Butuh `schema.sql` terbaru.
+
 ## Alat aktif dan tidak aktif, dan mengubah tanpa mencari di peta
 
-**Admin → Instrumen**: isi tabelnya langsung bisa diubah (status, pit, koordinat, elevasi, lokasi, batas crack meter) dan tersimpan begitu pindah kolom. Di halaman **Data**, tombol pensil membuka formulir titik, garis, atau alat di atas tabel. Alat yang tidak aktif hilang dari peta dan Live, bacaannya tetap ada; tampilkan lagi di **Lapisan → Instrumen**. Supervisor dan pembuat alat bisa mengubah statusnya dari HP setelah `schema.sql` terbaru dijalankan.
+**Admin → Instrumen**: isi tabelnya langsung bisa diubah (status, pit, koordinat, elevasi, lokasi, batas crack meter) dan tersimpan begitu pindah kolom. Di halaman **Data**, tombol pensil membuka formulir titik, garis, atau alat di atas tabel. Alat yang tidak aktif hilang dari peta dan Live, bacaannya tetap ada. Di peta semua jenis alat baru tampil sesudah dicentang di **Lapisan → Instrumen**. Supervisor dan pembuat alat bisa mengubah statusnya dari HP setelah `schema.sql` terbaru dijalankan.
 
 ## Instrumen dari Excel
 

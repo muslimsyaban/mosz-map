@@ -1,5 +1,5 @@
 """E2E: an orthophoto from the viewer's own computer. Someone with only a link opens a large ECW and GeoTIFFs in Live; the field map does the same on a phone. Nothing is sent to the server.
-The real SQL behind it (tests/server.mjs), invented pictures (ecwwrite.mjs, fixtures/ortho). Run: python3 tests/e2e_ortho.py [folder for pictures]"""
+The real SQL behind it (tests/server.mjs), invented pictures (ecwwrite.mjs, fixtures/ortho). Run: python3 tests/e2e_ortho.py [folder for pictures]   (BROWSER=webkit: the engine of Safari, where it is installed)"""
 import io, os, re, struct, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_seed import *
@@ -26,11 +26,15 @@ def tiff(name, w, h, colour, geo=None):  # plain rows, one colour with a lighter
 big = ecw('Ortho Pit Utara.ecw', 2048, 4, 2); v3 = ecw('Pit 6 v3.ecw', 1024, 1, 3); cross = (576502.4, 129997.6); plain = tiff('tanpa koordinat.tif', 600, 400, (40, 90, 200)); open(tmp('tanpa koordinat.tfw'), 'w').write('0.5\n0\n0\n-0.5\n577500.25\n129299.75\n')
 huge = tiff('besar.tif', 7000, 6000, (150, 120, 60), (576400, 130100, 0.1)); cut = tmp('terpotong.ecw'); open(cut, 'wb').write(open(big, 'rb').read()[:4_000_000]); note = tmp('catatan.txt.ecw'); open(note, 'w').write('ini bukan gambar')
 with Server(8909) as s, sync_playwright() as p:
-    seed(s); s.person('Pimpinan', 'tamu', 'gam7k3pq9xd'); U = s.base + '/web/'; b = p.chromium.launch(args=GL); sent = []
+    seed(s); s.person('Pimpinan', 'tamu', 'gam7k3pq9xd'); U = s.base + '/web/'; safari = os.environ.get('BROWSER') == 'webkit'; b = p.webkit.launch() if safari else p.chromium.launch(args=GL); sent = []
     def page(hash_, **o):
-        c = b.new_context(timezone_id=ZONE, locale='id-ID', **o); c.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js')); g = c.new_page(); g.on('pageerror', lambda e: ERRORS.append(str(e)))
+        c = b.new_context(timezone_id=ZONE, locale='id-ID', **o); None if safari else c.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js')); g = c.new_page(); g.on('pageerror', lambda e: ERRORS.append(str(e)))
         g.on('request', lambda r: sent.append((r.method, r.url, len(r.post_data_buffer or b'')))); g.goto(U + hash_); return g
-    def drawn(g): g.wait_for_function(f"(async () => {{ const m = {MAP}; return !!m && m.loaded() && m.areTilesLoaded(); }})()", timeout=60000); g.wait_for_timeout(500)
+    def drawn(g):  # asked again and again from here: Safari's engine takes an unfinished promise for a yes in wait_for_function
+        for _ in range(300):
+            if g.evaluate(f"(async () => {{ const m = {MAP}; return !!m && m.loaded() && m.areTilesLoaded(); }})()"): return g.wait_for_timeout(500)
+            g.wait_for_timeout(200)
+        raise AssertionError('the map was never complete')
     def pixel(g, e, n, r=0):  # the colour on the screen at a coordinate, or the mean around it
         x, y = g.evaluate(f"(async ([e, n]) => {{ const m = {MAP}, u = await import('./js/utm.js'), q = u.fromUtm50(e, n), k = m.getContainer().getBoundingClientRect(), p = m.project([q.lon, q.lat]); return [k.left + p.x, k.top + p.y]; }})", [e, n])
         im = Image.open(io.BytesIO(g.screenshot())).convert('RGB'); d = g.evaluate('devicePixelRatio'); box = im.crop((int(x * d) - r, int(y * d) - r, int(x * d) + r + 1, int(y * d) + r + 1)).resize((1, 1), Image.BOX); return box.getpixel((0, 0))
@@ -76,7 +80,7 @@ with Server(8909) as s, sync_playwright() as p:
     lapisan(g); row = g.locator('#sheet li', has_text='besar'); row.locator('summary').click(); row.locator('[data-act=map-rename]').click(); g.fill('#ask-in', 'Ortho Desember'); g.press('#ask-in', 'Enter'); g.wait_for_selector('#sheet >> text=Ortho Desember'); row = g.locator('#sheet li', has_text='Ortho Desember'); row.locator('summary').click(); row.locator('[data-act=map-del]').click(); g.click('[data-ask=yes]'); g.wait_for_function("!document.querySelector('#sheet').textContent.includes('Ortho Desember')"); assert stored(g) == keys; g.context.close()
 
     # ---- no room left on the disk
-    g = page('#/buka/GAM-7K3P-Q9XD', **LAPTOP); g.wait_for_selector('#lv-list .lvrow'); drawn(g); g.context.new_cdp_session(g).send('Storage.overrideQuotaForOrigin', {'origin': s.base, 'quotaSize': 6_000_000}); pick(g, big); told(g, 'Ruang penyimpanan browser tidak cukup'); assert stored(g) == {'maps': [], 'keys': 0}; g.context.close()
+    if not safari: g = page('#/buka/GAM-7K3P-Q9XD', **LAPTOP); g.wait_for_selector('#lv-list .lvrow'); drawn(g); g.context.new_cdp_session(g).send('Storage.overrideQuotaForOrigin', {'origin': s.base, 'quotaSize': 6_000_000}); pick(g, big); told(g, 'Ruang penyimpanan browser tidak cukup'); assert stored(g) == {'maps': [], 'keys': 0}; g.context.close()
 
     # ---- the field map on a phone: the same button, version 3
     g = page('#/peta', **PHONE); g.wait_for_selector('#code'); g.fill('#code', 'budi'); g.click('[data-act=redeem]'); g.wait_for_selector('#center-chip'); drawn(g); lapisan(g); g.locator('[data-act=ortho-pick]').scroll_into_view_if_needed(); shot(g, 'hp-lapisan'); pick(g, v3, by_click=True); told(g, 'Pit 6 v3 siap dipakai.'); g.click('[data-act=close]'); g.wait_for_timeout(300); drawn(g); shot(g, 'hp-ortho')

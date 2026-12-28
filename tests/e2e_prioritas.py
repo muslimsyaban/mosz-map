@@ -1,5 +1,5 @@
 """E2E: an urgent point. Someone in the field ticks Prioritas and takes a photo; the photo is made smaller and goes to the server, the boss with only a link sees both.
-With signal, without it, with a signal too weak for a photo, and on a server whose SQL is older. The real SQL behind it (tests/server.mjs). Run: python3 tests/e2e_prioritas.py [folder for pictures]"""
+With signal, without it, with a signal too weak for a photo, and on a server whose SQL is older. The real SQL behind it (tests/server.mjs). Run: python3 tests/e2e_prioritas.py [folder for pictures]   (BROWSER=webkit: the engine of Safari, where it is installed)"""
 import io, os, random, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_seed import *
@@ -15,11 +15,11 @@ def picture(seed, w=4000, h=3000):  # as rough as broken rock: the camera's file
     return {'name': 'IMG.jpg', 'mimeType': 'image/jpeg', 'buffer': out.getvalue()}
 
 with Server(8910) as s, sync_playwright() as p:
-    F = seed(s); s.person('Pimpinan', 'tamu', 'gam7k3pq9xd'); U = s.base + '/web/'; b = p.chromium.launch(args=GL)
+    F = seed(s); s.person('Pimpinan', 'tamu', 'gam7k3pq9xd'); U = s.base + '/web/'; safari = os.environ.get('BROWSER') == 'webkit'; b = p.webkit.launch() if safari else p.chromium.launch(args=GL)
     def page(hash_, **o):
-        c = b.new_context(timezone_id=ZONE, locale='id-ID', accept_downloads=True, **o); c.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js')); g = c.new_page(); g.on('pageerror', lambda e: ERRORS.append(str(e))); g.goto(U + hash_); return g
+        c = b.new_context(timezone_id=ZONE, locale='id-ID', accept_downloads=True, **o); None if safari else c.add_init_script(path=os.path.join(ROOT, 'tests', 'oldwebview.js')); g = c.new_page(); g.on('pageerror', lambda e: ERRORS.append(str(e))); g.goto(U + hash_); return g
     def sign_in(g, code): g.wait_for_selector('#code'); g.fill('#code', code); g.click('[data-act=redeem]'); g.wait_for_selector('#center-chip')
-    def ready(g): g.wait_for_function(f"(async () => {{ const m = {MAP}; return !!m && m.loaded(); }})()", timeout=40000)
+    def ready(g): until(g, lambda: g.evaluate(f"(async () => {{ const m = {MAP}; return !!m && m.loaded(); }})()"), 40000)
     def toast(g, text): g.wait_for_selector(f'#toast.show >> text={text}', timeout=20000)
     def shot(g, name):
         if SHOTS: g.wait_for_timeout(700); g.screenshot(path=os.path.join(SHOTS, f'{name}.png'))

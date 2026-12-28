@@ -7,7 +7,8 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Yang diketik orang masuk antrean di HP dulu: titik, garis, dan track lewat `sync.js` (outbox); instrumen, bacaan, dan hujan lewat `readq.js`. Jangan menunggu jaringan sebelum pindah layar, dan jangan membuang yang ditolak server (halaman Status kirim).
 - `featcache.js` menyimpan salinan data tim dan hanya mengambil perubahan (`synced_at`), karena server gratis dibatasi 5 GB unduhan per bulan.
 - `types.js` harus sama dengan isi `feature_type` di `schema.sql` (dijaga tes `types_sync`).
-- Foto hanya di HP itu (`photos.js`), tidak pernah ke server.
+- Foto disimpan di HP itu (`photos.js`). Yang ke server hanya foto titik bertanda Prioritas (`attrs.prioritas`) dan yang dikirim dengan tangan: antreannya `photoq.js`, terpisah dari `sync()` supaya foto yang lambat tidak menahan titik. Di server tidak ada tabelnya, nama filenya yang memuat titik, waktu, dan ID (spec 28 Des).
+- Ortho ECW dan TIFF (`ortho.js`, `orthoworker.js`) hanya dari dan untuk perangkat itu. ECW disimpan utuh dan dibaca sebagian; TIFF dipotong sekali saat dibuka. `ecw.js` harus tetap sama sampai bitnya dengan `synth_multi.txt`.
 - `app.js` memegang rute `#/...`; `views/*.js` mengembalikan teks HTML, tombol memakai `data-act`, isian memakai `data-change`. Teks dari data selalu lewat `esc()`.
 
 - Live (`#/live`, `views/live.js`, hitungannya di `livefeed.js`) memakai peta dan salinan data yang sama dengan layar Peta, hanya untuk dilihat. `mountMap({ keep })` membuat yang di peta sama dengan yang di daftar. Tiap menit hanya perubahan titik yang diminta; bacaan 14 hari terakhir tiap 5 menit (`pullInst(ctx, true)`), karena halaman ini terbuka seharian di laptop.
@@ -26,21 +27,21 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9). Yang dibaca saat impor adalah lembar tiap alat; `Query1` dan `RAW` hanya salinan yang bisa tertinggal. Berkasnya ditulis `xlsxwrite.js`, karena SheetJS tidak bisa menulis gaya, tabel, dan grafik.
 - Jendela di atas peta (`sheet`, `rest`, `bindSheetDrag` di `mapview.js`) dipakai Peta dan Live. Yang sedang diisi di dalamnya tidak boleh hilang karena ketukan di peta, dan selama formulir terbuka peta tidak boleh digeser oleh program: tanda + dipakai untuk posisi baru. Batas 520 px di JS dan CSS harus sama.
 - Batas pit = garis jenis Batas area dengan `attrs.batas_pit`, boleh lebih dari satu (`limitRings`). EOM dan desain dipotong saat diunggah, jadi bagian yang terbuang hanya kembali dari berkas aslinya.
-- Alat yang tidak aktif (`instrument.active`) kelompok tersendiri di peta dan Lapisan (`groupOf`, awalan `x`), tersembunyi sampai dicentang, dan tidak dihitung di Live. Bacaannya tidak pernah ikut hilang.
+- Semua jenis instrumen tersembunyi di peta sampai dicentang di Lapisan (`groupOff`); yang tidak aktif (`instrument.active`) kelompok tersendiri (`groupOf`, awalan `x`) dan tidak dihitung di Live. Bacaannya tidak pernah ikut hilang. Di Live yang menentukan adalah daftarnya (`keep`), ditambah jenis yang dicentang.
 - Tabel di Admin > Instrumen menyimpan per sel lewat `patchInst`, satu per satu: dua perubahan cepat pada alat yang sama akan saling menimpa kalau dikirim bersamaan. Di halaman Data, formulir yang sama dengan di peta (`formSheet`) dibuka di atas tabel; selama terbuka, tabel tidak boleh digambar ulang.
 - Menu: laci di HP, bilah kiri mulai 900 px. Halaman di dalam Admin dan Data ada di bilah itu, jadi tab di halamannya hanya untuk layar kecil. Di samping peta bilahnya menyempit di bawah 1180 px.
 - Laporan harian ke PPT adalah proyek terpisah atas permintaan pemilik, sampai alurnya terbukti: artifact claude.ai "mosz report". Live sudah pindah ke sini (spec 25 Des). Proyek itu membaca `data.json` dari Unduh cadangan (`backup.js`): `workspace`, `members`, dan `features` beserta `attrs`-nya. Mengganti nama atau bentuknya, atau menambah jenis di `types.js`, berarti menyesuaikan `bacaCadangan` di sana juga.
 
 ## Uji
 - `npm ci && npm test`, sekitar 4 menit. Tes yang dilewati butuh berkas asli pemilik atau `web/rockmass/`.
-- `python3 tests/e2e_NAMA.py` satu per satu (Playwright, menyalakan servernya sendiri). `e2e_rockmass.py` butuh repo rockmass di `web/rockmass/`.
+- `python3 tests/e2e_NAMA.py` satu per satu (Playwright, menyalakan servernya sendiri). `e2e_siap.py`, `e2e_ortho.py`, dan `e2e_prioritas.py` juga jalan dengan `BROWSER=webkit` (di GitHub Actions). `e2e_rockmass.py` butuh repo rockmass di `web/rockmass/`.
 - `node tests/server.mjs 8900`: SQL asli di laptop, sinyal bisa dibuat mati atau lemah. Dipakai `e2e_sinyal.py`, `e2e_live.py`, dan `e2e_siap.py` (tambang karangan di `live_seed.py`).
 - Emulator Android dan simulator iPhone (`scripts/iphone-e2e.mjs`) hanya di GitHub Actions, sekitar 10 menit, untuk push ke `tahap2a`. Pemilik minta fitur baru dicoba di sana seperti orang memakainya: ketukan di layar, bukan panggilan fungsi.
 
 ## Cabang dan rilis
 - Kerjakan di `tahap2a`, tunggu Android E2E dan job `webkit` di iPhone E2E (mesin Safari) hijau, baru gabungkan ke `main`. Job `simulator` memakai Mac gratis GitHub yang antreannya bisa berjam-jam: baca hasilnya kalau sudah ada, tetapi rilis tidak menunggunya.
 - Push ke `main` langsung memasang web dan menawarkan APK baru ke semua HP tim.
-- Repo ini publik: jangan menyimpan data tambang, nama orang, foto, atau kunci. Berkas di `tests/fixtures/` karangan.
+- Repo ini publik: jangan menyimpan data tambang, nama orang, foto, atau kunci. Berkas di `tests/fixtures/` karangan, dan ortho besar dibuat saat tes jalan (`ecwwrite.mjs`).
 - Kunci `service_role` tidak pernah masuk kode atau chat. Kunci tanda tangan APK tidak boleh diganti: APK dengan kunci lain tidak bisa dipasang di atas yang lama.
 
 ## Gaya
