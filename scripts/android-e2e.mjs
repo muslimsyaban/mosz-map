@@ -497,6 +497,7 @@ await until("window.__memoryApi.photos().then((l) => l.length === 1)", 30000); c
 const urgentOn = await js("window.__map.queryRenderedFeatures({ layers: ['urgent'] }).length"); check(urgentOn >= 1, `its red mark is on the map (${urgentOn})`);
 await tapAt(...Object.values(await js("(() => { const p = window.__fromUtm(576960, 129330), s = window.__map.project([p.lon, p.lat]), b = document.querySelector('#map').getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; })()")));
 await until("document.querySelectorAll('.photos .ph img').length === 1", 15000); check(await js("!!document.querySelector('.photos i.ok') && /1 foto di server/.test(document.querySelector('.photos').textContent) && document.querySelector('.urgent .lvl').textContent === 'Prioritas'"), 'its window says Prioritas, and that the photo is on the server');
+sh(`adb shell 'cp "/sdcard/Pictures/mosz map/"*.jpg /sdcard/Download/ && content call --method scan_volume --uri content://media --arg external_primary' || true`); await sleep(1500); // the picker opens where it was last, and that is Download since the orthophotos
 check(await tapEl('[data-act=photo-pick]'), 'tapped Galeri'); check(await pickPicture(), 'picked a picture in Android\'s own picker'); await until("document.querySelectorAll('.photos .ph img').length === 2", 20000); check(true, 'a picture from the phone added');
 await sleep(600); sh('adb exec-out screencap -p > emu-foto.png');
 // two fingers on the photo enlarge the photo in its frame, never the screen around it; one finger moves it; Back closes it

@@ -22,6 +22,7 @@ Peta lapangan tim geotek tambang: satu kode web untuk APK Android (Capacitor), H
 - Tanpa layanan Google, karena Huawei tidak punya. Workflow APK gagal kalau ada gms atau firebase; GPS memakai `GpsPlugin.java`.
 - `sw.js` memakai IndexedDB, bukan Cache API, karena rock mass di alamat yang sama menghapus semua cache selain miliknya. Isi `sw.js` yang salah menetap di HP orang: setiap perubahan harus lulus `e2e_siap.py`.
 - Halaman tidak boleh bisa diperbesar dengan dua jari (`maximum-scale`, `touch-action` di `html`, `gesturestart`): peta menangkap semua cubitan, jadi halaman yang terlanjur besar tidak bisa dikecilkan lagi. Yang membesar hanya peta, penampang, dan foto. Isian minimal 16 px, supaya iPhone tidak memperbesar sendiri.
+- Safari menyebut koneksi putus "Load failed", Chrome "Failed to fetch". Dua-duanya dikenali di satu tempat (`LOST` di `supabase-api.js`): data yang gagal karena sinyal harus menunggu, bukan dianggap ditolak server.
 - Tombol Back Android mengikuti `trail` dan `__onBack` di `app.js`, bukan riwayat browser.
 - Rock mass adalah repo `rockmass` apa adanya, diambil dari `main` saat dirakit ke `web/rockmass/`. Jangan menyalin atau mengubahnya dari sini.
 - Ekspor GWL, drainhole, dan crack meter harus sama dengan Excel pemilik (`instrumentxl.js`, spec 18 Des bagian 9). Yang dibaca saat impor adalah lembar tiap alat; `Query1` dan `RAW` hanya salinan yang bisa tertinggal. Berkasnya ditulis `xlsxwrite.js`, karena SheetJS tidak bisa menulis gaya, tabel, dan grafik.

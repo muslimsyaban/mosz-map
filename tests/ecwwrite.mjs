@@ -37,6 +37,7 @@ function pack(q) {
 
 // rgba: Uint8 array of w x h; repeat: the picture that many times across and down (w and h then divisible by tile * 2 ** stages)
 export function writeEcw(path, { rgba, w, h, repeat = 1, version = 2, cell = [0.1, -0.1], origin = [0, 0], projection = 'NUTM50', datum = 'WGS84', epsg = 32650, step = 6, tile = 64, stages = 5, alpha = false }) {
+  if (repeat > 1 && (w % (tile * 2 ** stages) || h % (tile * 2 ** stages))) throw new Error(`a repeated picture needs sides of ${tile * 2 ** stages} px or a multiple`);
   const B = 3 + alpha, px = Array.from({ length: B }, () => new Float32Array(w * h));
   for (let i = 0; i < w * h; i++) { const [r, g, b, a] = rgba.subarray(4 * i, 4 * i + 4), y = 0.299 * r + 0.587 * g + 0.114 * b; px[0][i] = y; px[1][i] = (b - y) / 1.772; px[2][i] = (r - y) / 1.402; if (alpha) px[3][i] = a; }
   const st = []; let low = px, lw = w, lh = h; for (let s = stages - 1; s >= 0; s--) { const a = low.map((p) => analyse(p, lw, lh)); st[s] = { w: a[0].w, h: a[0].h, planes: a.map((x) => x.planes) }; low = a.map((x) => x.planes[0]); [lw, lh] = [a[0].w, a[0].h]; }

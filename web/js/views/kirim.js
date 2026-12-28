@@ -57,13 +57,13 @@ export const kirimActions = {
     if (navigator.onLine === false) return toast('Tidak ada sinyal. Data tetap aman di HP, dikirim sendiri nanti.');
     if (busy) return;
     const say = (text) => { busy = text; const b = document.querySelector('[data-act=sync-now]'); if (b) { b.disabled = !!text; b.textContent = text || 'Sinkronkan sekarang'; } };
-    try { const n = await ctx.syncNow(say); toast(n ? `${n} data terkirim, data tim juga sudah terbaru` : 'Sudah sinkron, data tim juga sudah terbaru'); }
+    try { const had = ctx.photoq.all().length; let n = await ctx.syncNow(say); if (ctx.photoq.pending().length) { say('Mengirim foto...'); await ctx.photosNow(); } n += Math.max(0, had - ctx.photoq.all().length); toast(n ? `${n} data terkirim, data tim juga sudah terbaru` : 'Sudah sinkron, data tim juga sudah terbaru'); }
     catch (e) { toast(e.code === 'offline' ? 'Sinyal belum cukup. Data tetap aman di HP, coba lagi nanti.' : e.message || 'Belum bisa sinkron'); }
     finally { say(''); if (location.hash === '#/kirim') await ctx.render(); }
   },
   again(ctx, el) { ctx.outbox.retry(el.dataset.id); return kirimActions['sync-now'](ctx); },
   edit(ctx, el) { ctx.go(`#/catat?id=${el.dataset.id}`); },
-  async drop(ctx, el) { if (await ask('Hapus data ini dari HP?', { text: 'Data ini belum pernah sampai ke server, jadi tidak bisa dipulihkan.', ok: 'Hapus', danger: true })) { ctx.outbox.remove(el.dataset.id); ctx.render(); } },
+  async drop(ctx, el) { if (await ask('Hapus data ini dari HP?', { text: 'Data ini belum pernah sampai ke server, jadi tidak bisa dipulihkan.', ok: 'Hapus', danger: true })) { ctx.outbox.remove(el.dataset.id); ctx.photoq.forget(el.dataset.id); ctx.render(); } },
   'ph-again'(ctx, el) { ctx.photoq.retry(el.dataset.id); return kirimActions['sync-now'](ctx); },
   'ph-drop'(ctx, el) { ctx.photoq.remove(el.dataset.id); ctx.render(); },
   'q-again'(ctx, el) { ctx.readq.retry(el.dataset.id); return kirimActions['sync-now'](ctx); },

@@ -219,6 +219,7 @@ export const catatActions = {
 };
 
 export function removeFeature(ctx, f) {
+  ctx.photoq.forget(f.id);
   if (f.local) deleteLocalTrack(f.id);
   else if (ctx.outbox.denied().some((x) => x.id === f.id) && !ctx.featureCache.saved().some((x) => x.id === f.id)) ctx.outbox.remove(f.id); // never reached the server
   else ctx.outbox.add({ ...f, deleted: true });

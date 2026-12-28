@@ -35,7 +35,9 @@ const readq = createReadingQueue(queue, api, (e) => { keepInst(ctx, e); sentLog.
 const photoq = createPhotoQueue(queue, {
   ready: ({ fid }) => ![...outbox.pending(), ...outbox.denied()].some((f) => f.id === fid), // the point first
   async send({ id, fid }) {
-    const { photo, savePhoto, shrink, SERVER_MAX } = await import('./photos.js'), p = await photo(id), f = ctx.feature(fid); if (!p || !f || f.deleted) return; // thrown away meanwhile
+    const { photo, savePhoto, shrink, SERVER_MAX } = await import('./photos.js'), p = await photo(id); if (!p) return; // thrown away meanwhile
+    if (!ctx.feature(fid)) await featureCache.all(true).catch((e) => { throw Object.assign(e, { code: e.code === 'denied' ? 'offline' : e.code }); }); // signed in again just now: the points are not back yet
+    const f = ctx.feature(fid); if (!f || f.deleted) throw Object.assign(new Error('titiknya sudah dihapus, atau tidak boleh dilihat akun ini'), { code: 'denied' });
     const blob = await shrink(p.blob, SERVER_MAX), path = `${me.workspace_id}/${fid}/${p.t}-${id}.jpg`; await api.addPhoto(path, blob);
     await savePhoto({ ...p, sent: path }); sentLog.add({ kind: 'photo', row: { id, name: f.name || '', type_code: f.type_code, bytes: blob.size } });
   },
@@ -68,11 +70,15 @@ const ctx = {
   feature: (id) => outbox.pending().find((f) => f.id === id) || outbox.denied().find((f) => f.id === id) || featureCache.saved().find((f) => f.id === id) || localTracks().find((f) => f.id === id),
   // Sends what waits on this phone. Never wait for it before moving on: with weak signal an answer can take a minute.
   sync() { return (syncing ||= sendAll().finally(() => { syncing = null; showStatus(); sendPhotos(); })); },
+  // The photos that wait, asked for by hand: one that has been hanging since the signal was gone starts again now. Throws when they do not arrive.
+  async photosNow() {
+    const cut = api.retryPhoto(); let r = await sendPhotos(); if (cut && r?.error) r = await sendPhotos();
+    if (r?.error) throw Object.assign(new Error(r.message), { code: r.error });
+  },
   // Asked for by hand, both ways: send what waits here, then fetch what the team and the admin changed. Throws when the server does not answer.
   async syncNow(say) {
     say('Mengirim...'); const r = await ctx.sync();
     if (r.error) throw Object.assign(new Error('Belum bisa dikirim'), { code: r.error });
-    if (photoq.pending().length) { say('Mengirim foto...'); const p = await sendPhotos(); if (p?.error) throw Object.assign(new Error(p.message), { code: p.error }); if (p) r.sent += p.sent; }
     say('Mengambil data tim...'); await featureCache.all(true); if ((await ctx.types()).some((t) => t.kind === 'instrumen') && !(await pullInst(ctx))) throw Object.assign(new Error('offline'), { code: 'offline' });
     say('Mengecek EOM dan desain...'); const { syncSurfaces, FILE } = await import('./surfacesync.js'); await syncSurfaces(api, (r) => say(`Mengunduh ${FILE[r.kind]} ${r.name}...`));
     checkedAt = 0; await checkAccess();

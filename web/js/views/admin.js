@@ -108,9 +108,9 @@ export const anggotaActions = {
   async backup(ctx, el) {
     const label = el.innerHTML; let zip, old = []; el.disabled = true; el.textContent = 'Menyiapkan cadangan...';
     try {
-      await ctx.sync(); // read from the server below, so what was typed on this phone goes there first
+      await ctx.sync(); await ctx.photosNow().catch(() => {}); // read from the server below, so what was typed on this phone goes there first
       const [members, codes, permissions, features, history, instruments, readings, rainfall] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history(), ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]);
-      const left = ctx.outbox.pending().length + ctx.outbox.denied().length + ctx.readq.all().length;
+      const left = ctx.outbox.pending().length + ctx.outbox.denied().length + ctx.readq.all().length + ctx.photoq.all().length;
       if (left && !(await ask(`${left} data di HP ini belum terkirim`, { text: 'Cadangan diambil dari server, jadi data itu belum ikut. Lihat di Status kirim.', ok: 'Unduh tanpa itu' }))) return;
       const there = await ctx.api.photos().catch((e) => { if (e.code === 'oldserver') return []; throw e; }), photos = [], of = (p) => features.find((f) => f.id === p.name.split('/')[1]); // photos of urgent points, sent by the phones
       for (const p of there) { el.textContent = `Mengambil foto ${photos.length + 1} dari ${there.length}...`; photos.push({ path: p.name, point: of(p), data: await (await ctx.api.photo(p.name)).arrayBuffer() }); }

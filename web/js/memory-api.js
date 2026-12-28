@@ -138,6 +138,7 @@ export function makeMemoryApi({ store, session }) {
       const seen = new Set((await api.features({ includeDeleted: true })).map((f) => f.id)); return [...pics].filter(([p]) => seen.has(p.split('/')[1]) && (!feature || p.split('/')[1] === feature)).map(([name, x]) => ({ name, size: x.blob.size, at: x.at })).sort((a, b) => a.name.localeCompare(b.name));
     },
     async photo(path) { if (!(await api.photos(path.split('/')[1])).some((x) => x.name === path)) throw err('denied', 'Foto tidak ditemukan'); return pics.get(path).blob; },
+    retryPhoto: () => false,
     async removePhotos(paths) { const me = meOf(db()); let n = 0; for (const p of paths) if (pics.has(p) && me && (pics.get(p).by === me.id || ['admin', 'supervisor'].includes(me.role))) { pics.delete(p); n++; } return n; },
     async redeem(code, deviceName, password) {
       const d = db(); const c = d.codes.find((x) => x.code_norm === norm(code) && x.active);

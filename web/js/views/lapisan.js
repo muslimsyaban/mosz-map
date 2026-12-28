@@ -147,8 +147,11 @@ const runImport = (ctx, file, row = null) => withProgress(ctx, 'Memproses peta..
 const BESIDE = /\.(tfw|tifw|eww|wld|prj)$/i, IGNORED = /\.(ovr|xml|ers|ini|txt|kml|jpg|png)$/i, stem = (f) => f.name.replace(/\.[^.]+$/, '').toLowerCase();
 const runOrthoImport = (ctx, files) => withProgress(ctx, 'Membaca ortho... jangan ditutup dulu', 'Membaca ortho', async ({ signal, onProgress }) => {
   const { importOrtho } = await import('../ortho.js'), side = files.filter((f) => BESIDE.test(f.name)), pictures = files.filter((f) => !BESIDE.test(f.name) && !IGNORED.test(f.name)), done = []; if (!pictures.length) throw new Error('Pilih file .ecw atau .tif-nya.');
-  for (const [i, f] of pictures.entries()) done.push(await importOrtho([f, ...side.filter((s) => pictures.length === 1 || stem(s) === stem(f))], { signal, onProgress: (p) => onProgress((i + p) / pictures.length) }));
-  if (live?.map) { for (const m of done) addPdfLayer(live.map, m, layerState()); applyOrder(live.map, await listMaps(), layerState()); setFollow(false); live.map.fitBounds(done[0].bounds, { padding: 30, duration: 0 }); }
+  for (const [i, f] of pictures.entries()) {
+    const m = await importOrtho([f, ...side.filter((s) => pictures.length === 1 || stem(s) === stem(f))], { signal, onProgress: (p) => onProgress((i + p) / pictures.length) }).catch((e) => { throw pictures.length > 1 && e.name !== 'AbortError' ? new Error(`${f.name}: ${e.message}`) : e; });
+    done.push(m); if (live?.map) { addPdfLayer(live.map, m, layerState()); applyOrder(live.map, await listMaps(), layerState()); } // at once, because the next file may fail
+  }
+  if (live?.map) { setFollow(false); live.map.fitBounds(done[0].bounds, { padding: 30, duration: 0 }); }
   return `${done.map((m) => m.name).join(' dan ')} siap dipakai.${done.some((m) => m.geo.crs.guessed) ? ' Zonanya tidak tertulis di file, jadi dianggap UTM 50N. Cek letaknya.' : ''}`;
 });
 // EOM: built in a worker (big files take a while and need memory), then read under the crosshair

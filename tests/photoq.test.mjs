@@ -19,6 +19,12 @@ test('refused: kept with the reason while the others go on, until it is tried ag
   assert.deepEqual(await q.flush(), { sent: 1, refused: 1 }); assert.deepEqual(q.refused().map((e) => [e.id, e.refused]), [['a', 'tidak punya izin']]); assert.deepEqual(await q.flush(), { sent: 0, refused: 0 });
   ok = true; q.retry('a'); await q.flush(); assert.deepEqual(went, ['b', 'a']); q.add('p', ['c']); q.remove('c'); assert.deepEqual(q.all(), []);
 });
+test('a point thrown away takes its waiting photos along, those of others stay', () => {
+  const q = createPhotoQueue(box(), { ready: () => true, send: async () => {} }); q.add('p', ['a', 'b']); q.add('r', ['c']); q.forget('p'); assert.deepEqual(q.all().map((e) => e.id), ['c']);
+});
+test('one more taken while the first is on its way goes along', async () => {
+  const went = []; let q; q = createPhotoQueue(box(), { ready: () => true, send: async (e) => { went.push(e.id); if (e.id === 'a') q.add('p', ['b']); } }); q.add('p', ['a']); assert.deepEqual(await q.flush(), { sent: 2, refused: 0 }); assert.deepEqual(went, ['a', 'b']); assert.deepEqual(q.all(), []);
+});
 test('taken back while another one is on its way: not sent', async () => {
   const went = []; let q; q = createPhotoQueue(box(), { ready: () => true, send: async (e) => { went.push(e.id); q.remove('b'); } }); q.add('p', ['a', 'b']); await q.flush(); assert.deepEqual(went, ['a']);
 });
