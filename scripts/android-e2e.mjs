@@ -266,6 +266,7 @@ const orthoAt = (e, n) => js(`(async () => { const [{ listMaps }, { orthoTile },
 await ortho('emu-ortho.ecw', 'emu-ortho'); const cross = await orthoAt(576451.2 + 3, 130048.8), beside = await orthoAt(576451.2 + 3, 130048.8 + 2); check(cross[0] > 170 && cross[1] < 90 && cross[2] < 90 && !(beside[0] > 170 && beside[1] < 90), `the red cross of the ECW lies where it should (${cross}, beside it ${beside})`);
 sh('adb exec-out screencap -p > emu-ortho.png');
 await ortho('emu-foto.tif', 'emu-foto'); const mean = await orthoAt(576422, 130085); check(mean[3] === 255 && mean[0] > 60, `the GeoTIFF lies where it should (${mean})`);
+sh('adb shell rm /sdcard/Download/emu-foto.tif'); sh('adb shell content call --method scan_volume --uri content://media --arg external_primary || true'); // the phone counts it among its pictures, and the step with the gallery takes the first one
 
 // 4d. rock mass at a point: the rock mass app (its own code) in a frame, station tied to the point, Back key, sync
 await js(`(async () => { const api = window.__memoryApi; await api.signOut(); await api.signInAdmin('admin@demo', 'demo');

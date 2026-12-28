@@ -24,7 +24,7 @@ export const lapisanActions = {
     st.instOff[el.dataset.kind] = !el.checked;
     saveLayers(st); if (live?.map) applyToggles(live.map, st); if (live?.keep) showInstruments(ctx, true);
   },
-  'inst-fly'(ctx, el) { showInst(el.dataset.id); flyToEN(Number(el.dataset.e), Number(el.dataset.n)); sheet(''); },
+  'inst-fly'(ctx, el) { flyToEN(Number(el.dataset.e), Number(el.dataset.n)); sheet(''); showInst(el.dataset.id); },
   'feat-vis'(ctx, el) {
     const st = layerState(); st.hidden = { ...st.hidden };
     if (el.checked) delete st.hidden[el.dataset.id]; else st.hidden[el.dataset.id] = true;

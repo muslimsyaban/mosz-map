@@ -356,7 +356,7 @@ export function sheet(html, keep = false, stop = null) {
 }
 const setStop = (s, stop) => { if (stop == null) delete s.dataset.stop; else s.dataset.stop = stop; };
 export function closeSheet(s = $('sheet')) { // slide away, then hide (a sheet opened meanwhile cancels this)
-  mark(null);
+  mark(null); if (live?.inst) showInst(''); // with its window the instrument that was looked at goes back to being hidden
   document.body.classList.remove('sheet-open');
   if (!shown(s)) return;
   s.classList.add('closing');
