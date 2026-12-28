@@ -1,14 +1,15 @@
 // Api over supabase-js (vendored UMD, global `supabase`). Same method names as memory-api.js.
 import { surfacePath } from './surfacefile.js';
 const err = (code, msg = code) => Object.assign(new Error(msg), { code });
+const OLD = 'Server belum diperbarui. Admin perlu menjalankan file SQL terbaru.';
 const fmt = (n) => (n.length === 11 ? `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7, 11)}` : n);
 
 // Weak signal: no answer after 15 s (plus the time to send a long track, 4 kB/s) counts as no signal; a stalled answer ends after 2 minutes.
 // Files keep their own pace.
 const patient = (u, o = {}) => {
-  if (String(u.url || u).includes('/storage/')) return fetch(u, o);
+  const url = String(u.url || u), photo = url.includes('/object/photos/'); if (url.includes('/storage/') && !photo) return fetch(u, o);
   const c = new AbortController(), stop = () => c.abort();
-  const first = setTimeout(stop, 15000 + (typeof o.body === 'string' ? o.body.length / 4 : 0)); setTimeout(stop, 120000);
+  const first = setTimeout(stop, photo ? 180000 : 15000 + (typeof o.body === 'string' ? o.body.length / 4 : 0)); setTimeout(stop, 180000); // a photo of 400 kB: 3 minutes, then it is tried again later
   return fetch(u, { ...o, signal: c.signal }).catch((e) => { throw c.signal.aborted ? new Error('network timeout') : e; }).finally(() => clearTimeout(first));
 };
 
@@ -19,7 +20,7 @@ export function makeSupabaseApi(url, key) {
     const msg = error.message || '';
     if (msg.includes('NOT_MEMBER')) throw err('revoked', msg);
     if (!navigator.onLine || /fetch|network|timeout|abort/i.test(msg)) throw err('offline', msg);
-    if (error.code === 'PGRST202') throw err('oldserver', 'Server belum diperbarui. Admin perlu menjalankan file SQL terbaru.');
+    if (error.code === 'PGRST202') throw err('oldserver', OLD);
     throw err('denied', msg);
   };
   const call = async (fn, args) => { try { return check(await sb.rpc(fn, args)); } catch (e) { throw e.code ? e : err('offline', e.message); } };
@@ -106,6 +107,14 @@ export function makeSupabaseApi(url, key) {
       check(await sb.storage.from('surfaces').remove([surfacePath(row)]));
       check(await sb.from('surface').delete().eq('id', row.id));
     },
+    // photos of urgent points, in a bucket of their own: workspace/point/<taken, ms>-<photo>.jpg
+    async addPhoto(path, blob) {
+      const { error: e } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '604800' }); if (!e || /already exists/i.test(e.message)) return; // it had arrived, only the answer was lost
+      if (/bucket not found/i.test(e.message)) throw err('oldserver', OLD); if (e.status >= 500 || e.status === 429) throw err('offline', e.message); check({ error: e });
+    },
+    photos: async (feature = null) => (await call('server_photos', { p_feature: feature })) || [],
+    photo: async (path) => check(await sb.storage.from('photos').download(path)),
+    removePhotos: async (paths) => check(await sb.storage.from('photos').remove(paths)).length, // how many were really taken away
     async downloadSurface(row) { const data = check(await sb.storage.from('surfaces').download(surfacePath(row))); return new Uint8Array(await data.arrayBuffer()); },
   };
 }

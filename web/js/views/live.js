@@ -5,18 +5,20 @@ import { fromUtm50 } from '../utm.js';
 import { styleOf, polygonArea } from '../maplayers.js';
 import { lineStats } from '../export.js';
 import { badge, icon } from '../icons.js';
-import { LEVELS } from '../instruments.js';
+import { LEVELS, groupOff } from '../instruments.js';
 import { timed, withRows, feed, lastPlaces, placeOf, initials } from '../livefeed.js';
 import { PR } from '../mapdraw.js';
-import { live as onScreen, ll, mapHtml, mountMap, drawFeatures, showInstruments, mark, fitEN, coordHtml, copyable, navigateTo, sheet, bindSheetDrag } from './mapview.js';
+import { live as onScreen, layerState, ll, mapHtml, mountMap, drawFeatures, showInstruments, showInst, mark, fitEN, coordHtml, copyable, navigateTo, sheet, bindSheetDrag } from './mapview.js';
 import { KINDS, KIND_COLOR, instData, pullInst, staleInst, valueText, chartParts, drawReadings, IDLE } from './instrumen.js';
 import { lapisanActions } from './lapisan.js';
+import { fotoActions, photosHtml, fillPhotos } from './foto.js';
 
-const DAY = 86400000, STEP = 60, PERSON = 33; // PERSON: the circle of a person stands this far above the point, so the point's own symbol stays visible
+const DAY = 86400000, STEP = 60, ALL = 'semua', // ALL: readings of instruments between the points and lines too; they are left out until asked for (28 Dec 2026)
+   PERSON = 33; // PERSON: the circle of a person stands this far above the point, so the point's own symbol stays visible
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a convenience only */ } };
-const S = { tab: 'new', pit: '', days: '7', type: '', kind: '', range: '90', ...get('gp_live', {}), open: null, more: STEP };
+const S = { tab: 'new', pit: '', days: '7', type: '', kind: '', range: '90', ...get('gp_live', {}), open: null, more: STEP, urgent: false };
 let L = null, timer = null, busy = false, bad = '', at = 0, seen = 0, shown = '', fitted = '', charted = '', tops = {};
-const save = () => { const { open, more, ...keep } = S; put('gp_live', keep); };
+const save = () => { const { open, more, urgent, ...keep } = S; put('gp_live', keep); };
 
 const n = (v, d = 2) => (v == null || Number.isNaN(Number(v)) ? '–' : Number(v).toFixed(d).replace('.', ',').replace('-', '−'));
 const clock = (t) => new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'), yesterday = () => dayOf(new Date(Date.now() - DAY));
@@ -25,6 +27,7 @@ const when = (t) => { const d = dayOf(new Date(t)); return `${d === today() ? ''
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'baru saja' : m < 60 ? `${m} menit lalu` : m < 1440 ? `${Math.round(m / 60)} jam lalu` : `${Math.round(m / 1440)} hari lalu`; };
 const pitOf = (x) => (x.pit ? `Pit ${x.pit}` : ''), join = (...a) => esc(a.filter(Boolean).join(', '));
 const who = (id) => L.names[id] || 'Tidak diketahui', typeName = (code) => L.types.get(code)?.label || code, colorOf = (i, level) => (i.active === false ? IDLE : level == null ? KIND_COLOR[i.kind] : LEVELS[level].color);
+const URGENT = '<span class="lvl lvl3">Prioritas</span>';
 const tag = (level, normal = false) => (level || (normal && level === 0) ? `<span class="lvl lvl${level}">${LEVELS[level].label}</span>` : '');
 
 // ---------- what is known on this phone, computed once per change ----------
@@ -34,13 +37,13 @@ async function gather(ctx) {
   L = { points, insts, all, rain: d.rainfall, names, types: new Map(types.map((t) => [t.code, t])), feed: feed(points, insts), people: lastPlaces(points, insts, names) };
 }
 const inPit = (x) => !S.pit || x.pit === S.pit, since = () => (Number(S.days) ? Date.parse(`${dayOf(new Date(Date.now() - (S.days - 1) * DAY))}T00:00:00`) : 0);
-const picked = () => L.feed.filter((k) => inPit(k) && k.t >= since() && (!S.type || (k.f ? k.f.type_code : k.i.kind) === S.type));
+const picked = () => L.feed.filter((k) => inPit(k) && k.t >= since() && (S.type === ALL || (S.type ? (k.f ? k.f.type_code : k.i.kind) === S.type : !!k.f)));
 const instsNow = () => L.insts.filter((i) => inPit(i) && (!S.kind || i.kind === S.kind));
 // the map shows what the list shows; pit limits stay as landmarks, and so does whatever is open
-const onMap = { ids: new Set(), feature: (f) => onMap.ids.has(f.id) || (f.type_code === 'batas' && inPit(f)), inst: (i) => onMap.ids.has(i.id) || i.active === false };
+const onMap = { ids: new Set(), feature: (f) => onMap.ids.has(f.id) || ((f.type_code === 'batas' || f.attrs?.prioritas) && inPit(f)), inst: (i) => onMap.ids.has(i.id) || i.active === false || !groupOff(layerState().instOff, i.kind) }; // a kind ticked in Lapisan is there whatever the list says
 function choose() {
   onMap.ids = new Set(S.tab === 'inst' ? instsNow().map((i) => i.id) : S.tab === 'new' ? picked().map((k) => (k.f || k.i).id) : []); if (S.open) onMap.ids.add(S.open.id);
-  const some = S.tab === 'who' ? L.people.filter(inPit) : S.tab === 'new' && !S.type ? L.people.filter((p) => inPit(p) && p.t >= since()) : [];
+  const some = S.tab === 'who' ? L.people.filter(inPit) : S.tab === 'new' && (!S.type || S.type === ALL) ? L.people.filter((p) => inPit(p) && p.t >= since()) : [];
   return S.open?.k === 'p' && !some.some((p) => p.id === S.open.id) ? [...some, ...L.people.filter((p) => p.id === S.open.id)] : some;
 }
 
@@ -48,7 +51,7 @@ function choose() {
 const row = (k, id, mk, title, lines, right = '', cls = '') => `<li class="${cls}"><button type="button" class="lvrow" data-act="lv-open" data-k="${k}" data-id="${esc(id)}"${S.open?.k === k && S.open.id === id ? ' aria-current="true"' : ''}>${mk}<span><b>${esc(title)}</b>${lines.filter(Boolean).map((x) => `<small>${x}</small>`).join('')}</span>${right ? `<span class="right">${right}</span>` : ''}</button></li>`;
 function newsRow(k) {
   const fresh = (k.f ? Date.parse(k.f.synced_at || k.f.updated_at) : k.t) > seen ? '<span class="tag">Baru</span>' : '', by = esc(`${who(k.by)}, ${k.edited ? 'diubah ' : ''}${clock(k.t)}`);
-  if (k.f) return row('f', k.f.id, badge(k.f.type_code, styleOf(k.f).color), k.f.name || typeName(k.f.type_code), [join(typeName(k.f.type_code), pitOf(k.f)), by], fresh);
+  if (k.f) return row('f', k.f.id, badge(k.f.type_code, styleOf(k.f).color), k.f.name || typeName(k.f.type_code), [join(typeName(k.f.type_code), pitOf(k.f)), by], (k.f.attrs?.prioritas ? URGENT : '') + fresh);
   return row('i', k.i.id, badge(k.i.kind, colorOf(k.i, k.r.level), true), k.i.id, [esc(`${valueText(k.i, k.r)}${k.r.date === dayOf(new Date(k.t)) ? '' : ` (${fmtDay(k.r.date)})`}`), by], tag(k.r.level) + fresh);
 }
 function byDay(list) { let day = '', out = ''; for (const k of list) { const d = dayOf(new Date(k.t)); if (d !== day) { out += `${day ? '</ul>' : ''}<h2>${dayName(d)}</h2><ul class="list">`; day = d; } out += newsRow(k); } return out + (day ? '</ul>' : ''); }
@@ -60,9 +63,9 @@ function spark(i) { // the last 14 readings at a glance
 const count = (list) => { const c = { titik: 0, garis: 0, bacaan: 0 }; for (const k of list) c[!k.f ? 'bacaan' : k.f.geom.type === 'Point' ? 'titik' : 'garis'] += 1; const o = Object.entries(c).filter(([, x]) => x).map(([a, x]) => `${x} ${a}`); return o.length > 2 ? `${o[0]}, ${o[1]}, dan ${o[2]}` : o.join(' dan '); };
 const TABS = {
   new() {
-    const now = L.feed.filter((k) => inPit(k) && dayOf(new Date(k.t)) === today()), last = L.feed.find(inPit), list = picked(), warn = L.insts.filter((i) => i.level > 0 && inPit(i)).sort((a, b) => b.level - a.level || b.last.rate - a.last.rate);
+    const now = L.feed.filter((k) => inPit(k) && dayOf(new Date(k.t)) === today()), last = L.feed.find(inPit), list = picked(), urgent = L.points.filter((f) => f.attrs?.prioritas && inPit(f)).sort((a, b) => b.t - a.t), warn = L.insts.filter((i) => i.level > 0 && inPit(i)).sort((a, b) => b.level - a.level || b.last.rate - a.last.rate);
     return { title: now.length ? `Hari ini ${count(now)} dari ${new Set(now.map((k) => k.by)).size} orang` : 'Belum ada catatan hari ini', sub: now.length || !last ? '' : `Terakhir ${when(last.t)}, ${who(last.by)}`,
-      warn: warn.slice(0, 3).map((i) => `<button type="button" data-act="lv-open" data-k="i" data-id="${esc(i.id)}">${tag(i.level)}<b>${esc(i.id)}</b><small><span>${n(i.last.rate, 1)} cm/hari,</span> <span>total ${n(i.last.total, 1)} cm</span></small></button>`).join('') + (warn.length > 3 ? `<button type="button" data-act="lv-tab" data-tab="inst">${warn.length - 3} crack meter lain di atas batas</button>` : ''),
+      warn: urgent.slice(0, S.urgent ? 99 : 4).map((f) => `<button type="button" data-act="lv-open" data-k="f" data-id="${esc(f.id)}">${URGENT}<b>${esc(f.name || typeName(f.type_code))}</b><small>${esc(who(f.maker))}, ${when(f.made)}</small></button>`).join('') + (urgent.length > 4 && !S.urgent ? `<button type="button" data-act="lv-urgent">${urgent.length - 4} prioritas lain</button>` : '') + warn.slice(0, 3).map((i) => `<button type="button" data-act="lv-open" data-k="i" data-id="${esc(i.id)}">${tag(i.level)}<b>${esc(i.id)}</b><small><span>${n(i.last.rate, 1)} cm/hari,</span> <span>total ${n(i.last.total, 1)} cm</span></small></button>`).join('') + (warn.length > 3 ? `<button type="button" data-act="lv-tab" data-tab="inst">${warn.length - 3} crack meter lain di atas batas</button>` : ''),
       list: list.length ? byDay(list.slice(0, S.more)) + (list.length > S.more ? `<button type="button" class="btn" data-act="lv-more">Tampilkan ${Math.min(STEP, list.length - S.more)} lagi dari ${list.length - S.more}</button>` : '') : `<p class="empty">Tidak ada yang cocok dengan pilihan di atas.</p>${S.days !== '0' || S.type || S.pit ? '<button type="button" class="btn" data-act="lv-all">Tampilkan semua</button>' : ''}` };
   },
   inst() {
@@ -79,7 +82,7 @@ const TABS = {
 const select = (key, items, label) => `<select data-change="lv-set" data-key="${key}" aria-label="${label}">${items.map(([v, t]) => `<option value="${esc(v)}"${String(S[key]) === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 function filters() {
   const pits = [...new Set([...L.points, ...L.insts].map((x) => x.pit).filter(Boolean))].sort().reverse(), out = pits.length > 1 || S.pit ? [select('pit', [['', 'Semua pit'], ...pits.map((p) => [p, `Pit ${p}`])], 'Pit')] : [], has = (k) => L.insts.some((i) => i.kind === k);
-  if (S.tab === 'new') out.push(select('days', [['1', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['0', 'Semua']], 'Rentang waktu'), select('type', [['', 'Semua jenis'], ...[...L.types.values()].filter((t) => t.kind !== 'instrumen' || has(t.code)).map((t) => [t.code, t.label])], 'Jenis'));
+  if (S.tab === 'new') out.push(select('days', [['1', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['0', 'Semua']], 'Rentang waktu'), select('type', [...(L.insts.length ? [['', 'Titik dan garis'], [ALL, 'Semua, dengan bacaan alat']] : [['', 'Semua jenis']]), ...[...L.types.values()].filter((t) => t.kind !== 'instrumen' || has(t.code)).map((t) => [t.code, t.label])], 'Jenis'));
   if (S.tab === 'inst') out.push(select('kind', [['', 'Semua alat'], ...Object.entries(KINDS).filter(([k]) => has(k))], 'Jenis alat'));
   return out.join('');
 }
@@ -97,8 +100,8 @@ const ITEM = {
     const f = L.points.find((x) => x.id === id); if (!f) return null;
     const t = L.types.get(f.type_code), line = f.geom.type === 'LineString', p = placeOf(f), s = line && lineStats(f.geom.coordinates), name = f.name || typeName(f.type_code);
     const own = (t?.fields || []).filter((x) => f.attrs?.[x.key] != null && f.attrs[x.key] !== '').map((x) => [x.label, esc(`${show(f.attrs[x.key])}${x.unit ? ` ${x.unit}` : ''}`)]);
-    return { line: line && f.geom.coordinates, at: line ? null : p, html: `${head(badge(f.type_code, styleOf(f).color), name, join(f.name && typeName(f.type_code), pitOf(f)))}
-      ${f.note ? `<p class="lv-note">${esc(f.note)}</p>` : ''}${cells([...(f.type_code === 'batas' ? [['Luas', `${n(polygonArea(f.geom.coordinates) / 10000)} ha`]] : line ? [['Panjang', s.length < 1000 ? `${Math.round(s.length)} m` : `${n(s.length / 1000)} km`], ['Arah', `${s.bearing}°`]] : [['Elevasi', f.z == null ? '' : `${show(f.z)} mdpl`]]), ...own])}
+    return { line: line && f.geom.coordinates, at: line ? null : p, html: `${head(badge(f.type_code, styleOf(f).color), name, join(f.name && typeName(f.type_code), pitOf(f)), f.attrs?.prioritas ? URGENT : '')}
+      ${f.note ? `<p class="lv-note">${esc(f.note)}</p>` : ''}${photosHtml(f.id)}${cells([...(f.type_code === 'batas' ? [['Luas', `${n(polygonArea(f.geom.coordinates) / 10000)} ha`]] : line ? [['Panjang', s.length < 1000 ? `${Math.round(s.length)} m` : `${n(s.length / 1000)} km`], ['Arah', `${s.bearing}°`]] : [['Elevasi', f.z == null ? '' : `${show(f.z)} mdpl`]]), ...own])}
       <p class="hint">Dicatat ${esc(who(f.maker))}, ${when(f.made)}${f.edited ? `. Diubah ${esc(who(f.by))}, ${when(f.t)}` : ''}</p>${line ? '' : whereHtml(p, f.z, name)}` };
   },
   i(id) {
@@ -143,7 +146,7 @@ async function draw(ctx) {
   if (S.open) {
     write('lv-left', `<button type="button" class="lv-back" data-act="lv-back">${icon('back', 22)}${{ new: 'Terbaru', inst: 'Bacaan alat', who: 'Orang' }[S.tab]}</button>`); write('lv-head', '');
     const again = write('lv-list', item ? `<div class="lv-item">${item.html}</div>` : '<p class="empty">Tidak ditemukan. Mungkin sudah dihapus, atau akun ini tidak boleh melihatnya.</p>'), of = item?.inst ? `${key} ${JSON.stringify(item.inst.rows)} ${L.rain.length}` : '';
-    if (item?.inst?.last && (again || of !== charted)) drawChart(item.inst); charted = of;
+    if (item?.inst?.last && (again || of !== charted)) drawChart(item.inst); charted = of; if (item && S.open.k === 'f') fillPhotos(ctx, S.open.id, false);
   } else {
     const t = TABS[S.tab](); write('lv-left', new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' })); write('lv-head', `<h1>${esc(t.title)}</h1>${t.sub ? `<p class="hint">${esc(t.sub)}</p>` : ''}${t.warn ? `<div class="lv-warn">${t.warn}</div>` : ''}`);
     write('lv-tabs', [['new', 'Terbaru'], ['inst', 'Bacaan alat'], ['who', 'Orang']].map(([k, l]) => `<button type="button" class="tab${k === S.tab ? ' on' : ''}" data-act="lv-tab" data-tab="${k}" aria-pressed="${k === S.tab}">${l}</button>`).join('')); write('lv-filters', filters()); write('lv-list', t.list);
@@ -153,7 +156,7 @@ async function draw(ctx) {
 }
 async function drawMap(ctx, item, turned) {
   const map = onScreen?.map; if (!map?.getSource('lv-people')) return; const people = choose();
-  showInstruments(ctx, true); await drawFeatures(ctx, ctx.featureCache.saved()); if (onScreen?.map !== map) return; // the instruments may ask the server first: not waited for
+  showInst(S.open?.k === 'i' ? S.open.id : ''); showInstruments(ctx, true); await drawFeatures(ctx, ctx.featureCache.saved()); if (onScreen?.map !== map) return; // the instruments may ask the server first: not waited for
   map.getSource('lv-people').setData({ type: 'FeatureCollection', features: people.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(p.e, p.n) }, properties: { pid: p.id, img: `who:${initials(p.name)}:${dayOf(new Date(p.t)) === today() ? 1 : 0}`, lbl: `lbl:${p.name}` } })) });
   map.getSource('lv-line').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: item?.line ? item.line.map(([e, k]) => ll(e, k)) : [] } }); mark(item?.at ? [item.at.e, item.at.n] : null);
   if (S.open) { if (turned && item?.at) map.easeTo({ center: ll(item.at.e, item.at.n), zoom: Math.max(map.getZoom(), 16), duration: fitted ? 500 : 0 }); else if (turned && item?.line) fitEN(boxOf(item.line), fitted ? 500 : 0); if (item) fitted ||= 'open'; return; }
@@ -217,7 +220,7 @@ export function liveBack() {
 
 export async function liveView() {
   setBar('Live', '', true); document.body.classList.add('fullmap'); S.open = null; S.more = STEP; shown = charted = fitted = ''; tops = {}; seen = get('gp_live_seen', Date.now());
-  return `<div class="mapwrap livewrap">${mapHtml(`<div class="mapbtns"><button type="button" class="fab" data-act="layers" aria-label="Lapisan dan peta PDF">${icon('layers', 24)}</button><button type="button" class="fab lv-big" data-act="lv-big" aria-label="Perbesar atau kecilkan peta">${icon('bigger', 24)}${icon('smaller', 24)}</button></div>`)}
+  return `<div class="mapwrap livewrap">${mapHtml(`<div class="mapbtns"><button type="button" class="fab lv-lay" data-act="layers" aria-label="Lapisan, peta, dan ortho">${icon('layers', 24)}<span>Lapisan</span></button><button type="button" class="fab lv-big" data-act="lv-big" aria-label="Perbesar atau kecilkan peta">${icon('bigger', 24)}${icon('smaller', 24)}</button></div>`)}
     <section class="pane" id="lv" aria-label="Live"><div class="lv-top"><div id="lv-left"></div><span id="lv-at" role="status"></span><button type="button" class="ib" id="lv-again" data-act="lv-again" aria-label="Perbarui sekarang">${icon('again', 22)}</button></div>
       <div id="lv-head"><p class="loading">Memuat...</p></div><div id="lv-tabs" class="tabs"></div><div id="lv-filters"></div><div id="lv-list"></div></section>
     <div id="sheet" class="sheet" hidden></div></div>`;
@@ -235,7 +238,7 @@ export async function liveMounted(ctx) {
 }
 
 export const liveActions = {
-  ...lapisanActions,
+  ...lapisanActions, 'photo-open': fotoActions['photo-open'],
   close() { sheet(''); },
   // chosen in Lapisan: opened here, beside the map
   fly(ctx, el) { sheet(''); return open(ctx, 'f', el.dataset.id); }, 'inst-fly'(ctx, el) { sheet(''); return open(ctx, 'i', el.dataset.id); }, 'inst-open'(ctx, el) { sheet(''); return open(ctx, 'i', el.dataset.id); },
@@ -244,6 +247,7 @@ export const liveActions = {
   'lv-open': (ctx, el) => open(ctx, el.dataset.k, el.dataset.id),
   'lv-back': (ctx) => close(ctx),
   'lv-tab'(ctx, el) { S.tab = el.dataset.tab; S.more = STEP; save(); return draw(ctx); },
+  'lv-urgent'(ctx) { S.urgent = true; return draw(ctx); },
   'lv-more'(ctx) { S.more += STEP; return draw(ctx); },
   'lv-all'(ctx) { S.pit = S.type = ''; S.days = '0'; save(); return draw(ctx); },
   'lv-range'(ctx, el) { S.range = el.dataset.v; save(); const i = L.all.find((x) => x.id === S.open?.id); if (i) drawChart(i); },

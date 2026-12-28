@@ -12,7 +12,7 @@ import { forgetSurface, addReliefLayer, removeReliefLayer } from '../surfacemap.
 import { badge, icon } from '../icons.js';
 import { lineStats } from '../export.js';
 import { recorder } from '../gps.js';
-import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, copyable, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, openKop, bindKop, navigateTo, sheet, closeSheet, stopNow, sheetHead, bindSheetDrag, drawFeatures, showInstruments } from './mapview.js';
+import { live, layerState, designOn, reliefOn, showDesignInfo, setFollow, lastFix, freshFix, ll, utmText, copyable, coordHtml, mapCentreEN, mark, mountMap, mapHtml, kopHtml, openKop, bindKop, navigateTo, sheet, closeSheet, stopNow, sheetHead, bindSheetDrag, drawFeatures, showInstruments, showInst } from './mapview.js';
 import { lapisanActions, canEdit } from './lapisan.js';
 import { fotoActions, photosHtml, fillPhotos } from './foto.js';
 import { formSheet, catatActions } from './catat.js';
@@ -93,21 +93,21 @@ async function featureSheet(ctx, id, geom, stop = stopNow()) {
   const g = pt && fromUtm50(...f.geom.coordinates), n = pt && here && navInfo(here, { e: f.geom.coordinates[0], n: f.geom.coordinates[1] });
   const state = f.local ? 'hanya di HP ini' : ctx.outbox.denied().some((x) => x.id === id) ? 'ditolak server' : live.pendingIds?.has(id) ? 'belum terkirim' : '';
   sheet(`${sheetHead(esc(f.name || 'Belum bernama'), `${esc(t?.label || f.type_code)}${f.pit ? `, Pit ${esc(f.pit)}` : ''}`, badge(f.type_code, styleOf(f).color))}
-    ${pt ? `<p class="at">${coordHtml(g.lat, g.lon)}<button type="button" class="ib" data-act="copy" data-text="${esc(copyable(g.lat, g.lon, f.z))}" aria-label="Salin koordinat">${icon('copy', 20)}</button></p>${n ? `<p class="hint">${n.dist < 1000 ? `${n.dist} m` : `${fmtV(n.dist / 1000)} km`} ${n.compass} dari Anda</p>` : ''}` : ''}
+    ${f.attrs?.prioritas ? `<p class="urgent"><span class="lvl lvl3">Prioritas</span>${canEdit(ctx, f) ? `<button type="button" class="link" data-act="urgent-off" data-id="${esc(f.id)}">Sudah ditangani</button>` : ''}</p>` : ''}${pt ? `<p class="at">${coordHtml(g.lat, g.lon)}<button type="button" class="ib" data-act="copy" data-text="${esc(copyable(g.lat, g.lon, f.z))}" aria-label="Salin koordinat">${icon('copy', 20)}</button></p>${n ? `<p class="hint">${n.dist < 1000 ? `${n.dist} m` : `${fmtV(n.dist / 1000)} km`} ${n.compass} dari Anda</p>` : ''}` : ''}
     ${cells.length ? `<dl class="cells">${cells.map(([l, v]) => `<div${wordy(v)}><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${f.note ? `<p>${esc(f.note)}</p>` : ''}
     ${photosHtml(f.id)}
     <p class="hint">${fmtTime(f.created_at || f.updated_at)}${by ? `, ${esc(by)}` : ''}${state ? `, ${state}` : ''}</p>
     <div class="btns">${f.type_code === 'rockmass' ? `<button type="button" class="btn primary" data-act="rm-open" data-id="${esc(f.id)}">Buka rock mass</button>` : ''}<button type="button" class="btn" data-act="nav">${icon('go', 18)}Navigasi ke sini</button>${canEdit(ctx, f) ? `<button type="button" class="btn" data-act="edit" data-id="${esc(f.id)}">${icon('edit', 18)}Ubah</button>` : ''}</div>`, false, stop);
-  await fillPhotos(f.id, !READONLY.includes(ctx.me.role));
   mark(pt ? f.geom.coordinates : null);
+  await fillPhotos(ctx, f.id, !READONLY.includes(ctx.me.role));
 }
 
 // ---------- an instrument's sheet ----------
 async function openInstrument(ctx, id, stop = stopNow()) {
   const m = await import('./instrumen.js');
   const show = async (again) => { sheet(await m.instrumentSheetHtml(ctx, id), again, stop); const form = document.querySelector('#sheet form.reading'); if (form) await m.bindReading(ctx, form); await m.sheetChart(ctx, id); };
-  await show();
+  await show(); showInst(id);
   const i = (await m.instData(ctx)).instruments.find((x) => x.id === id); if (i?.e != null && i.n != null) mark([i.e, i.n]);
   // someone else may have read it this morning: refreshed underneath, unless a number is being typed already
   if (m.staleInst(60000) && await m.pullInst(ctx) && document.querySelector(`#sheet form.reading[data-iid="${CSS.escape(id)}"]`) && !$('sheet').dataset.typed && !$('sheet').contains(document.activeElement)) await show(true);
@@ -117,6 +117,10 @@ const tile = (act, mark, label, extra = '') => `<button type="button" class="til
 export const petaActions = {
   ...lapisanActions, ...fotoActions, ...catatActions,
   close() { sheet(''); },
+  async 'urgent-off'(ctx, el) { // dealt with: the mark goes, the point and its photos stay
+    const f = ctx.feature(el.dataset.id); if (!f) return; const { prioritas, ...attrs } = f.attrs; ctx.outbox.add({ ...f, attrs }); toast('Tanda prioritas dihapus');
+    await drawFeatures(ctx); await featureSheet(ctx, f.id); ctx.sync();
+  },
   follow() {
     if (!live) return;
     if (live.gpsBad) live.startGps(); // refused before: asked again

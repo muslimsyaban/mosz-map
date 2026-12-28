@@ -3,6 +3,7 @@ import * as config from './config.js';
 import { makeApi } from './api.js';
 import { createOutbox } from './sync.js';
 import { createReadingQueue } from './readq.js';
+import { createPhotoQueue } from './photoq.js';
 import { createFeatureCache } from './featcache.js';
 import { createSentLog } from './sentlog.js';
 import { $, esc, toast, banner, ask, READONLY } from './ui.js';
@@ -31,6 +32,14 @@ const featureCache = createFeatureCache({ api, storage: store });
 const outbox = createOutbox(queue, api, featureCache.put);
 const sentLog = createSentLog(store);
 const readq = createReadingQueue(queue, api, (e) => { keepInst(ctx, e); sentLog.add(e); });
+const photoq = createPhotoQueue(queue, {
+  ready: ({ fid }) => ![...outbox.pending(), ...outbox.denied()].some((f) => f.id === fid), // the point first
+  async send({ id, fid }) {
+    const { photo, savePhoto, shrink, SERVER_MAX } = await import('./photos.js'), p = await photo(id), f = ctx.feature(fid); if (!p || !f || f.deleted) return; // thrown away meanwhile
+    const blob = await shrink(p.blob, SERVER_MAX), path = `${me.workspace_id}/${fid}/${p.t}-${id}.jpg`; await api.addPhoto(path, blob);
+    await savePhoto({ ...p, sent: path }); sentLog.add({ kind: 'photo', row: { id, name: f.name || '', type_code: f.type_code, bytes: blob.size } });
+  },
+});
 // who uses this phone and what they may fill in stays on the phone, so the app opens with no signal
 const kept = (k) => { try { return JSON.parse(store.get(k)); } catch { return null; } };
 let me = kept('me'), typesCache = me && kept('types'), checkedAt = 0, notice = '';
@@ -38,7 +47,7 @@ const routes = [], LINK = /^#\/buka\/([^/?]+)$/;
 export const addRoute = (re, view, actions = {}, mounted, changes = {}) => routes.push({ re, view, actions, mounted, changes });
 
 const ctx = {
-  api, outbox, readq, featureCache, sentLog,
+  api, outbox, readq, photoq, featureCache, sentLog,
   get me() { return me; },
   get notice() { return notice; }, // why the sign-in page is showing, when it was not the person's own choice
   setMe(m) {
@@ -58,18 +67,27 @@ const ctx = {
   // one point, line or phone-only track by id: what waits here first, then the copy of the server
   feature: (id) => outbox.pending().find((f) => f.id === id) || outbox.denied().find((f) => f.id === id) || featureCache.saved().find((f) => f.id === id) || localTracks().find((f) => f.id === id),
   // Sends what waits on this phone. Never wait for it before moving on: with weak signal an answer can take a minute.
-  sync() { return (syncing ||= sendAll().finally(() => { syncing = null; showStatus(); })); },
+  sync() { return (syncing ||= sendAll().finally(() => { syncing = null; showStatus(); sendPhotos(); })); },
   // Asked for by hand, both ways: send what waits here, then fetch what the team and the admin changed. Throws when the server does not answer.
   async syncNow(say) {
     say('Mengirim...'); const r = await ctx.sync();
     if (r.error) throw Object.assign(new Error('Belum bisa dikirim'), { code: r.error });
+    if (photoq.pending().length) { say('Mengirim foto...'); const p = await sendPhotos(); if (p?.error) throw Object.assign(new Error(p.message), { code: p.error }); if (p) r.sent += p.sent; }
     say('Mengambil data tim...'); await featureCache.all(true); if ((await ctx.types()).some((t) => t.kind === 'instrumen') && !(await pullInst(ctx))) throw Object.assign(new Error('offline'), { code: 'offline' });
     say('Mengecek EOM dan desain...'); const { syncSurfaces, FILE } = await import('./surfacesync.js'); await syncSurfaces(api, (r) => say(`Mengunduh ${FILE[r.kind]} ${r.name}...`));
     checkedAt = 0; await checkAccess();
     return r.sent;
   },
 };
-let syncing = null;
+let syncing = null, posting = null;
+// Photos go after everything else and on their own: a slow one must not hold up a point or a reading.
+function sendPhotos() {
+  if (!me || READONLY.includes(me.role) || !photoq.pending().length) return posting;
+  return (posting ||= photoq.flush().then((r) => {
+    if (r.refused) toast(`${r.refused} foto ditolak server. Lihat Status kirim.`); if (r.error === 'revoked') checkAccess();
+    if (r.sent || r.refused) { window.dispatchEvent(new Event('mosz-photos')); if (location.hash === '#/kirim') render(); } return r;
+  }).finally(() => { posting = null; showStatus(); }));
+}
 async function sendAll() {
   let r, rounds = 0, sent = 0;
   do { // again when something was saved while the last batch was on its way
@@ -94,7 +112,7 @@ async function checkAccess() {
   let m, t;
   try { m = await api.me(); t = m && await api.myTypes(); } catch { return; } // no signal: carry on with what this phone knows
   if (!m) {
-    const n = outbox.pending().length + readq.pending().length;
+    const n = outbox.pending().length + readq.pending().length + photoq.pending().length;
     ctx.setMe(null);
     notice = `Akun di HP ini sudah tidak aktif. Minta username ke admin, lalu masuk lagi.${n ? ` ${n} data yang belum terkirim tetap aman di HP dan dikirim setelah masuk.` : ''}`;
     return location.replace('#/kode');
@@ -106,7 +124,7 @@ async function checkAccess() {
 }
 // what I typed that is not on the server yet: a dot on the menu button, the number beside Status kirim in the menu
 function showStatus() {
-  const q = $('q'), mine = me && !READONLY.includes(me.role), wait = mine ? outbox.pending().length + readq.all().filter((e) => !e.refused).length : 0, bad = mine ? outbox.denied().length + readq.refused().length : 0;
+  const q = $('q'), mine = me && !READONLY.includes(me.role), wait = mine ? outbox.pending().length + readq.all().filter((e) => !e.refused).length + photoq.pending().length : 0, bad = mine ? outbox.denied().length + readq.refused().length + photoq.refused().length : 0;
   document.body.classList.toggle('q-bad', bad > 0); document.body.classList.toggle('q-wait', !bad && wait > 0);
   if (q) { q.hidden = !(bad || wait); q.className = `tag ${bad ? 'bad' : 'wait'}`; q.innerHTML = `<b>${bad || wait}</b> <span>${bad ? 'ditolak' : 'belum terkirim'}</span>`; }
 }
@@ -189,7 +207,7 @@ function openNav(on) { document.body.classList.toggle('nav-open', on); $('menu')
 $('menu').addEventListener('click', () => openNav(!document.body.classList.contains('nav-open')));
 $('nav').addEventListener('click', async (e) => {
   if (e.target.closest('#logout')) {
-    const n = outbox.pending().length + readq.pending().length; openNav(false);
+    const n = outbox.pending().length + readq.pending().length + photoq.pending().length; openNav(false);
     if (!(await ask(`Keluar dari akun ${me.name}?`, { text: `${n ? `${n} data belum terkirim. Datanya tetap aman di HP ini, tapi baru terkirim setelah ada yang masuk lagi di sini.\n` : ''}Untuk masuk lagi perlu username atau kode.`, ok: 'Keluar', danger: true }))) return;
     return run(async () => { await api.signOut(); ctx.setMe(null); ctx.go('#/kode'); });
   }
@@ -229,7 +247,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari 
 const awake = () => { if (document.visibilityState === 'visible') freshen().then((fresh) => { if (fresh && !offerVersion()) toast('Versi baru sudah siap. Muat ulang di menu Pembaruan.'); }); if (me && document.visibilityState === 'visible') { ctx.sync(); checkAccess(); } };
 window.addEventListener('online', awake);
 document.addEventListener('visibilitychange', awake);
-setInterval(() => { if (me && (outbox.pending().length || readq.pending().length)) ctx.sync(); }, 60000);
+setInterval(() => { if (me && (outbox.pending().length || readq.pending().length || photoq.pending().length)) ctx.sync(); }, 60000);
 
 (async () => {
   if (api.demo) banner('Mode demo, belum terhubung ke server');

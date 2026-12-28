@@ -746,3 +746,26 @@ begin
 end $$;
 revoke execute on function set_basemap_key(text) from public, anon;
 grant execute on function set_basemap_key(text) to authenticated;
+
+-- Photos of urgent points and lines (28 Dec 2026): a private bucket, one folder per point, <workspace>/<feature>/<taken, ms>-<photo>.jpg.
+-- Whoever sees the point sees its photos; whoever may write its type may add them. Taken away by the phone that sent them, a supervisor or the admin.
+insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
+update storage.buckets set file_size_limit = 2097152, allowed_mime_types = array['image/jpeg'] where id = 'photos';
+drop policy if exists photos_read on storage.objects;
+create policy photos_read on storage.objects for select to authenticated
+  using (bucket_id = 'photos' and exists (select 1 from feature f where f.id = ((storage.foldername(objects.name))[2])::uuid and f.workspace_id::text = (storage.foldername(objects.name))[1])); -- objects.name: feature has a name too. The rules of feature apply inside, so only what this member may see
+drop policy if exists photos_insert on storage.objects;
+create policy photos_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'photos' and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9]{13}-[0-9a-f-]{36}\.jpg$'
+    and exists (select 1 from feature f where f.id = ((storage.foldername(objects.name))[2])::uuid and f.workspace_id::text = (storage.foldername(objects.name))[1] and not f.deleted and can_write(f.type_code)));
+drop policy if exists photos_delete on storage.objects;
+create policy photos_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (current_member()).workspace_id::text and (owner_id = auth.uid()::text or (current_member()).role in ('admin', 'supervisor')));
+-- what is there, for one point or for everything this member may see (it runs with the member's own rights)
+create or replace function server_photos(p_feature uuid default null) returns table (name text, size bigint, at timestamptz)
+language sql stable set search_path = public as $$
+  select o.name, coalesce((o.metadata->>'size')::bigint, 0), o.created_at from storage.objects o
+   where o.bucket_id = 'photos' and (p_feature is null or (storage.foldername(o.name))[2] = p_feature::text) order by o.name
+$$;
+revoke execute on function server_photos(uuid) from public, anon;
+grant execute on function server_photos(uuid) to authenticated;

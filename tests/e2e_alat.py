@@ -53,8 +53,8 @@ with Server(8905) as s, sync_playwright() as p:
     a.context.close()
 
     # ---- phone: hidden from the map until asked for, and back in use from the window over the map
-    g = page('', PHONE); sign_in(g, 'sari'); map_ready(g); g.evaluate("(async () => (await import('./js/views/mapview.js')).liveMap().setZoom(12))()"); g.wait_for_timeout(900); assert 'NGP_01' in on_map(g) and 'NGP_02' not in on_map(g), on_map(g)
-    g.tap('[data-act=layers]'); g.tap('#sheet [data-tab=inst]'); g.wait_for_selector('text=GWL piezometer tidak aktif'); g.locator('[data-kind=xgwl]').scroll_into_view_if_needed(); shot(g, 'lapisan'); g.tap('[data-kind=xgwl]'); g.wait_for_timeout(500); assert 'NGP_02' in on_map(g)
+    g = page('', PHONE); sign_in(g, 'sari'); map_ready(g); g.evaluate("(async () => (await import('./js/views/mapview.js')).liveMap().setZoom(12))()"); g.wait_for_timeout(900); assert not on_map(g), ('points and lines only, until someone asks for the instruments', on_map(g))
+    g.tap('[data-act=layers]'); g.tap('#sheet [data-tab=inst]'); g.wait_for_selector('text=GWL piezometer tidak aktif'); assert not g.locator('#sheet [data-act=inst-vis]:checked').count(); g.tap('[data-kind=gwl]'); g.wait_for_timeout(500); assert 'NGP_01' in on_map(g) and 'NGP_02' not in on_map(g), on_map(g); g.locator('[data-kind=xgwl]').scroll_into_view_if_needed(); shot(g, 'lapisan'); g.tap('[data-kind=xgwl]'); g.wait_for_timeout(500); assert 'NGP_02' in on_map(g)
     g.tap('[data-kind=gwl]'); g.wait_for_timeout(500); assert 'NGP_02' in on_map(g) and 'NGP_01' not in on_map(g); g.tap('[data-kind=gwl]')
     g.locator('[data-act=inst-open][data-id=NGP_02]').last.tap(); g.wait_for_selector('#sheet >> text=Tidak aktif.'); assert not g.locator('#sheet form.reading').count(); shot(g, 'tidak-aktif')
     g.tap('#sheet [data-act=inst-edit]'); g.wait_for_selector('#active'); g.locator('#active').scroll_into_view_if_needed(); shot(g, 'form'); g.select_option('#active', '1'); g.tap('#sheet [data-act=save]'); g.wait_for_selector('#sheet form.reading'); g.wait_for_timeout(800); assert row('NGP_02')['active'] is True

@@ -21,10 +21,15 @@ export const bytesOf = async (blob) => ({ buf: await blob.arrayBuffer(), type: b
 export const blobOf = (x) => (x?.buf ? new Blob([x.buf], { type: x.type }) : x);
 export async function putTiles(entries) { const rows = await Promise.all(entries.map(async ([k, blob]) => [k, await bytesOf(blob)])); return run('tiles', 'readwrite', (s) => { for (const [k, x] of rows) s.put(x, k); }); }
 export const getTile = async (key) => blobOf(await run('tiles', 'readonly', (s) => req(s.get(key))));
+// an ECW is kept as it is, in parts of 256 KB: only the parts under the picture on screen are read back
+export const PART = 1 << 18;
+export const putParts = (id, first, parts) => run('tiles', 'readwrite', (s) => { parts.forEach((b, i) => s.put(b, `${id}/part/${first + i}`)); });
+export const getPart = (id, n) => run('tiles', 'readonly', (s) => req(s.get(`${id}/part/${n}`)));
 export const tileKeys = () => run('tiles', 'readonly', (s) => req(s.getAllKeys()));
 export async function putPdf(id, blob) { const x = await bytesOf(blob); return run('pdfs', 'readwrite', (s) => { s.put(x, id); }); }
 export const getPdf = async (id) => blobOf(await run('pdfs', 'readonly', (s) => req(s.get(id))));
 export const saveMap = (meta) => run('maps', 'readwrite', (s) => { s.put(meta); });
+export const getMap = (id) => run('maps', 'readonly', (s) => req(s.get(id)));
 export const listMaps = async () => (await run('maps', 'readonly', (s) => req(s.getAll()))).sort((a, b) => b.created - a.created);
 // remove a map's tiles at zoom fromZ and closer (detail drawn while viewing); the overview stays
 export const deleteTilesFrom = (id, fromZ) => run('tiles', 'readwrite', async (s) => {

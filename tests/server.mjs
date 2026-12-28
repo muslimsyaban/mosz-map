@@ -1,7 +1,7 @@
 // A stand-in for the live server: the real supabase/schema.sql in PGlite behind the few Supabase URLs the app calls,
 // plus the web app itself. The signal can be turned bad on purpose. Usage: node tests/server.mjs <port>
 //   POST /__test/net {"mode":"ok"|"down"|"hang"|"up"|"read"|"off"}   off = nothing answers, not even the web page itself; down = connection refused, hang = weak signal (no answer ever comes),
-//                                                       "after": 40 = only once 40 more files of the app were fetched; up = what the phone sends arrives, the lists it asks for do not, read = the other way round
+//                                                       "after": 40 = only once 40 more files of the app were fetched; up = what the phone sends arrives, the lists it asks for do not, read = the other way round, nophoto = only photos hang
 //   POST /__test/sql {"sql":"...","params":[],"as":"admin"|"db"}
 //   POST /__test/asked {}   the app's files a phone fetched to keep, since the last time this was asked
 //   POST /__test/file {"path":"web/js/version.js","body":"..."}   another version of a file is online from now on ("list": false: but files.json does not know it yet)
@@ -65,7 +65,7 @@ createServer(async (req, res) => {
       if (mode === 'down') return req.socket.destroy();
       if (mode === 'hang') return; // the request sits there, as it does at the edge of the pit
       const path = url.pathname;
-      const sends = /\/rpc\/(upsert|add|fix|save|delete)_[a-z]+$/.test(path);
+      const sends = /\/rpc\/(upsert|add|fix|save|delete)_[a-z]+$/.test(path) || (req.method === 'POST' && path.includes('/object/photos/'));
       if (mode === 'up' && !sends) return;
       if (mode === 'read' && sends) return req.socket.destroy();
       if (path === '/auth/v1/signup') return send(200, session(uid(nextUser++), true));
@@ -76,7 +76,7 @@ createServer(async (req, res) => {
       }
       if (path === '/auth/v1/logout') return send(204);
       const c = claims(req);
-      if (path.startsWith('/storage/')) { // files of EOM and design: who may read them is tested in tests/db
+      if (path.startsWith('/storage/') && !/\/object\/(authenticated\/)?photos(\/|$)/.test(path)) { // files of EOM and design: who may read them is tested in tests/db
         const key = decodeURIComponent(path.replace(/^\/storage\/v1\/object\/(authenticated\/)?surfaces\//, ''));
         if (req.method === 'POST') { const f = [...(await new Response(raw, { headers: { 'content-type': req.headers['content-type'] } }).formData()).values()].find((v) => v instanceof Blob); bucket.set(key, Buffer.from(await f.arrayBuffer())); return send(200, { Key: key }); }
         if (!bucket.has(key)) return send(404, { message: 'Object not found' });
@@ -84,6 +84,19 @@ createServer(async (req, res) => {
       }
       if (path === '/auth/v1/user') return c?.sub ? send(200, user(c.sub, c.is_anonymous)) : send(401, { message: 'no user' });
       const as = (fn) => oneAtATime(async () => { if (c?.sub) await actAs(db, c.sub, { anonymous: !!c.is_anonymous }); else await db.exec("reset role; set request.jwt.claims = ''; set role anon"); return fn(); });
+      if (path.startsWith('/storage/')) { // photos: the real rules of schema.sql decide, and the answers have the shape of Supabase Storage
+        const key = decodeURIComponent(path.replace(/^\/storage\/v1\/object\/(authenticated\/)?photos\/?/, '')), no = (code, message) => send(400, { statusCode: String(code), error: message, message });
+        if (!(await oneAtATime(async () => { await db.exec('reset role'); return sql("select 1 from storage.buckets where id = 'photos'"); })).length) return no(404, 'Bucket not found'); // a server whose SQL is older than the app
+        if (mode === 'nophoto' && req.method === 'POST') return; // everything arrives except this
+        if (req.method === 'DELETE') { const gone = await as(() => sql("delete from storage.objects where bucket_id = 'photos' and name = any($1) returning name", [body().prefixes])); for (const g of gone) bucket.delete(`photos/${g.name}`); return send(200, gone); }
+        if (req.method === 'POST') {
+          const f = [...(await new Response(raw, { headers: { 'content-type': req.headers['content-type'] } }).formData()).values()].find((v) => v instanceof Blob), data = Buffer.from(await f.arrayBuffer()); if (data.length > 2097152) return no(413, 'The object exceeded the maximum allowed size'); if (f.type !== 'image/jpeg') return no(415, `mime type ${f.type} is not supported`);
+          try { await as(() => sql("insert into storage.objects (bucket_id, name, metadata) values ('photos', $1, $2) returning name", [key, JSON.stringify({ size: data.length, mimetype: f.type })])); } catch (e) { return e.code === '23505' ? no(409, 'The resource already exists') : no(403, e.message); }
+          bucket.set(`photos/${key}`, data); return send(200, { Key: `photos/${key}` });
+        }
+        if (!(await as(() => sql("select 1 from storage.objects where bucket_id = 'photos' and name = $1", [key]))).length) return no(404, 'Object not found');
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=604800' }); return res.end(bucket.get(`photos/${key}`));
+      }
       if (path.startsWith('/rest/v1/rpc/')) { const r = await (await oneAtATime(() => rpc(path.slice(13), body())))(as); return send(r.status, r.body); }
       const table = path.slice('/rest/v1/'.length), w = where(url.searchParams);
       if (req.method === 'DELETE') { await as(() => sql(`delete from ${table}${w.text}`, w.params)); return send(204); }

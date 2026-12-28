@@ -106,15 +106,20 @@ export const anggotaActions = {
   },
   async revoke(ctx, el) { if (!(await ask(`Nonaktifkan ${el.dataset.code}?`, { text: 'Perangkat yang memakainya berhenti sinkron.', ok: 'Nonaktifkan', danger: true }))) return; await ctx.api.revokeCode(el.dataset.code); ctx.render(); },
   async backup(ctx, el) {
-    const label = el.innerHTML; let zip; el.disabled = true; el.textContent = 'Menyiapkan cadangan...';
+    const label = el.innerHTML; let zip, old = []; el.disabled = true; el.textContent = 'Menyiapkan cadangan...';
     try {
       await ctx.sync(); // read from the server below, so what was typed on this phone goes there first
       const [members, codes, permissions, features, history, instruments, readings, rainfall] = await Promise.all([ctx.api.members(), ctx.api.codes(), ctx.api.permissions(), ctx.api.features({ includeDeleted: true }), ctx.api.history(), ctx.api.instruments(), ctx.api.readings(), ctx.api.rainfall()]);
       const left = ctx.outbox.pending().length + ctx.outbox.denied().length + ctx.readq.all().length;
       if (left && !(await ask(`${left} data di HP ini belum terkirim`, { text: 'Cadangan diambil dari server, jadi data itu belum ikut. Lihat di Status kirim.', ok: 'Unduh tanpa itu' }))) return;
-      zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history, instruments, readings, rainfall });
+      const there = await ctx.api.photos().catch((e) => { if (e.code === 'oldserver') return []; throw e; }), photos = [], of = (p) => features.find((f) => f.id === p.name.split('/')[1]); // photos of urgent points, sent by the phones
+      for (const p of there) { el.textContent = `Mengambil foto ${photos.length + 1} dari ${there.length}...`; photos.push({ path: p.name, point: of(p), data: await (await ctx.api.photo(p.name)).arrayBuffer() }); }
+      zip = await buildBackup({ workspace: { id: ctx.me.workspace_id }, members, codes, permissions, features, history, instruments, readings, rainfall, photos });
+      old = there.filter((p) => Date.now() - Date.parse(p.at) > 7 * 86400000 && !of(p)?.attrs?.prioritas).slice(0, 1000);
     } finally { el.disabled = false; el.innerHTML = label; }
-    return download(`cadangan-${today()}.zip`, new Blob([zip], { type: 'application/zip' }));
+    await download(`cadangan-${today()}.zip`, new Blob([zip], { type: 'application/zip' }));
+    // agreed on 25 Dec 2026: about a week on the server, then into the archive. Never by itself: first the file must be safe
+    if (old.length && await ask(`Hapus ${old.length} foto lama dari server?`, { text: 'Umurnya lebih dari 7 hari dan titiknya bukan prioritas lagi. Semuanya sudah ada di cadangan yang baru diunduh, di folder foto. Pastikan filenya sudah tersimpan.', ok: 'Hapus', no: 'Biarkan', danger: true })) toast(`${await ctx.api.removePhotos(old.map((p) => p.name))} foto dihapus dari server`);
   },
 };
 export const anggotaChanges = {

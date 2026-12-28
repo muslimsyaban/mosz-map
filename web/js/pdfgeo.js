@@ -71,7 +71,7 @@ export function lonLatToPixel(lon, lat, z) {
   const size = 256 * 2 ** z, s = Math.sin((lat * Math.PI) / 180);
   return [((lon + 180) / 360) * size, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size];
 }
-function pixelToLonLat(x, y, z) {
+export function pixelToLonLat(x, y, z) {
   const size = 256 * 2 ** z;
   return { lon: (x / size) * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / size))) * 180) / Math.PI };
 }

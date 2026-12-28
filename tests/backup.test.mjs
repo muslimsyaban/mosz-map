@@ -42,3 +42,10 @@ test('instruments, their readings and rainfall are in the backup too', async () 
   assert.deepEqual(XLSX.utils.sheet_to_json(wb.Sheets.Bacaan)[0], { ID: 'NGP_26_01', Tanggal: '2026-12-24', depth: 3.1, Oleh: 'Anggota A' });
   assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['Curah hujan'])[0].mm, 12);
 });
+
+test('photos from the server lie in a folder per pit and point, named by the moment they were taken; none overwrites another', async () => {
+  const point = { id: 'f1', name: 'Rembesan: HW / blok 6', pit: 'Utara' }, at = new Date(2026, 11, 28, 14, 3, 9).getTime(), pic = (n) => ({ path: `w/f1/${at}-0000000${n}.jpg`, point, data: new Uint8Array([255, 216, n]) });
+  const zip = await JSZip.loadAsync(await buildBackup({ ...data, photos: [pic(1), pic(2), { ...pic(3), point: undefined }] })), names = Object.keys(zip.files).filter((n) => n.endsWith('.jpg'));
+  assert.deepEqual(names, ['foto/Utara/Rembesan HW blok 6/2026-12-28 14.03.09.jpg', 'foto/Utara/Rembesan HW blok 6/2026-12-28 14.03.09 (2).jpg', 'foto/Tanpa nama/Tanpa nama/2026-12-28 14.03.09.jpg']);
+  assert.deepEqual([...await zip.file(names[1]).async('uint8array')], [255, 216, 2]);
+});

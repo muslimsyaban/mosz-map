@@ -15,8 +15,8 @@ grant usage on schema auth to anon, authenticated;
 grant usage on schema public to anon, authenticated, service_role;
 -- the parts of Supabase Storage that schema.sql and its policies touch
 create schema if not exists storage;
-create table storage.buckets (id text primary key, name text not null, public boolean default false);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text not null, owner uuid default auth.uid(), unique (bucket_id, name));
+create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text not null, owner uuid default auth.uid(), owner_id text default auth.uid()::text, metadata jsonb, created_at timestamptz default now(), unique (bucket_id, name));
 alter table storage.objects enable row level security;
 create or replace function storage.foldername(name text) returns text[] language sql immutable as
   $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;

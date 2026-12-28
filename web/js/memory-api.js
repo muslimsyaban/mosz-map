@@ -43,7 +43,7 @@ export function makeMemoryApi({ store, session }) {
   };
   const admin = (d) => { const me = meOf(d); if (me?.role !== 'admin') throw err('denied', 'Hanya admin'); return me; };
   const nextName = (d, type, pit) => { const k = `${type}|${pit || ''}`; d.seq[k] = (d.seq[k] || 0) + 1; return `${TYPES.find((t) => t.code === type).prefix}-${String(d.seq[k]).padStart(2, '0')}`; };
-  const surf = { rows: [], files: new Map() }; // demo only: EOM/design files live in memory, gone on reload
+  const surf = { rows: [], files: new Map() }, pics = new Map(); // demo only: EOM/design files and photos live in memory, gone on reload
   const inst = (d) => { d.instruments ||= []; d.readings ||= []; d.rainfall ||= []; return d; };
   const pitOk = (me, p) => !me.pits || me.pits.includes(p);
   const seesInst = (d, me, i) => me && perm(d, me, i.kind, false) && pitOk(me, i.pit);
@@ -129,6 +129,16 @@ export function makeMemoryApi({ store, session }) {
       if (!meOf(db())) throw err('revoked', 'NOT_MEMBER');
       return surf.files.get(row.id).slice();
     },
+    async addPhoto(path, blob) {
+      const d = db(), me = meOf(d), [ws, fid] = path.split('/'), f = d.features.find((x) => x.id === fid && x.workspace_id === ws); if (!me) throw err('revoked', 'NOT_MEMBER');
+      if (!f || f.deleted || ws !== me.workspace_id || !perm(d, me, f.type_code, true) || !pitOk(me, f.pit) || !/^[^/]+\/[^/]+\/\d{13}-[0-9a-f-]{36}\.jpg$/.test(path) || blob.size > 2097152) throw err('denied', 'Anda tidak boleh mengirim foto titik ini');
+      if (!pics.has(path)) pics.set(path, { blob, by: me.id, at: new Date().toISOString() });
+    },
+    async photos(feature = null) {
+      const seen = new Set((await api.features({ includeDeleted: true })).map((f) => f.id)); return [...pics].filter(([p]) => seen.has(p.split('/')[1]) && (!feature || p.split('/')[1] === feature)).map(([name, x]) => ({ name, size: x.blob.size, at: x.at })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async photo(path) { if (!(await api.photos(path.split('/')[1])).some((x) => x.name === path)) throw err('denied', 'Foto tidak ditemukan'); return pics.get(path).blob; },
+    async removePhotos(paths) { const me = meOf(db()); let n = 0; for (const p of paths) if (pics.has(p) && me && (pics.get(p).by === me.id || ['admin', 'supervisor'].includes(me.role))) { pics.delete(p); n++; } return n; },
     async redeem(code, deviceName, password) {
       const d = db(); const c = d.codes.find((x) => x.code_norm === norm(code) && x.active);
       if (!c) throw err('denied', 'Kode tidak dikenal atau sudah dinonaktifkan');

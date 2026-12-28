@@ -9,7 +9,8 @@ import { getTile, listMaps, tileKeys, listDesigns, listSurfaces } from '../tiles
 import { addDesignLayer, designReadout, showDesignPoints, zDiff, zText } from '../designmap.js';
 import { surfaceZ, reliefTile, addReliefLayer } from '../surfacemap.js';
 import { readTile, renderTile } from '../pdfrender.js';
-import { labelImage, symbolImage, drawCollar, drawScale, fontReady, PR } from '../mapdraw.js';
+import { orthoTile, orthoZoom } from '../ortho.js';
+import { labelImage, symbolImage, urgentImage, drawCollar, drawScale, fontReady, PR } from '../mapdraw.js';
 import { icon } from '../icons.js';
 import { localTracks } from './track.js';
 import { groupOff } from '../instruments.js';
@@ -48,6 +49,7 @@ function tileProtocol() {
   window.maplibregl.addProtocol('mosz', async (params, abort) => {
     const key = params.url.slice('mosz://'.length);
     const [id, zs, xs, ys] = key.split('/'), [z, x, y] = [zs, xs, ys].map(Number), m = mapsById.get(id);
+    if (m?.ortho) return { data: await orthoTile(id, z, x, y, abort?.signal) || EMPTY_TILE };
     let blob = m ? await readTile(m, z, x, y) : await getTile(key);
     if (!blob && m?.preMax && z > m.preMax) { // not drawn yet: draw it now, like Avenza
       await renderTile(m, z, x, y, abort?.signal);
@@ -64,7 +66,7 @@ export function addPdfLayer(map, m, st) {
   mapsById.set(m.id, m);
   const s = st.maps[m.id] || { on: true, opacity: 1 };
   if (map.getLayer(`pdf-${m.id}`)) return;
-  map.addSource(`pdf-${m.id}`, { type: 'raster', tiles: [`mosz://${m.id}/{z}/{x}/{y}`], tileSize: 256, bounds: m.bounds, minzoom: m.minzoom, maxzoom: m.maxzoom });
+  map.addSource(`pdf-${m.id}`, { type: 'raster', tiles: [`mosz://${m.id}/{z}/{x}/{y}`], tileSize: 256, bounds: m.bounds, minzoom: m.minzoom, maxzoom: m.ortho ? orthoZoom(m) : m.maxzoom });
   map.addLayer({ id: `pdf-${m.id}`, type: 'raster', source: `pdf-${m.id}`, layout: { visibility: s.on ? 'visible' : 'none' }, paint: { 'raster-opacity': s.opacity, 'raster-fade-duration': 100 } }, 'grid');
 }
 export const GRID = [['off', 'Mati'], ['grey', 'Abu-abu'], ['white', 'Putih'], ['clear', 'Transparan']];
@@ -74,10 +76,11 @@ export function applyToggles(map, st) {
   map.setLayoutProperty('grid', 'visibility', g === 'off' ? 'none' : 'visible');
   map.setPaintProperty('grid', 'line-color', { white: '#ffffff', clear: '#9fb0b9' }[g] || '#b7c4cb'); map.setPaintProperty('grid', 'line-opacity', g === 'clear' ? 0.5 : 1);
   document.querySelector('.mapbox')?.setAttribute('data-grid', g); // the frame with the numbers follows the lines
-  for (const l of ['pts', 'lines', 'labels', 'labels-line']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
-  const off = ['gwl', 'drainhole', 'crack'].flatMap((k) => [k, `x${k}`]).filter((g) => groupOff(st.instOff, g));
-  for (const l of ['inst', 'inst-lbl']) if (map.getLayer(l)) map.setFilter(l, ['!', ['in', ['get', 'group'], ['literal', off]]]);
+  for (const l of ['pts', 'lines', 'labels', 'labels-line', 'urgent', 'urgent-line']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
+  const off = ['gwl', 'drainhole', 'crack'].flatMap((k) => [k, `x${k}`]).filter((g) => groupOff(st.instOff, g) && !(live?.keep && g[0] !== 'x')); // in Live the list decides, see keep
+  for (const l of ['inst', 'inst-lbl']) if (map.getLayer(l)) map.setFilter(l, ['any', ['!', ['in', ['get', 'group'], ['literal', off]]], ['==', ['get', 'iid'], live?.inst || '']]);
 }
+export function showInst(id) { if (live) { live.inst = id; applyToggles(live.map, layerState()); } } // the one that is looked at shows, also when its kind is hidden
 
 export const lastFix = { value: null };
 // a fix good enough to record at: accurate and recent (the first dot may be the phone's last known position, hours old)
@@ -197,8 +200,11 @@ export async function mountMap(el, ctx, { onTap, onFix, follow = false, gps = tr
     layout: { 'icon-image': ['concat', 'sym:', ['get', 'sym'], ':', ['get', 'color'], ':', ['case', ['get', 'pending'], '1', '0'], ':', ['get', 'type_code']], 'icon-size': SIZE, 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'labels', type: 'symbol', source: 'features', minzoom: 14.5, filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'lbl'], '']],
     layout: { 'icon-image': ['get', 'lbl'], 'icon-anchor': 'left', 'icon-offset': [15, 0], 'icon-padding': 1 } });
+  map.addLayer({ id: 'urgent', type: 'symbol', source: 'features', filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'prio'], true]], layout: { 'icon-image': 'urgent', 'icon-size': SIZE, 'icon-offset': [11, -11], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  map.addLayer({ id: 'urgent-line', type: 'symbol', source: 'features', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'prio'], true]], layout: { 'icon-image': 'urgent', 'icon-size': SIZE, 'symbol-placement': 'line-center', 'icon-rotation-alignment': 'viewport', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.on('styleimagemissing', (e) => {
     if (map.hasImage(e.id)) return;
+    if (e.id === 'urgent') return map.addImage(e.id, urgentImage(), { pixelRatio: PR });
     if (e.id.startsWith('lbl:')) map.addImage(e.id, labelImage(e.id.slice(4)), { pixelRatio: PR });
     else if (e.id.startsWith('sym:')) map.addImage(e.id, symbolImage(e.id), { pixelRatio: PR });
   });

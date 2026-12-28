@@ -1,5 +1,5 @@
 // Status kirim: what this phone typed and where it is. Refused (with the reason and a way out), waiting for signal, and what the server took, with the time.
-import { esc, setBar, toast, ask, fmtTime, fmtDay, dayOf, today } from '../ui.js';
+import { esc, setBar, toast, ask, fmtTime, fmtDay, dayOf, today, mb } from '../ui.js';
 import { badge, icon } from '../icons.js';
 import { styleOf } from '../maplayers.js';
 import { KIND_COLOR, KINDS } from './instrumen.js';
@@ -11,6 +11,7 @@ const n1 = (v) => String(v).replace('.', ',');
 function instRow(e, kindOf) {
   const { kind, row } = e;
   if (kind === 'file') return { mark: `<span class="mk sq" style="--c:#4b5f6b">${icon('layers', 16)}</span>`, title: row.name, sub: `${FILE[row.kind]}, ${n1((row.bytes / 1048576).toFixed(1))} MB, ke semua HP` };
+  if (kind === 'photo') return { mark: badge('foto', '#4b5f6b'), title: `Foto ${row.name}`, sub: row.bytes ? `${mb(row.bytes)}, ke server` : `Diambil ${fmtTime(new Date(row.t).toISOString())}` };
   if (kind === 'rain') return { mark: badge('rain', '#0b62d6', true), title: `Curah hujan Pit ${row.pit}`, sub: `${fmtDay(row.date)}: ${n1(row.mm)} mm` };
   const type = kind === 'instrument' ? row.kind || kindOf(row.id) : kindOf(row.instrument_id), mark = badge(type, KIND_COLOR[type] || '#4b5f6b', true);
   if (kind === 'instrument') return { mark, title: row.id, sub: row.fix ? 'Posisi dibetulkan' : `Instrumen baru, ${KINDS[row.kind]}` };
@@ -33,7 +34,9 @@ export async function kirimView(ctx) {
   const bad = [...denied.map((f) => feat(f, `<div class="btns">${btn('again', f.id, 'Kirim lagi')}${btn('edit', f.id, 'Ubah')}${btn('drop', f.id, 'Hapus', 'danger')}</div>`, '<small class="why">Ditolak: akun ini tidak punya izin untuk jenis atau pit ini.</small>')),
     ...q.filter((e) => e.refused).map((e) => { const held = e.kind === 'instrument' ? ctx.readq.held(e.row.id).length : 0;
       return inst(e, `<div class="btns">${btn('q-again', e.key, 'Kirim lagi')}${/sudah dipakai/.test(e.refused) ? btn('q-id', e.row.id, 'Ganti ID') : ''}${btn('q-drop', e.key, 'Hapus', 'danger')}</div>`, `<small class="why">Ditolak: ${esc(e.refused)}.${held ? ` ${held} bacaannya ditahan supaya tidak masuk ke instrumen lain.` : ''}</small>`); })];
-  const wait = [...pending.map((f) => feat(f)), ...q.filter((e) => waiting.has(e.key)).map((e) => inst(e))];
+  const pic = (e, btns, why) => inst({ kind: 'photo', row: { name: ctx.feature(e.fid)?.name || '', t: e.t } }, btns, why);
+  bad.push(...ctx.photoq.refused().map((e) => pic(e, `<div class="btns">${btn('ph-again', e.id, 'Kirim lagi')}${btn('ph-drop', e.id, 'Batal kirim')}</div>`, `<small class="why">Ditolak: ${esc(e.refused)}. Fotonya tetap ada di HP ini.</small>`)));
+  const wait = [...pending.map((f) => feat(f)), ...q.filter((e) => waiting.has(e.key)).map((e) => inst(e)), ...ctx.photoq.pending().map((e) => pic(e))];
   // what the server took from this phone, newest first; points and lines sent before the history existed, or from this person's other phone, come from the server's list
   const log = ctx.sentLog.all(), known = new Set(log.map((x) => x.row.id)), sent = [...log, ...saved.filter((f) => f.created_by === ctx.me.member_id && f.synced_at && !known.has(f.id)).map((f) => ({ at: f.synced_at, kind: 'feature', act: 'Terkirim', row: f }))]
     .sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 100), days = [...new Set(sent.map((x) => dayOf(new Date(x.at))))];
@@ -61,6 +64,8 @@ export const kirimActions = {
   again(ctx, el) { ctx.outbox.retry(el.dataset.id); return kirimActions['sync-now'](ctx); },
   edit(ctx, el) { ctx.go(`#/catat?id=${el.dataset.id}`); },
   async drop(ctx, el) { if (await ask('Hapus data ini dari HP?', { text: 'Data ini belum pernah sampai ke server, jadi tidak bisa dipulihkan.', ok: 'Hapus', danger: true })) { ctx.outbox.remove(el.dataset.id); ctx.render(); } },
+  'ph-again'(ctx, el) { ctx.photoq.retry(el.dataset.id); return kirimActions['sync-now'](ctx); },
+  'ph-drop'(ctx, el) { ctx.photoq.remove(el.dataset.id); ctx.render(); },
   'q-again'(ctx, el) { ctx.readq.retry(el.dataset.id); return kirimActions['sync-now'](ctx); },
   async 'q-drop'(ctx, el) { if (await ask('Hapus data ini dari HP?', { text: 'Belum pernah sampai ke server, jadi tidak bisa dipulihkan. Kalau ini instrumen baru, bacaannya ikut terhapus.', ok: 'Hapus', danger: true })) { ctx.readq.remove(el.dataset.id); ctx.render(); } },
   async 'q-id'(ctx, el) {

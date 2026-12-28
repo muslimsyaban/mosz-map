@@ -40,9 +40,10 @@ with Server(8903) as s, sync_playwright() as p:
     # ---- the latest: summary, warning, and a map that shows what the list shows
     t = g.inner_text('#lv-head h1').replace('\n', ' '); assert re.match(r'Hari ini 2 titik, 1 garis, dan \d bacaan dari 2 orang', t), t; assert 'CM_P6_01' in g.inner_text('.lv-warn')
     assert names(g)[0] == 'Rembesan HW blok 6' and 'Culvert C3 tersumbat' in names(g) and 'Pengamatan' in names(g), 'a point without a name goes by its type'; shot(g, 'latest')
+    INST = ('CM_', 'NGP_', 'DH_'); assert not [x for x in names(g) if x.startswith(INST)] and not on_map(g, 'inst'), 'points and lines only, until readings are asked for'; g.select_option('[data-key=type]', 'semua'); g.wait_for_timeout(300); assert {'CM_P6_01', 'NGP_01', 'DH_01'} <= set(names(g)) and 'CM_P6_01' in {x['iid'] for x in on_map(g, 'inst')}
     assert {'Rembesan HW blok 6', 'Batas Pit Utara', 'Batas Pit Selatan'} <= {x['name'] for x in on_map(g, 'features')}; assert {x['lbl'] for x in on_map(g, 'lv-people')} == {'lbl:Budi Santoso', 'lbl:Joko Purnomo'}
     g.select_option('[data-key=pit]', 'Selatan'); g.wait_for_timeout(300); assert 'Rembesan HW blok 6' not in names(g) and 'Culvert C3 tersumbat' in names(g); assert 'Batas Pit Utara' not in {x['name'] for x in on_map(g, 'features')}
-    g.select_option('[data-key=pit]', ''); g.select_option('[data-key=type]', 'crack'); assert set(names(g)) == {'CM_P6_01', 'CM_P6_02', 'CM_S_01', 'CM_S_02'}; g.wait_for_timeout(300); assert {x['iid'] for x in on_map(g, 'inst')} == set(names(g)); g.select_option('[data-key=type]', '')
+    g.select_option('[data-key=pit]', ''); g.select_option('[data-key=type]', 'crack'); assert set(names(g)) == {'CM_P6_01', 'CM_P6_02', 'CM_S_01', 'CM_S_02'}; g.wait_for_timeout(300); assert {x['iid'] for x in on_map(g, 'inst')} == set(names(g)); g.select_option('[data-key=type]', 'semua')
     g.select_option('[data-key=days]', '1'); assert 'Culvert C3 tersumbat' not in names(g); g.select_option('[data-key=days]', '0'); assert g.locator('#lv-list .lvrow').count() == 60; g.click('text=/Tampilkan \\d+ lagi/'); assert g.locator('#lv-list .lvrow').count() > 60
     g.reload(); g.wait_for_selector('#lv-list .lvrow'); assert g.input_value('[data-key=days]') == '0', 'the choice is remembered'; g.select_option('[data-key=days]', '7'); ready(g)
 
@@ -67,7 +68,7 @@ with Server(8903) as s, sync_playwright() as p:
     at_top(g); g.click('#lv-tabs >> text=Orang'); g.wait_for_selector('#lv-head >> text=bukan posisi GPS'); assert names(g) == ['Budi Santoso', 'Joko Purnomo'], 'Sari only drew the pit limits, in the office'; shot(g, 'people')
     g.click('[data-act=layers]'); g.wait_for_selector('#sheet [data-tab=inst]'); g.click('#sheet [data-tab=inst]'); g.wait_for_selector('#sheet li[data-id=NGP_02]'); assert g.locator('#sheet [data-act=add-titik]:visible').count() == 0; g.click('#sheet li[data-id=NGP_02] b'); g.wait_for_selector('.lv-title h1 >> text=NGP_02')
     g.click('[data-act=lv-go]'); g.wait_for_function("location.hash === '#/peta'"); g.wait_for_selector('#nav-chip >> text=NGP_02'); g.click('[data-act=nav-stop]'); g.goto(U + '#/live'); at_top(g); g.click('#lv-tabs >> text=Terbaru'); ready(g)
-    bad = [r for r in g.asked if not re.match(r'(GET (member|feature|instrument|reading|rainfall|workspace|surface)\?|POST rpc/(me|my_types|deleted_since|redeem_code)$)', r)]; assert not bad, bad
+    bad = [r for r in g.asked if not re.match(r'(GET (member|feature|instrument|reading|rainfall|workspace|surface)\?|POST rpc/(me|my_types|deleted_since|redeem_code|server_photos)$)', r)]; assert not bad, bad
 
     # ---- news comes in by itself, with what was changed and removed; asked little by little, not everything every time
     minute(g); g.wait_for_timeout(600); g.asked.clear(); new = s.point('failure', '<img src=x onerror="window.hacked=1">', 'Utara', [577010, 129010], 'Joko Purnomo', 0); s.sql('update feature set synced_at = now() where id = $1', new)
@@ -96,5 +97,5 @@ with Server(8903) as s, sync_playwright() as p:
             g.click('#nav a[href="#/peta"]'); g.wait_for_selector('#center-chip'); g.wait_for_timeout(600); v = g.evaluate("localStorage.gp_view"); g.click('#nav a[href="#/live"]'); g.wait_for_selector('#lv-list .lvrow'); ready(g); g.wait_for_timeout(700); assert g.evaluate("localStorage.gp_view") == v and g.evaluate("!!localStorage.gp_live_view")
 
     # ---- a device that cannot draw the map still has the list
-    c = b.new_context(timezone_id=ZONE, locale='id-ID', **PHONE); c.add_init_script("const a = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...x) { return /webgl/.test(t) ? null : a.call(this, t, ...x); };"); g = c.new_page(); g.goto(U + '#/live'); sign_in(g, 'operasi'); g.wait_for_selector('text=Peta tidak bisa ditampilkan di sini'); g.click('.lvrow >> text=CM_P6_01'); g.wait_for_selector('#lv-chart svg')
+    c = b.new_context(timezone_id=ZONE, locale='id-ID', **PHONE); c.add_init_script("const a = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...x) { return /webgl/.test(t) ? null : a.call(this, t, ...x); };"); g = c.new_page(); g.goto(U + '#/live'); sign_in(g, 'operasi'); g.wait_for_selector('text=Peta tidak bisa ditampilkan di sini'); g.click('#lv-tabs >> text=Bacaan alat'); g.click('.lvrow >> text=CM_P6_01'); g.wait_for_selector('#lv-chart svg')
     assert not ERRORS, ERRORS; print('PASS e2e_live')

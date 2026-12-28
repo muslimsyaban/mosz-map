@@ -53,10 +53,11 @@ async def run():
         # Lapisan > Instrumen: own tab, a kind switched off on its own, search, open and fly
         await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=inst]'); await pg.wait_for_selector('#sheet >> text=CM_P6_01')
         assert await pg.locator('#sheet .inst-kind').count() == 2, 'only the kinds this member may see'
-        await pg.click('[data-act=inst-vis][data-kind=gwl]')
-        await pg.wait_for_function("JSON.stringify(window.__map.getFilter('inst')).includes('\"gwl\"')")
+        assert await pg.evaluate("JSON.stringify(window.__map.getFilter('inst')).includes('\"gwl\"')"), 'hidden until it is asked for'
         await pg.click('[data-act=inst-vis][data-kind=gwl]')
         await pg.wait_for_function("!JSON.stringify(window.__map.getFilter('inst')).includes('\"gwl\"')")
+        await pg.click('[data-act=inst-vis][data-kind=gwl]')
+        await pg.wait_for_function("JSON.stringify(window.__map.getFilter('inst')).includes('\"gwl\"')"); await pg.click('[data-act=inst-vis][data-kind=gwl]')
         await pg.fill('#list-q', 'cm_'); assert await pg.is_hidden('#sheet li[data-id=NGP_25_07]') and await pg.is_visible('#sheet li[data-id=CM_P6_01]')
         await pg.screenshot(path='/tmp/inst-tab.png')
         await pg.click('#sheet li[data-id=CM_P6_01] [data-act=inst-open]'); await pg.wait_for_selector('#sheet form.reading'); await pg.click('[data-act=close]')

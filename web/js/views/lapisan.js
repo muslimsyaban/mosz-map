@@ -11,7 +11,7 @@ import { parseDxf, swatch } from '../dxf.js';
 import { ROLES, defaultRoles, buildDesign } from '../design.js';
 import { limitRings, clipDesign, knownRows, OUTSIDE } from '../pitlimit.js';
 import { badge, icon } from '../icons.js';
-import { live, layerState, saveLayers, GRID, gridOf, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, stopNow, sheetHead } from './mapview.js';
+import { live, layerState, saveLayers, GRID, gridOf, designOn, surfaceOn, reliefOn, ordered, applyOrder, applyToggles, addPdfLayer, mapsById, showDesignInfo, setFollow, drawFeatures, flyToEN, fitEN, sheet, stopNow, sheetHead, showInst, showInstruments } from './mapview.js';
 
 const mapById = async (id) => (await listMaps()).find((x) => x.id === id), designById = async (id) => (await listDesigns()).find((x) => x.id === id), surfaceById = async (id) => (await listSurfaces()).find((x) => x.id === id);
 export const canEdit = (ctx, f) => !!f && (f.local || (!READONLY.includes(ctx.me.role) && (f.created_by === ctx.me.member_id || !f.created_by || ['admin', 'supervisor'].includes(ctx.me.role))));
@@ -22,9 +22,9 @@ export const lapisanActions = {
   'inst-vis'(ctx, el) {
     const st = layerState(); st.instOff = { ...st.instOff };
     st.instOff[el.dataset.kind] = !el.checked;
-    saveLayers(st); if (live?.map) applyToggles(live.map, st);
+    saveLayers(st); if (live?.map) applyToggles(live.map, st); if (live?.keep) showInstruments(ctx, true);
   },
-  'inst-fly'(ctx, el) { flyToEN(Number(el.dataset.e), Number(el.dataset.n)); sheet(''); },
+  'inst-fly'(ctx, el) { showInst(el.dataset.id); flyToEN(Number(el.dataset.e), Number(el.dataset.n)); sheet(''); },
   'feat-vis'(ctx, el) {
     const st = layerState(); st.hidden = { ...st.hidden };
     if (el.checked) delete st.hidden[el.dataset.id]; else st.hidden[el.dataset.id] = true;
@@ -46,6 +46,7 @@ export const lapisanActions = {
     try { bytes = await ctx.api.downloadSurface(row); } catch (e) { return layersSheet(ctx, e.code === 'offline' ? 'Tidak ada sinyal. Coba lagi saat ada internet.' : 'Gagal mengunduh peta.'); }
     await runImport(ctx, new File([bytes], `${row.name}.pdf`, { type: 'application/pdf' }), row);
   },
+  'ortho-pick'() { $('ortho-file').click(); },
   'dxf-pick'() { $('dxf-file').click(); },
   'eom-pick'() { $('eom-file').click(); },
   async 'surface-zoom'(ctx, el) { const x = await surfaceById(el.dataset.surface); if (x && live) { fitEN(x.bbox); sheet(''); } },
@@ -93,7 +94,7 @@ export const lapisanActions = {
     await layersSheet(ctx, `Detail zoom dekat dihapus dari ${m.name}.`);
   },
   async 'map-del'(ctx, el) {
-    const m = await mapById(el.dataset.map); if (!m || !(await ask(`Hapus peta ${m.name} dari HP ini?`, { ok: 'Hapus', danger: true }))) return;
+    const m = await mapById(el.dataset.map); if (!m || !(await ask(`Hapus peta ${m.name} dari perangkat ini?`, { ok: 'Hapus', danger: true }))) return;
     const map = live?.map; if (map?.getLayer(`pdf-${m.id}`)) { map.removeLayer(`pdf-${m.id}`); map.removeSource(`pdf-${m.id}`); }
     if (m.native) await nativePdf()?.remove({ id: m.id });
     await deleteMap(m.id);
@@ -142,6 +143,14 @@ const runImport = (ctx, file, row = null) => withProgress(ctx, 'Memproses peta..
   import('../pdfrender.js').then(({ prepareDetail }) => prepareDetail(m)); // field zoom keeps coming in the background
   return `${m.name} siap dipakai (${mb(await sizeOf(m))}).`;
 });
+// Orthophotos: one or more files at once; a .tfw, .eww or .prj picked along goes with the picture of the same name
+const BESIDE = /\.(tfw|tifw|eww|wld|prj)$/i, IGNORED = /\.(ovr|xml|ers|ini|txt|kml|jpg|png)$/i, stem = (f) => f.name.replace(/\.[^.]+$/, '').toLowerCase();
+const runOrthoImport = (ctx, files) => withProgress(ctx, 'Membaca ortho... jangan ditutup dulu', 'Membaca ortho', async ({ signal, onProgress }) => {
+  const { importOrtho } = await import('../ortho.js'), side = files.filter((f) => BESIDE.test(f.name)), pictures = files.filter((f) => !BESIDE.test(f.name) && !IGNORED.test(f.name)), done = []; if (!pictures.length) throw new Error('Pilih file .ecw atau .tif-nya.');
+  for (const [i, f] of pictures.entries()) done.push(await importOrtho([f, ...side.filter((s) => pictures.length === 1 || stem(s) === stem(f))], { signal, onProgress: (p) => onProgress((i + p) / pictures.length) }));
+  if (live?.map) { for (const m of done) addPdfLayer(live.map, m, layerState()); applyOrder(live.map, await listMaps(), layerState()); setFollow(false); live.map.fitBounds(done[0].bounds, { padding: 30, duration: 0 }); }
+  return `${done.map((m) => m.name).join(' dan ')} siap dipakai.${done.some((m) => m.geo.crs.guessed) ? ' Zonanya tidak tertulis di file, jadi dianggap UTM 50N. Cek letaknya.' : ''}`;
+});
 // EOM: built in a worker (big files take a while and need memory), then read under the crosshair
 const runEomImport = (ctx, file) => withProgress(ctx, `Memproses EOM (${mb(file.size)})... layar jangan ditutup`, 'Memproses EOM', async (opts) => {
   const { importEom } = await import('../eomimport.js'), m = await importEom(file, { ...opts, rings: limitRings(knownRows(ctx)) });
@@ -174,22 +183,22 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
   sheet(`${head}
     <label class="lrow bm-row"><b>Latar satelit</b><select id="bm-sel" aria-label="Latar peta"><option value="">Kosong</option><option value="sat" ${st.basemap === 'sat' && bkey ? 'selected' : ''} ${bkey ? '' : 'disabled'}>Satelit${bkey ? '' : ' (belum diatur admin)'}</option></select></label>
     <label class="lrow bm-row"><b>Grid UTM</b><select id="grid-sel" aria-label="Grid UTM">${GRID.map(([k, l]) => `<option value="${k}" ${k === gridOf(st) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    ${group('Peta PDF', maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return row(tick('map', m.id, s.on), m.name, `${m.serverId ? 'Dari admin, ' : ''}<span data-size="${m.id}">${mb(m.size)}</span>`,
+    ${group(maps.some((m) => m.ortho) ? 'Peta PDF dan ortho' : 'Peta PDF', maps.map((m, i) => { const s = st.maps[m.id] || { on: true, opacity: 1 }; return row(tick('map', m.id, s.on), m.name, `${m.ortho ? `Ortho ${m.ortho === 'ecw' ? 'ECW' : 'TIFF'}, ` : m.serverId ? 'Dari admin, ' : ''}<span data-size="${m.id}">${mb(m.size)}</span>`,
       `<label class="op">Transparansi<input type="range" min="0" max="1" step="0.05" value="${s.opacity}" data-op="${m.id}" aria-label="Transparansi ${esc(m.name)}"></label>
-      <div class="btns">${btn('map-zoom', 'map', m.id, 'Lihat')}<button type="button" class="btn small" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''}>Naikkan</button><button type="button" class="btn small" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''}>Turunkan</button>${btn('map-rename', 'map', m.id, 'Ganti nama')}${btn('map-clear', 'map', m.id, 'Hapus detail')}${btn('map-del', 'map', m.id, 'Hapus', 'danger')}</div>`, m.id === openMap); }))}
+      <div class="btns">${btn('map-zoom', 'map', m.id, 'Lihat')}<button type="button" class="btn small" data-act="map-up" data-map="${m.id}" ${i === 0 ? 'disabled' : ''}>Naikkan</button><button type="button" class="btn small" data-act="map-down" data-map="${m.id}" ${i === maps.length - 1 ? 'disabled' : ''}>Turunkan</button>${btn('map-rename', 'map', m.id, 'Ganti nama')}${m.ortho ? '' : btn('map-clear', 'map', m.id, 'Hapus detail')}${btn('map-del', 'map', m.id, 'Hapus', 'danger')}</div>`, m.id === openMap); }))}
     <ul class="layers" id="adm-pdfs"><li class="loading">Mengecek peta dari admin...</li></ul>
     ${group('Desain', designs.map((d) => row(tick('design', d.id, designOn(st, d, designs)), d.name, `${d.final ? 'Desain final' : 'Desain'}${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis`,
       `<div class="btns">${btn('design-zoom', 'design', d.id, 'Lihat')}${d.server ? '' : btn('design-del', 'design', d.id, 'Hapus', 'danger')}</div>`)))}
     ${group('EOM', surfaces.map((x) => row(tick('surface', x.id, surfaceOn(st, x.id)), x.name, `EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}`,
       `<label class="lname"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}><span>Relief</span></label><div class="btns">${btn('surface-zoom', 'surface', x.id, 'Lihat')}${x.server ? '' : btn('surface-del', 'surface', x.id, 'Hapus', 'danger')}</div>`)))}
     ${group('Yang tampil di peta', [['team', 'Titik dan garis tim', st.team], ...(designs.length ? [['vertex', 'Vertex desain', st.vertex]] : [])].map(([k, l, on]) => `<li><label class="lname"><input type="checkbox" data-toggle="${k}" ${on ? 'checked' : ''}><span><b>${l}</b></span></label></li>`))}
-    <h3>Tambah ke HP ini</h3>
-    <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden><input type="file" id="dxf-file" hidden><input type="file" id="eom-file" hidden>
-    <div class="btns three"><button type="button" class="btn" data-act="pdf-pick">Peta PDF</button><button type="button" class="btn" data-act="dxf-pick">Desain DXF</button><button type="button" class="btn" data-act="eom-pick">EOM XYZ</button></div>
+    <h3>Tambah ke perangkat ini</h3>
+    <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden><input type="file" id="ortho-file" multiple hidden><input type="file" id="dxf-file" hidden><input type="file" id="eom-file" hidden>
+    <div class="btns two"><button type="button" class="btn" data-act="pdf-pick">Peta PDF</button><button type="button" class="btn" data-act="ortho-pick">Ortho ECW/TIFF</button><button type="button" class="btn" data-act="dxf-pick">Desain DXF</button><button type="button" class="btn" data-act="eom-pick">EOM XYZ</button></div>
     <div id="import-progress" class="progress" hidden><span></span></div>
     <button type="button" class="btn" id="import-cancel" data-act="import-cancel" hidden>Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>
-    <p class="hint">PDF harus GeoPDF. File yang ditambah di sini hanya ada di HP ini. mosz map ${esc(VERSION)}, <a class="link" href="#/pembaruan">cek pembaruan</a>.</p>`, same, stop);
+    <p class="hint">PDF harus GeoPDF. File yang ditambah di sini hanya ada di perangkat ini, tidak diunggah. mosz map ${esc(VERSION)}, <a class="link" href="#/pembaruan">cek pembaruan</a>.</p>`, same, stop);
   if (msg) $('layer-msg').scrollIntoView({ block: 'nearest' });
   const s = $('sheet'), map = live?.map;
   // the slow parts come after the panel is on screen: the server, and counting each PDF's tiles
@@ -214,6 +223,7 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
   on('[data-relief]', 'change', (el, st2) => { st2.surfaces = { ...st2.surfaces, [el.dataset.relief]: { ...st2.surfaces?.[el.dataset.relief], relief: el.checked } }; if (map) showRelief(map, el.dataset.relief, el.checked); });
   on('[data-design][type=checkbox]', 'change', (el, st2) => { st2.designs = { ...st2.designs, [el.dataset.design]: { on: el.checked } }; if (map) showDesign(map, el.dataset.design, el.checked); setTimeout(showDesignInfo); });
   const pick = (id, fn) => $(id).addEventListener('change', (ev) => { const file = ev.target.files[0]; if (file) fn(ctx, file); });
+  $('ortho-file').addEventListener('change', (ev) => { if (ev.target.files.length) runOrthoImport(ctx, [...ev.target.files]); });
   pick('pdf-file', runImport); pick('dxf-file', dxfSheet); pick('eom-file', runEomImport);
 }
 

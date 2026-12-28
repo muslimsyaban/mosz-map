@@ -35,6 +35,14 @@ export function symbolImage(id) {
   return c.getContext('2d').getImageData(0, 0, size, size);
 }
 
+// the red mark of an urgent point or line, at the upper right of its symbol
+export function urgentImage() {
+  const size = 20 * PR, m = size / 2, c = Object.assign(document.createElement('canvas'), { width: size, height: size }), x = c.getContext('2d');
+  x.beginPath(); x.arc(m, m, 8.6 * PR, 0, 2 * Math.PI); x.fillStyle = '#ffffff'; x.fill(); x.beginPath(); x.arc(m, m, 7 * PR, 0, 2 * Math.PI); x.fillStyle = '#dc2626'; x.fill();
+  x.strokeStyle = '#ffffff'; x.lineCap = 'round'; x.lineWidth = 2.4 * PR; x.beginPath(); x.moveTo(m, m - 3.6 * PR); x.lineTo(m, m + 0.6 * PR); x.moveTo(m, m + 3.9 * PR); x.lineTo(m, m + 3.95 * PR); x.stroke();
+  return x.getImageData(0, 0, size, size);
+}
+
 // ---------- the frame: Easting along the top, Northing down the left, at the grid lines, moving with the map ----------
 const TOP = 18, LEFT = 18; // as #collar in app.css
 const group = (v) => String(v).replace(/\B(?=(\d{3})+$)/g, ' ');

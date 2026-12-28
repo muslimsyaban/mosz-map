@@ -109,6 +109,7 @@ async def phone(b, errors, w, h):
     await pg.tap('#sheet [data-act=edit]'); await pg.wait_for_selector('#sheet #note'); await pg.tap('#sheet [data-act=remove]'); await pg.tap('[data-ask=yes]'); await pg.wait_for_selector('#sheet', state='hidden'); await pg.wait_for_function("!window.__map.querySourceFeatures('features').some((f) => f.properties.name === 'Retak baru')")
 
     # an instrument: a number typed for the day is not lost to a tap on the map; its place is corrected in the window too
+    await pg.tap('[data-act=layers]'); await pg.tap('#sheet [data-tab=inst]'); await pg.tap('[data-act=inst-vis][data-kind=crack]'); await pg.tap('#sheet [data-act=close]'); await pg.wait_for_selector('#sheet', state='hidden')
     await look(577010, 129440); await tap(577010, 129440); await pg.wait_for_selector('#sheet form.reading'); await pg.fill('#rd-h', '9,4'); await pull(base - a['H'] * .25 + 20); assert (await size())['stop'] == 'low'
     await tap(*moved); assert await title() == 'CM_P6_01' and await pg.input_value('#rd-h') == '9,4', 'the typed number is still there'
     await pg.touchscreen.tap(*await head()); await pg.wait_for_timeout(400); await pg.tap('#sheet [data-act=rd-save]'); await pg.wait_for_function("window.__memoryApi.readings().then((l) => l.some((r) => r.vals.h === 9.4))"); await pg.wait_for_timeout(500)

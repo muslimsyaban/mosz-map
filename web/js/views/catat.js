@@ -6,13 +6,13 @@ import { toUtm50, toUtm, fromUtm, fromUtm50, zoneOf, zoneName } from '../utm.js'
 import { watchPosition } from '../gps.js';
 import { badge, icon } from '../icons.js';
 import { TYPE_COLORS, STYLE, styleOf } from '../maplayers.js';
-import { FIELDS, nextId, borrowedLimits } from '../instruments.js';
+import { FIELDS, nextId, borrowedLimits, groupOff } from '../instruments.js';
 import { instData, pullInst, KIND_COLOR, canFix } from './instrumen.js';
 import { updateLocalTrack, deleteLocalTrack } from './track.js';
 import { listSurfaces } from '../tilestore.js';
 import { surfaceZ } from '../surfacemap.js';
-import { pickPhoto } from './foto.js';
-import { liveMap, sheet, sheetHead, mark } from './mapview.js';
+import { pickPhoto, queuePhotos } from './foto.js';
+import { liveMap, sheet, sheetHead, mark, layerState, saveLayers } from './mapview.js';
 
 const LAST = 'gp_last', DRAFT = 'gp_draft_line';
 const json = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -78,6 +78,7 @@ async function formHtml(ctx, q, bar) { // bar: the page's own title and way back
     <div id="fields"></div>
     ${f?.local ? '' : `<label class="field"><span id="note-l">Catatan</span><textarea id="note" rows="2" ${lock(inst?.location)}>${esc(f?.note || inst?.location || '')}</textarea></label>`}
     ${inst && own && !ctx.readq.all().some((x) => x.key === `i|${inst.id}` && !x.row.fix) ? `<label class="field">Status<select id="active">${opt({ 1: 'Aktif', 0: 'Tidak aktif' }, inst.active === false ? 0 : 1)}</select><small>Yang tidak aktif disembunyikan dari peta dan Live, bacaannya tetap ada.</small></label>` : ''}
+    ${inst || f?.local ? '' : `<label class="lname prio" id="prio-row"><input type="checkbox" id="prio" ${f?.attrs?.prioritas ? 'checked' : ''}><span><b>Prioritas</b><small>Ditandai merah di peta dan Live, fotonya langsung dikirim ke server</small></span></label>`}
     ${inst ? '' : `<div id="look">${lookHtml(f, code, line)}</div>`}
     <div class="save"><button type="button" class="btn primary big-btn" data-act="save">Simpan</button>${f?.local || inst ? '' : `<button type="button" class="btn big-btn" id="save-photo" data-act="save-photo" aria-label="Simpan lalu ambil foto">${icon('foto', 22)}Foto</button>`}${f?.local && all.some((t) => t.code === 'track' && t.can_write) ? '<button type="button" class="btn" data-act="to-server">Kirim ke server</button>' : ''}${f || (inst && inst.created_by === ctx.me.member_id) ? '<button type="button" class="btn danger" data-act="remove">Hapus</button>' : ''}</div>
   </div>`;
@@ -125,7 +126,7 @@ function drawFields() {
   $('name-l').innerHTML = isInst ? 'ID instrumen' : 'Nama <small>kosongkan untuk nomor otomatis</small>';
   $('name').placeholder = `contoh ${t.prefix}-04`; $('name').autocapitalize = isInst ? 'characters' : 'sentences'; $('name-msg').textContent = '';
   $('note-l').textContent = isInst ? 'Lokasi atau keterangan' : 'Catatan';
-  if ($('look')) $('look').hidden = isInst;
+  for (const id of ['look', 'prio-row']) if ($(id)) $(id).hidden = isInst;
   const cam = $('save-photo'), first = t.code === 'foto' && !f; // for "Foto saja" the camera is the main thing
   if (cam) { cam.hidden = isInst; cam.classList.toggle('primary', first); document.querySelector('.save [data-act=save]').classList.toggle('primary', !first); }
   if (!isInst) { $('fields').innerHTML = (t.fields || []).map((x) => fieldInput(x, f?.attrs?.[x.key] ?? '')).join(''); return; }
@@ -191,13 +192,14 @@ export const catatActions = {
       if (Number.isNaN(v)) bad ||= el; else if (v === '' || v === null) delete attrs[el.dataset.attr]; else attrs[el.dataset.attr] = v;
     });
     if (bad) { toast('Isian ini harus angka'); return bad.focus(); }
+    if ($('prio').checked) attrs.prioritas = true; else delete attrs.prioritas;
     F.busy = true;
     const typed = name && name !== f?.name; // an automatic name that was left alone stays automatic
     const row = ctx.outbox.add({ ...f, type_code: t.code, pit: $('pit').value, name: name || f?.name || '', name_locked: Boolean(typed || (name && f?.name_locked)), geom, z, attrs, note: $('note').value.trim() });
     localStorage.setItem(LAST, JSON.stringify({ ...json(LAST), [t.kind]: t.code, pit: $('pit').value }));
     localStorage.removeItem(DRAFT);
-    if (photo) pickPhoto(row.id, row.name || t.label, true); // the point is safe first
-    leave(ctx, savedText(ctx)); ctx.sync();
+    if (photo) pickPhoto(ctx, row.id, row.name || t.label, true); // the point is safe first
+    leave(ctx, savedText(ctx)); if (f && attrs.prioritas) await queuePhotos(ctx, row.id); ctx.sync(); // marked later: the photos taken before go along
   },
   async 'to-server'(ctx) {
     const { f } = F; if (F.busy) return; F.busy = true;
@@ -241,5 +243,6 @@ async function saveInstrument(ctx, t, name, [e, n], z) {
   ctx.readq.instrument({ id, kind: t.code, pit, e, n, z, location: place, limits: (t.code === 'crack' && borrowedLimits(F.insts, pit)?.limits) || {}, created_by: ctx.me.member_id });
   if (some) ctx.readq.reading({ instrument_id: id, date: $('fr-date').value || today(), vals });
   localStorage.setItem(LAST, JSON.stringify({ ...json(LAST), pit }));
+  const st = layerState(); if (groupOff(st.instOff, t.code)) saveLayers({ ...st, instOff: { ...st.instOff, [t.code]: false } }); // what was just put on the map is seen on it
   leave(ctx, `${id}: ${savedText(ctx).toLowerCase()}`); ctx.sync();
 }

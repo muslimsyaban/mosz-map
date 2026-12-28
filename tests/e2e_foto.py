@@ -97,7 +97,7 @@ async def run():
         # a photo that a version before 26 Dec 2026 kept as a Blob is still there, new ones are kept as bytes
         kinds = await pg.evaluate('''async () => { const fid = document.querySelector('.photos').dataset.fid, c = document.createElement('canvas'); c.width = c.height = 40;
           const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg')), db = await new Promise((r) => { const q = indexedDB.open('mosz-photos'); q.onsuccess = () => r(q.result); }), tx = db.transaction('photos', 'readwrite'), s = tx.objectStore('photos');
-          s.put({ id: 'lama', fid, t: Date.now(), blob }); const all = await new Promise((r) => { const q = s.getAll(); q.onsuccess = () => r(q.result); }); const { fillPhotos } = await import('./js/views/foto.js'); await fillPhotos(fid); return all.map((x) => (x.blob ? 'Blob' : x.buf instanceof ArrayBuffer ? x.type : '?')).sort(); }''')
+          s.put({ id: 'lama', fid, t: Date.now(), blob }); const all = await new Promise((r) => { const q = s.getAll(); q.onsuccess = () => r(q.result); }); window.dispatchEvent(new Event('mosz-photos')); return all.map((x) => (x.blob ? 'Blob' : x.buf instanceof ArrayBuffer ? x.type : '?')).sort(); }''')
         assert kinds == ['Blob', 'image/jpeg', 'image/jpeg'], kinds; await count(3); await pg.click('.ph[data-act=photo-open] >> nth=2'); await pg.wait_for_function("document.querySelector('#ask .pic img')?.naturalWidth === 40"); await pg.click('[data-ask=no]')
         # an instrument has no photo button in its form
         await pg.goto(URL + '#/catat'); await pg.wait_for_selector('#save-photo'); assert await pg.is_visible('#save-photo')

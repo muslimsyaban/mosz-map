@@ -49,9 +49,9 @@ export function drainRows(inst, readings, rain = []) {
   });
 }
 
-// on the map and in Lapisan the ones no longer in use are a group of their own ('xgwl'), hidden until someone asks for them
+// The map starts with points and lines only: each kind of instrument is hidden until it is ticked in Lapisan. The ones no longer in use are a group of their own ('xgwl').
 export const groupOf = (i) => (i.active === false ? `x${i.kind}` : i.kind);
-export const groupOff = (off, g) => off?.[g] ?? g[0] === 'x';
+export const groupOff = (off, g) => off?.[g] ?? true;
 
 // what a reading of each kind holds
 export const FIELDS = { gwl: [['depth', 'Water depth', 'm']], drainhole: [['debit', 'Debit', 'liter/detik']], crack: [['h', 'Horizontal', 'cm'], ['v', 'Vertikal', 'cm']] };
