@@ -65,7 +65,7 @@ async def run():
         await pg.click('[data-act=plus]'); await pg.click('.tile[data-act=add-titik] >> nth=0'); await pg.wait_for_selector('#type')
         await pg.select_option('#type', 'rembesan'); await pg.click('[data-act=save]')
         await pg.wait_for_function("location.hash === '#/peta'", timeout=3000)  # saving returns to the map without history
-        # wide screen: the menu is a row in the header, one tap to any page
+        # wide screen: the menu stands at the left, one tap to any page
         assert await pg.is_hidden('#menu'); await pg.click('#nav >> text=Data'); await pg.wait_for_selector('h1:has-text("Data lapangan")')
         await pg.click('#nav >> text=Status kirim'); await pg.wait_for_selector('h1:has-text("Status kirim")')
         assert await pg.evaluate('window.__onBack()') is True

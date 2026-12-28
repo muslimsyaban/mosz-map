@@ -20,7 +20,7 @@ async def run():
         await pg.goto(URL + '#/masuk-admin')
         await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
         await pg.wait_for_function("location.hash === '#/admin'")
-        await pg.click('.side >> text=EOM, desain, peta')
+        await pg.click('#nav >> text=EOM, desain, peta')
         await pg.wait_for_selector('text=Belum ada EOM atau desain')
 
         # design: colours mapped like on the phone, then uploaded

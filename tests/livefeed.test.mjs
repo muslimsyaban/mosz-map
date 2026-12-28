@@ -15,9 +15,9 @@ test('a point counts from the clock of the phone, not from its arrival; an edit 
   assert.equal(fast.t, ms(9), 'a clock that runs ahead does not put a point in the future'); assert.deepEqual([waiting.t, waiting.by], [ms(14), 'me'], 'not sent yet: mine');
   assert.equal(timed([pt('track', { local: true })], 'me').length, 0, 'a track that never left this phone is not news');
 });
-test('warning level per reading: rate or total, none without limits; switched-off instruments are gone', () => {
+test('warning level per reading: rate or total, none without limits; one no longer in use keeps its mark', () => {
   const [a, b, c] = withRows(data({ instruments: [CM, { ...CM, id: 'CM_2', limits: {} }, { ...CM, id: 'CM_3', active: false }], readings: [rd('CM_1', '2026-12-24', { h: 7.5, v: 0 }), rd('CM_1', '2026-12-23', { h: 5, v: 0 }), rd('CM_2', '2026-12-24', { h: 99, v: 0 })] }));
-  assert.deepEqual([a.level, a.last.rate, a.rows[0].date], [2, 2.5, '2026-12-23']); assert.equal(b.level, null); assert.equal(c, undefined);
+  assert.deepEqual([a.level, a.last.rate, a.rows[0].date], [2, 2.5, '2026-12-23']); assert.equal(b.level, null); assert.equal(c.active, false);
 });
 test('newest first; a month imported from Excel is one line', () => {
   const readings = Array.from({ length: 30 }, (_, i) => rd('CM_1', `2026-11-${String(i + 1).padStart(2, '0')}`, { h: i, v: 0 }, { updated_at: at(10) }));

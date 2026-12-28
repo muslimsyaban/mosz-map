@@ -11,12 +11,12 @@ import { VERSION } from './version.js';
 import { kodeView, kodeActions, bukaView } from './views/kode.js';
 import { catatView, catatMounted, catatActions } from './views/catat.js';
 import { kirimView, kirimActions } from './views/kirim.js';
-import { dataView, dataMounted, dataActions, dataChanges } from './views/data.js';
+import { dataView, dataMounted, dataActions, dataChanges, dataTabs, openTab } from './views/data.js';
 import { liveView, liveMounted, liveActions, liveChanges, liveBack } from './views/live.js';
 import { petaView, petaMounted, petaActions, offerVersion, unmountMap, closeSheet, loadFeatures, showInstruments } from './views/peta.js';
 import { garisView, garisMounted, garisActions } from './views/garis.js';
 import { trackView, trackMounted, trackActions, localTracks } from './views/track.js';
-import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges, instrumenView } from './views/admin.js';
+import { masukView, masukActions, anggotaView, anggotaActions, anggotaChanges, jenisView, jenisChanges, riwayatView, riwayatActions, petaAdminView, petaAdminActions, petaAdminChanges, instrumenView, ADMIN_PAGES } from './views/admin.js';
 import { instrumenAdminActions, instrumenAdminChanges, keepInst, pullInst } from './views/instrumen.js';
 import { rockmassView, rockmassActions, rockmassMounted, rockmassBack } from './views/rockmass.js';
 import { pembaruanView, pembaruanActions, pembaruanMounted } from './views/pembaruan.js';
@@ -102,7 +102,7 @@ async function checkAccess() {
   const before = JSON.stringify([me, typesCache]), first = !typesCache;
   ctx.setMe(m); typesCache = t; store.set('types', JSON.stringify(t));
   if (!first && JSON.stringify([m, t]) !== before && ($('sheet')?.hidden ?? location.hash === home())) { toast('Izin akun ini diperbarui'); render(); }
-  const had = store.get('names'); ctx.learnNames().then(() => { if (!had && location.hash === '#/data') render(); }).catch(() => {});
+  const had = store.get('names'); ctx.learnNames().then(() => { if (!had && location.hash === '#/data' && $('sheet')?.hidden) render(); }).catch(() => {});
 }
 // what I typed that is not on the server yet: a dot on the menu button, the number beside Status kirim in the menu
 function showStatus() {
@@ -149,7 +149,7 @@ async function render() {
   try { html = await r.view(ctx, hash.match(r.re)); } catch (e) { html = failedHtml(e); }
   clearTimeout(wait);
   if (turn !== drawing) return; // left for another page while this one was loading
-  $('view').innerHTML = html; scrollTo(0, 0);
+  $('view').innerHTML = html; scrollTo(0, 0); drawSub(hash); // a tab may have been chosen, or the permissions only just heard
   $('view').querySelector('.side [aria-current], .tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); // a row of tabs can be wider than the phone
   await r.mounted?.(ctx);
 }
@@ -172,12 +172,18 @@ function stepBack(fallback, skip) { // skip: pages that are done with, e.g. the 
 const ROLE = { admin: 'Admin', supervisor: 'Supervisor', anggota: 'Anggota', tamu: 'Tamu', kantor: 'Kantor' };
 $('menu').innerHTML = icon('menu'); $('back').innerHTML = icon('back');
 function drawNav(hash = location.hash) {
-  $('menu').hidden = !me; openNav(false);
+  $('menu').hidden = !me; openNav(false); document.body.classList.toggle('has-nav', !!me);
   const links = [['#/peta', 'Peta', 'layers'], ['#/live', 'Live', 'live'], ['#/data', 'Data', 'table'], ...(READONLY.includes(me?.role) ? [] : [['#/kirim', 'Status kirim', 'send']]), ...(me?.role === 'admin' ? [['#/admin', 'Admin', 'person']] : []), ['#/pembaruan', 'Pembaruan', 'down']];
-  $('nav').innerHTML = me ? `<div class="nav-in"><p class="who"><b>${esc(me.name)}</b><span>${ROLE[me.role] || ''}, ${me.pits?.length ? `Pit ${esc(me.pits.join(', '))}` : 'semua pit'}</span></p>
-    ${links.map(([h, t, i]) => `<a href="${h}"${hash === h || (h === '#/admin' && hash.startsWith(h)) ? ' aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${h === '#/kirim' ? '<small id="q" hidden></small>' : ''}</a>`).join('')}
+  $('nav').innerHTML = me ? `<div class="nav-in"><p class="brand">mosz map</p><p class="who"><b>${esc(me.name)}</b><span>${ROLE[me.role] || ''}, ${me.pits?.length ? `Pit ${esc(me.pits.join(', '))}` : 'semua pit'}</span></p>
+    ${links.map(([h, t, i]) => `<a href="${h}"${hash === h || (h === '#/admin' && hash.startsWith(h)) ? ' aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${h === '#/kirim' ? '<small id="q" hidden></small>' : ''}</a>${h === '#/data' || h === '#/admin' ? `<div class="subnav" data-of="${h}"></div>` : ''}`).join('')}
     <button type="button" id="logout">${icon('out')}<span>Keluar</span></button><small class="ver">mosz map ${esc(VERSION)}</small></div>` : '';
-  showStatus();
+  drawSub(hash); showStatus();
+}
+// the pages inside Data and Admin, under their own name; only on a wide screen (app.css)
+function drawSub(hash) {
+  const box = document.querySelector(`.subnav[data-of="${hash.startsWith('#/admin') ? '#/admin' : hash}"]`); if (!box) return;
+  box.innerHTML = (hash === '#/data' ? dataTabs(typesCache || []).map(([k, t, on]) => ['#/data', t, on, ` data-tab="${k}"`]) : ADMIN_PAGES.map(([h, t]) => [h, t, h === hash, '']))
+    .map(([h, t, on, more]) => `<a href="${h}"${more}${on ? ' class="on" aria-current="true"' : ''}>${t}</a>`).join('');
 }
 function openNav(on) { document.body.classList.toggle('nav-open', on); $('menu').setAttribute('aria-expanded', String(on)); if (on) $('nav').querySelector('a')?.focus(); }
 $('menu').addEventListener('click', () => openNav(!document.body.classList.contains('nav-open')));
@@ -187,6 +193,7 @@ $('nav').addEventListener('click', async (e) => {
     if (!(await ask(`Keluar dari akun ${me.name}?`, { text: `${n ? `${n} data belum terkirim. Datanya tetap aman di HP ini, tapi baru terkirim setelah ada yang masuk lagi di sini.\n` : ''}Untuk masuk lagi perlu username atau kode.`, ok: 'Keluar', danger: true }))) return;
     return run(async () => { await api.signOut(); ctx.setMe(null); ctx.go('#/kode'); });
   }
+  const tab = e.target.closest('[data-tab]')?.dataset.tab; if (tab) { e.preventDefault(); openTab(tab); return ctx.go('#/data'); }
   if (e.target.closest('a') || !e.target.closest('.nav-in')) openNav(false);
 });
 

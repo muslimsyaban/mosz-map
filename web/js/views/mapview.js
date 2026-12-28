@@ -12,6 +12,7 @@ import { readTile, renderTile } from '../pdfrender.js';
 import { labelImage, symbolImage, drawCollar, drawScale, fontReady, PR } from '../mapdraw.js';
 import { icon } from '../icons.js';
 import { localTracks } from './track.js';
+import { groupOff } from '../instruments.js';
 
 const HOME_EN = [577000, 129500]; // north pit area, used until the first GPS fix
 
@@ -74,8 +75,8 @@ export function applyToggles(map, st) {
   map.setPaintProperty('grid', 'line-color', { white: '#ffffff', clear: '#9fb0b9' }[g] || '#b7c4cb'); map.setPaintProperty('grid', 'line-opacity', g === 'clear' ? 0.5 : 1);
   document.querySelector('.mapbox')?.setAttribute('data-grid', g); // the frame with the numbers follows the lines
   for (const l of ['pts', 'lines', 'labels', 'labels-line']) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', st.team ? 'visible' : 'none');
-  const off = Object.keys(st.instOff || {});
-  for (const l of ['inst', 'inst-lbl']) if (map.getLayer(l)) map.setFilter(l, ['!', ['in', ['get', 'kind'], ['literal', off]]]);
+  const off = ['gwl', 'drainhole', 'crack'].flatMap((k) => [k, `x${k}`]).filter((g) => groupOff(st.instOff, g));
+  for (const l of ['inst', 'inst-lbl']) if (map.getLayer(l)) map.setFilter(l, ['!', ['in', ['get', 'group'], ['literal', off]]]);
 }
 
 export const lastFix = { value: null };

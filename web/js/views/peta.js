@@ -106,7 +106,7 @@ async function featureSheet(ctx, id, geom, stop = stopNow()) {
 // ---------- an instrument's sheet ----------
 async function openInstrument(ctx, id, stop = stopNow()) {
   const m = await import('./instrumen.js');
-  const show = async (again) => { sheet(await m.instrumentSheetHtml(ctx, id), again, stop); const form = document.querySelector('#sheet form.reading'); if (form) await m.bindReading(ctx, form); };
+  const show = async (again) => { sheet(await m.instrumentSheetHtml(ctx, id), again, stop); const form = document.querySelector('#sheet form.reading'); if (form) await m.bindReading(ctx, form); await m.sheetChart(ctx, id); };
   await show();
   const i = (await m.instData(ctx)).instruments.find((x) => x.id === id); if (i?.e != null && i.n != null) mark([i.e, i.n]);
   // someone else may have read it this morning: refreshed underneath, unless a number is being typed already

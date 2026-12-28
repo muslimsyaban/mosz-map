@@ -127,6 +127,17 @@ test('correcting: the maker and a supervisor change it, others only fill what is
   await ids.as('S'); await assert.rejects(fix(db, { id: 'NGP_26_01', z: 1 }), /tidak boleh/);
 });
 
+test('in use or not: the maker, a supervisor and the admin decide, the readings stay', async () => {
+  const { db, ids } = await withB(), turn = (on) => db.query("select set_instrument_active('NGP_26_01', $1)", [on]), now = async () => (await one(db, "select active from instrument where id = 'NGP_26_01'")).active;
+  await ids.as('A'); await add(db, NEW); await db.query('select save_readings($1)', [reading('NGP_26_01', '2026-12-24', { depth: 3.1 })]);
+  await turn(false); assert.equal(await now(), false); await fix(db, { id: 'NGP_26_01', e: 577011, n: 129311, z: 1, location: 'x' }); assert.equal(await now(), false, 'correcting its place does not bring it back');
+  await ids.as('B'); await assert.rejects(turn(true), /Hanya pembuatnya/);
+  await ids.as('S'); await assert.rejects(turn(true), /Hanya pembuatnya/);
+  await ids.as('V'); await turn(true); assert.equal(await now(), true);
+  await ids.admin(); await turn(false); assert.equal(await now(), false);
+  assert.equal((await rows(db, "select * from reading where instrument_id = 'NGP_26_01'")).length, 1);
+});
+
 test('the maker removes a mistaken instrument until someone else has read it', async () => {
   const { db, ids } = await withB();
   await ids.as('A'); await add(db, NEW); await db.query('select save_readings($1)', [reading('NGP_26_01', '2026-12-24', { depth: 3 })]);

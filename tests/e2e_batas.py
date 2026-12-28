@@ -30,7 +30,7 @@ async def run():
         await pg.goto(URL + '#/masuk-admin')
         await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
         await pg.wait_for_function("location.hash === '#/admin'")
-        await pg.click('.side >> text=EOM, desain, peta'); await pg.wait_for_selector('#limits')
+        await pg.click('#nav >> text=EOM, desain, peta'); await pg.wait_for_selector('#limits')
         limits = lambda: pg.evaluate("[...document.querySelectorAll('#limits tbody tr')].map((r) => [...r.children].map((c) => c.querySelector('input') ? c.querySelector('input').checked : c.innerText.trim().replace(/\\s*\\n\\s*/g, ' | ')))")
         assert await limits() == [['Utara | Belum ada batas', '', 'Gambar'], ['Selatan | Belum ada batas', '', 'Gambar']], await limits()
 

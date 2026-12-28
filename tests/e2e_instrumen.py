@@ -19,7 +19,7 @@ async def run():
         await pg.goto(URL + '#/masuk-admin')
         await pg.fill('#email', 'admin@demo'); await pg.fill('#pw', 'demo'); await pg.click('[data-act=login]')
         await pg.wait_for_function("location.hash === '#/admin'")
-        await pg.click('.side >> text=Instrumen')
+        await pg.click('#nav >> text=Instrumen')
         await pg.wait_for_selector('text=Belum ada instrumen')
 
         # straight from Excel, no fold to open first: a wrong file is refused, two workbooks land at once with their history
@@ -31,7 +31,7 @@ async def run():
         # neither the names of these files nor the crack ID say which pit: asked, not guessed
         assert await pg.is_disabled('[data-act=inst-import]') and await pg.input_value('[data-book="1"] select') == 'Utara'
         await pg.select_option('[data-book="0"] select', 'Utara'); await pg.click('[data-act=inst-import] >> text=Simpan 2 alat, 4 bacaan dan 1 hari hujan')
-        await pg.wait_for_selector('#toast.show >> text=Tersimpan'); await pg.wait_for_selector('h2 >> text=GWL piezometer 1 alat'); await pg.wait_for_selector('th >> text=CM_P6_01')
+        await pg.wait_for_selector('#toast.show >> text=Tersimpan'); await pg.wait_for_selector('h2 >> text=GWL piezometer 1 aktif'); await pg.wait_for_selector('th >> text=CM_P6_01')
         # the same workbook a day later: nothing twice, and a number corrected in Excel is shown before it replaces the old one
         await put('mini-gwl.xlsx'); await pg.wait_for_selector('#imp-sum >> text=Isinya sudah ada semua di aplikasi'); assert (await cells(0))['Sudah ada'] == '2'; await pg.click('[data-act=imp-close]')
         await pg.evaluate("window.__memoryApi.saveReadings([{ instrument_id: 'NGP_25_07', date: '2025-05-29', vals: { depth: 20 } }])")
@@ -54,9 +54,9 @@ async def run():
         await pg.click('[data-act=layers]'); await pg.click('#sheet [data-tab=inst]'); await pg.wait_for_selector('#sheet >> text=CM_P6_01')
         assert await pg.locator('#sheet .inst-kind').count() == 2, 'only the kinds this member may see'
         await pg.click('[data-act=inst-vis][data-kind=gwl]')
-        await pg.wait_for_function("JSON.stringify(window.__map.getFilter('inst')).includes('gwl')")
+        await pg.wait_for_function("JSON.stringify(window.__map.getFilter('inst')).includes('\"gwl\"')")
         await pg.click('[data-act=inst-vis][data-kind=gwl]')
-        await pg.wait_for_function("!JSON.stringify(window.__map.getFilter('inst')).includes('gwl')")
+        await pg.wait_for_function("!JSON.stringify(window.__map.getFilter('inst')).includes('\"gwl\"')")
         await pg.fill('#list-q', 'cm_'); assert await pg.is_hidden('#sheet li[data-id=NGP_25_07]') and await pg.is_visible('#sheet li[data-id=CM_P6_01]')
         await pg.screenshot(path='/tmp/inst-tab.png')
         await pg.click('#sheet li[data-id=CM_P6_01] [data-act=inst-open]'); await pg.wait_for_selector('#sheet form.reading'); await pg.click('[data-act=close]')
@@ -140,8 +140,8 @@ async def run():
         assert server == ['2025-05-28', '2025-05-29', '2025-05-30'], server
 
         # Data page: one row per crack meter; a tap opens all its readings, each number under its own heading, with a chart that can be read by date
-        await pg.goto(URL + '#/data'); await pg.click('[data-act=tab][data-tab=crack]'); row = pg.locator('tr[data-id=CM_P6_01]')
-        assert (await row.inner_text()).split('\t')[1:] == ['Utara', 'Pit Utara', '8 Okt 2026', '10 Okt 2026', '20,00', '20,50', '9,20', '28,64', 'Awas'], (await row.inner_text()).split('\t')
+        await pg.goto(URL + '#/data'); await pg.click('#nav [data-tab=crack]'); row = pg.locator('tr[data-id=CM_P6_01]')
+        assert (await row.inner_text()).split('\t')[1:] == ['Utara', 'Pit Utara', '8 Okt 2026', '10 Okt 2026', '20,00', '20,50', '9,20', '28,64', 'Awas', ''], (await row.inner_text()).split('\t')
         await row.locator('td').nth(3).click(); await pg.wait_for_selector('h2 >> text=CM_P6_01'); assert await pg.input_value('select[data-key=id]') == 'CM_P6_01'
         first = await pg.evaluate("[...document.querySelectorAll('.t tbody tr:first-child > *')].map((c) => c.textContent)"); assert first == ['3', '10 Okt 2026', '20,00', '20,50', '5,60', '7,30', '9,20', '28,64', 'Awas'], first
         off = await pg.evaluate("(() => { const last = [...document.querySelectorAll('.t thead tr:last-child th.num')], cells = [...document.querySelectorAll('.t tbody tr:first-child td.num:not(.no)')], edge = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }; return last.map((h, k) => Math.abs(edge(h) - edge(cells[k]))); })()"); assert len(off) == 6 and max(off) < 1, off
@@ -156,7 +156,7 @@ async def run():
         names = await pg.evaluate('''async (b64) => { const wb = XLSX.read(Uint8Array.from(atob(b64), c => c.charCodeAt(0)), { type: 'array' });
           return [wb.SheetNames, XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 })[6], XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 })[9][8]]; }''', __import__('base64').b64encode(open(path, 'rb').read()).decode())
         assert names[0] == ['CM_P6_01'] and names[1][2] == 'Horizontal' and names[2] == 'Awas', names
-        await pg.click('[data-tab=gwl]')  # one hole only: opened at once, as there is nothing to choose
+        await pg.click('#nav [data-tab=gwl]')  # one hole only: opened at once, as there is nothing to choose
         await pg.wait_for_selector('h2 >> text=NGP_25_07')
         async with pg.expect_download() as dl: await pg.click('[data-act=xlsx]')
         assert await pg.evaluate("(b64) => XLSX.read(b64, { type: 'base64' }).SheetNames", __import__('base64').b64encode(open(await (await dl.value).path(), 'rb').read()).decode()) == ['RESUME', 'NGP_25_07', 'Query1']

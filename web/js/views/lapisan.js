@@ -21,7 +21,7 @@ export const lapisanActions = {
   ltab: (ctx, el) => layersSheet(ctx, '', el.dataset.tab),
   'inst-vis'(ctx, el) {
     const st = layerState(); st.instOff = { ...st.instOff };
-    if (el.checked) delete st.instOff[el.dataset.kind]; else st.instOff[el.dataset.kind] = true;
+    st.instOff[el.dataset.kind] = !el.checked;
     saveLayers(st); if (live?.map) applyToggles(live.map, st);
   },
   'inst-fly'(ctx, el) { flyToEN(Number(el.dataset.e), Number(el.dataset.n)); sheet(''); },

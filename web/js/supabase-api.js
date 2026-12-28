@@ -85,7 +85,9 @@ export function makeSupabaseApi(url, key) {
     rainfall: (from) => all(() => { const q = sb.from('rainfall').select('pit,date,mm,hours,updated_at').order('date'); return from ? q.gte('date', from) : q; }),
     saveInstrument: (p) => call('save_instrument', { p }),
     addInstrument: ({ id, kind, pit, e, n, z, location, limits }) => call('add_instrument', { p: { id, kind, pit, e, n, z, location, limits } }),
-    fixInstrument: ({ id, e, n, z, location }) => call('fix_instrument', { p: { id, e, n, z, location } }),
+    async fixInstrument({ id, e, n, z, location, active }) { // active only when it was changed: a server without the newest SQL still takes the rest
+      await call('fix_instrument', { p: { id, e, n, z, location } }); if (active != null) await call('set_instrument_active', { p_id: id, p_active: active });
+    },
     deleteInstrument: (id) => call('delete_instrument', { p_id: id }),
     saveReadings: (rows) => call('save_readings', { p_rows: rows }),
     deleteReading: (id, date) => call('delete_reading', { p_instrument: id, p_date: date }),

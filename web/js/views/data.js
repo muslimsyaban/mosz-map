@@ -3,10 +3,13 @@ import { esc, setBar, today, fullDay, PITS } from '../ui.js';
 import { featureSheets, featureRow, toCsv, toKml, download } from '../export.js';
 import { badge, icon } from '../icons.js';
 import { styleOf } from '../maplayers.js';
-import { ll } from './mapview.js';
+import { ll, sheet, bindSheetDrag } from './mapview.js';
+import { canEdit } from './lapisan.js';
+import { catatActions, formSheet } from './catat.js';
 import { KINDS, instrumentTabHtml, instrumentTabMounted, exportInstruments, pullInst, staleInst } from './instrumen.js';
 
-const state = { tab: 'titik', pit: '', type: '', from: '', to: '', id: '' };
+const state = { tab: 'titik', pit: '', status: '', type: '', from: '', to: '', id: '' };
+const filling = () => document.body.classList.contains('sheet-open'); // a form is open: the table under it waits
 const isInst = () => Boolean(KINDS[state.tab]);
 const localDay = (iso) => { const d = new Date(iso), p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }; // the day it was here, not in Greenwich
 
@@ -15,7 +18,7 @@ const localDay = (iso) => { const d = new Date(iso), p = (x) => String(x).padSta
 let asked = 0;
 function fromCopy(ctx, saved, ask) {
   if (!saved) return ask();
-  if (Date.now() - asked > 30000) { asked = Date.now(); const old = JSON.stringify(saved); ask().then((now) => { if (now && JSON.stringify(now) !== old && location.hash === '#/data') ctx.render(); }).catch(() => {}); }
+  if (Date.now() - asked > 30000) { asked = Date.now(); const old = JSON.stringify(saved); ask().then((now) => { if (now && JSON.stringify(now) !== old && location.hash === '#/data' && !filling()) ctx.render(); }).catch(() => {}); }
   return saved;
 }
 async function load(ctx) {
@@ -29,11 +32,13 @@ async function load(ctx) {
 }
 
 const opts = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('');
-async function tabs(ctx) { // instrument tabs only for members who may see that instrument type
-  const seen = new Set((await ctx.types()).map((t) => t.code));
-  return [['titik', 'Titik'], ['garis', 'Garis'], ...Object.entries({ gwl: 'GWL', drainhole: 'Drainhole', crack: 'Crack meter' }).filter(([k]) => seen.has(k))]
-    .map(([k, t]) => `<button type="button" class="tab${state.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${state.tab === k}">${t}</button>`).join('');
+// instrument tabs only for members who may see that instrument type; on a wide screen they stand in the menu at the left
+export function dataTabs(types) {
+  const seen = new Set(types.map((t) => t.code));
+  return [['titik', 'Titik'], ['garis', 'Garis'], ...Object.entries({ gwl: 'GWL', drainhole: 'Drainhole', crack: 'Crack meter' }).filter(([k]) => seen.has(k))].map(([k, t]) => [k, t, state.tab === k]);
 }
+export const openTab = (tab) => { state.tab = tab; state.type = ''; state.id = ''; };
+const tabs = async (ctx) => dataTabs(await ctx.types()).map(([k, t]) => `<button type="button" class="tab${state.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${state.tab === k}">${t}</button>`).join('');
 // the date as we write it; the phone's own calendar opens on a tap (its field writes mm/dd/yyyy on a laptop set to English)
 const dateField = (label, key) => `<label class="datef">${label}<span class="dval">${state[key] ? fullDay(state[key]) : 'Semua'}</span><input type="date" data-change="filter" data-key="${key}" id="f-${key}" value="${state[key]}" max="${today()}"></label>`;
 const page = async (ctx, count, filter, table) => `<div class="wide data">
@@ -42,27 +47,32 @@ const page = async (ctx, count, filter, table) => `<div class="wide data">
   <div class="filters">
     <label>Pit<select data-change="filter" data-key="pit" id="f-pit">${opts([['', 'Semua'], ...PITS.map((p) => [p, p])], state.pit)}</select></label>${filter}
     ${dateField('Dari', 'from')}${dateField('Sampai', 'to')}
-    <span class="count">${count}</span></div>${table}</div>`;
+    <span class="count">${count}</span></div>${table}</div><div class="over"><div id="sheet" class="sheet" hidden></div></div>`;
 
 export async function dataView(ctx) {
   setBar('Data');
   if (isInst()) {
-    if (staleInst(30000)) pullInst(ctx).then((ok) => { if (ok && location.hash === '#/data' && isInst()) ctx.render(); });
+    if (staleInst(30000)) pullInst(ctx).then((ok) => { if (ok && location.hash === '#/data' && isInst() && !filling()) ctx.render(); });
     const t = await instrumentTabHtml(ctx, state.tab, state);
-    return page(ctx, t.count, `<label>ID<select data-change="filter" data-key="id">${opts([['', 'Semua'], ...t.ids.map((i) => [i, i])], t.pick)}</select></label>`, t.html);
+    return page(ctx, t.count, `<label>Status<select data-change="filter" data-key="status" id="f-status">${opts([['', 'Semua'], ['aktif', 'Aktif'], ['tidak aktif', 'Tidak aktif']], state.status)}</select></label><label>ID<select data-change="filter" data-key="id">${opts([['', 'Semua'], ...t.ids.map((i) => [i, i])], t.pick)}</select></label>`, t.html);
   }
   const { types, names, shown } = await load(ctx);
-  const rows = shown.map((f) => { const r = featureRow(f, types.find((t) => t.code === f.type_code), names);
-    return `<tr data-act="show" data-id="${esc(f.id)}"><th scope="row"><button type="button" class="idc" aria-label="Lihat ${esc(r.Nama || r.Jenis)} di peta">${badge(f.type_code, styleOf(f).color)}<span><b>${esc(r.Nama || 'Baru')}</b><small>${esc(r.Jenis)}</small></span></button></th><td>${esc(r.Pit)}</td><td class="num"><span class="cap">E</span>${r['Zona UTM'] ? `${r['Zona UTM']} ` : ''}${r.Easting}</td><td class="num"><span class="cap">N</span>${r.Northing}</td><td>${esc(r.Tanggal)}</td><td>${esc(r['Dibuat oleh'])}${f.waiting ? ' <span class="tag wait">Belum terkirim</span>' : ''}</td><td class="note-c">${esc(r.Catatan)}</td></tr>`; }).join('');
+  const may = shown.some((f) => canEdit(ctx, f)), rows = shown.map((f) => { const r = featureRow(f, types.find((t) => t.code === f.type_code), names);
+    return `<tr data-act="show" data-id="${esc(f.id)}"><th scope="row"><button type="button" class="idc" aria-label="Lihat ${esc(r.Nama || r.Jenis)} di peta">${badge(f.type_code, styleOf(f).color)}<span><b>${esc(r.Nama || 'Baru')}</b><small>${esc(r.Jenis)}</small></span></button></th><td>${esc(r.Pit)}</td><td class="num"><span class="cap">E</span>${r['Zona UTM'] ? `${r['Zona UTM']} ` : ''}${r.Easting}</td><td class="num"><span class="cap">N</span>${r.Northing}</td><td>${esc(r.Tanggal)}</td><td>${esc(r['Dibuat oleh'])}${f.waiting ? ' <span class="tag wait">Belum terkirim</span>' : ''}</td><td class="note-c">${esc(r.Catatan)}</td>${may ? `<td class="act">${canEdit(ctx, f) ? `<button type="button" class="ib" data-act="edit" data-id="${esc(f.id)}" aria-label="Ubah ${esc(r.Nama || r.Jenis)}">${icon('edit', 18)}</button>` : ''}</td>` : ''}</tr>`; }).join('');
   return page(ctx, `${shown.length} ${state.tab}`, `<label>Jenis<select data-change="filter" data-key="type" id="f-type">${opts([['', 'Semua'], ...types.filter((t) => t.kind === state.tab).map((t) => [t.code, t.label])], state.type)}</select></label>`,
-    `<div class="tbl"><table class="t flow"><thead><tr><th scope="col">Nama</th><th scope="col">Pit</th><th scope="col" class="num">Easting</th><th scope="col" class="num">Northing</th><th scope="col">Tanggal</th><th scope="col">Dibuat oleh</th><th scope="col">Catatan</th></tr></thead><tbody id="rows">${rows}</tbody></table>${rows ? '' : '<p class="empty">Belum ada data untuk pilihan ini.</p>'}</div>`);
+    `<div class="tbl"><table class="t flow"><thead><tr><th scope="col">Nama</th><th scope="col">Pit</th><th scope="col" class="num">Easting</th><th scope="col" class="num">Northing</th><th scope="col">Tanggal</th><th scope="col">Dibuat oleh</th><th scope="col">Catatan</th>${may ? '<th scope="col"><span class="vh">Ubah</span></th>' : ''}</tr></thead><tbody id="rows">${rows}</tbody></table>${rows ? '' : '<p class="empty">Belum ada data untuk pilihan ini.</p>'}</div>`);
 }
 
-export const dataMounted = () => isInst() && instrumentTabMounted();
+export const dataMounted = () => { bindSheetDrag(); return isInst() && instrumentTabMounted(); };
 
 const fname = (ext) => `Data_lapangan_${state.tab}_${today()}.${ext}`;
+// corrected in a window over the table; afterwards the table is where it was
+const editing = (ctx, q) => formSheet(ctx, q, async () => { const y = scrollY; sheet(''); await ctx.render(); scrollTo(0, y); });
 export const dataActions = {
-  tab(ctx, el) { state.tab = el.dataset.tab; state.type = ''; state.id = ''; ctx.render(); },
+  ...catatActions,
+  edit: (ctx, el) => editing(ctx, { id: el.dataset.id }),
+  'inst-edit': (ctx, el) => editing(ctx, { iid: el.dataset.id }),
+  tab(ctx, el) { openTab(el.dataset.tab); ctx.render(); },
   'inst-pick'(ctx, el) { state.id = el.dataset.id; return ctx.render(); },
   show(ctx, el) { // from the table to the place itself
     const f = ctx.feature(el.dataset.id); if (!f || String(getSelection())) return; // selecting a coordinate to copy is not a tap

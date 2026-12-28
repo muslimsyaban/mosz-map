@@ -12,10 +12,10 @@ export const timed = (rows, me) => rows.filter((f) => !f.local).map((f) => {
   return { ...f, t, edited, made: edited ? made : t, maker: f.created_by || me, by: edited ? f.updated_by : f.created_by || me };
 });
 
-// every active instrument with its computed rows; each row knows who read it, when, and its warning level
+// every instrument with its computed rows; each row knows who read it, when, and its warning level
 export function withRows(d) {
   const of = new Map(); for (const r of d.readings) { if (!of.has(r.instrument_id)) of.set(r.instrument_id, []); of.get(r.instrument_id).push(r); }
-  return d.instruments.filter((i) => i.active !== false).map((i) => {
+  return d.instruments.map((i) => {
     const rs = (of.get(i.id) || []).sort((a, b) => a.date.localeCompare(b.date)), warns = i.kind === 'crack' && hasLimits(i.limits);
     const rows = i.kind === 'gwl' ? gwlRows(i, rs, d.rainfall) : i.kind === 'crack' ? crackRows(rs) : drainRows(i, rs, d.rainfall);
     rows.forEach((r, k) => { r.by = rs[k].member_id; r.t = at(rs[k].updated_at); r.level = warns ? crackLevel(r, i.limits) : null; });

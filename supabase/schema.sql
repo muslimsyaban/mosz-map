@@ -666,6 +666,17 @@ begin
     location = case when own then p->>'location' else coalesce(nullif(i.location, ''), p->>'location') end, updated_at = now()
   where workspace_id = i.workspace_id and id = i.id;
 end $$;
+-- In use or not (broken, blocked, mined out): its readings stay. The same people as those who may correct its position.
+create or replace function set_instrument_active(p_id text, p_active boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare me member; i instrument;
+begin
+  me := current_member();
+  select * into i from instrument where workspace_id = me.workspace_id and id = p_id;
+  if i.id is null or not can_write(i.kind) or not pit_ok(i.pit) or not (me.role in ('admin', 'supervisor') or i.created_by is not distinct from me.id) then
+    raise exception 'Hanya pembuatnya, supervisor, atau admin yang boleh mengubah status %', p_id; end if;
+  update instrument set active = coalesce(p_active, true), updated_at = now() where workspace_id = i.workspace_id and id = i.id;
+end $$;
 -- The admin, or the one who added it as long as nobody else has read it.
 create or replace function delete_instrument(p_id text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -721,7 +732,7 @@ begin
   return n;
 end $$;
 grant select on instrument, reading, rainfall to service_role; -- weekly backup
-grant execute on function pit_ok(text), save_instrument(jsonb), add_instrument(jsonb), fix_instrument(jsonb), delete_instrument(text), save_readings(jsonb), delete_reading(text, date), save_rainfall(jsonb) to authenticated;
+grant execute on function pit_ok(text), save_instrument(jsonb), add_instrument(jsonb), fix_instrument(jsonb), set_instrument_active(text, boolean), delete_instrument(text), save_readings(jsonb), delete_reading(text, date), save_rainfall(jsonb) to authenticated;
 
 -- Tahap 4: satellite basemap key (Esri). Members read it through ws_read; only the admin sets it. '' clears it.
 alter table workspace add column if not exists basemap_key text;

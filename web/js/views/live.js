@@ -7,10 +7,9 @@ import { lineStats } from '../export.js';
 import { badge, icon } from '../icons.js';
 import { LEVELS } from '../instruments.js';
 import { timed, withRows, feed, lastPlaces, placeOf, initials } from '../livefeed.js';
-import { readingChart } from '../readingchart.js';
 import { PR } from '../mapdraw.js';
 import { live as onScreen, ll, mapHtml, mountMap, drawFeatures, showInstruments, mark, fitEN, coordHtml, copyable, navigateTo, sheet, bindSheetDrag } from './mapview.js';
-import { KINDS, KIND_COLOR, instData, pullInst, staleInst, valueText, chartParts } from './instrumen.js';
+import { KINDS, KIND_COLOR, instData, pullInst, staleInst, valueText, chartParts, drawReadings, IDLE } from './instrumen.js';
 import { lapisanActions } from './lapisan.js';
 
 const DAY = 86400000, STEP = 60, PERSON = 33; // PERSON: the circle of a person stands this far above the point, so the point's own symbol stays visible
@@ -25,20 +24,20 @@ const dayName = (d) => (d === today() ? 'Hari ini' : d === yesterday() ? 'Kemari
 const when = (t) => { const d = dayOf(new Date(t)); return `${d === today() ? '' : d === yesterday() ? 'Kemarin ' : `${fmtDay(d)} `}${clock(t)}`; };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'baru saja' : m < 60 ? `${m} menit lalu` : m < 1440 ? `${Math.round(m / 60)} jam lalu` : `${Math.round(m / 1440)} hari lalu`; };
 const pitOf = (x) => (x.pit ? `Pit ${x.pit}` : ''), join = (...a) => esc(a.filter(Boolean).join(', '));
-const who = (id) => L.names[id] || 'Tidak diketahui', typeName = (code) => L.types.get(code)?.label || code, colorOf = (i, level) => (level == null ? KIND_COLOR[i.kind] : LEVELS[level].color);
+const who = (id) => L.names[id] || 'Tidak diketahui', typeName = (code) => L.types.get(code)?.label || code, colorOf = (i, level) => (i.active === false ? IDLE : level == null ? KIND_COLOR[i.kind] : LEVELS[level].color);
 const tag = (level, normal = false) => (level || (normal && level === 0) ? `<span class="lvl lvl${level}">${LEVELS[level].label}</span>` : '');
 
 // ---------- what is known on this phone, computed once per change ----------
 async function gather(ctx) {
   const d = await instData(ctx), waiting = [...ctx.outbox.pending(), ...ctx.outbox.denied()], ids = new Set(waiting.map((f) => f.id)), names = ctx.names(), types = await ctx.types();
-  const points = timed([...ctx.featureCache.saved().filter((f) => !ids.has(f.id)), ...waiting].filter((f) => !f.deleted), ctx.me.member_id), insts = withRows(d);
-  L = { points, insts, rain: d.rainfall, names, types: new Map(types.map((t) => [t.code, t])), feed: feed(points, insts), people: lastPlaces(points, insts, names) };
+  const points = timed([...ctx.featureCache.saved().filter((f) => !ids.has(f.id)), ...waiting].filter((f) => !f.deleted), ctx.me.member_id), all = withRows(d), insts = all.filter((i) => i.active !== false); // one no longer in use is not news, but can be opened from the map or Lapisan
+  L = { points, insts, all, rain: d.rainfall, names, types: new Map(types.map((t) => [t.code, t])), feed: feed(points, insts), people: lastPlaces(points, insts, names) };
 }
 const inPit = (x) => !S.pit || x.pit === S.pit, since = () => (Number(S.days) ? Date.parse(`${dayOf(new Date(Date.now() - (S.days - 1) * DAY))}T00:00:00`) : 0);
 const picked = () => L.feed.filter((k) => inPit(k) && k.t >= since() && (!S.type || (k.f ? k.f.type_code : k.i.kind) === S.type));
 const instsNow = () => L.insts.filter((i) => inPit(i) && (!S.kind || i.kind === S.kind));
 // the map shows what the list shows; pit limits stay as landmarks, and so does whatever is open
-const onMap = { ids: new Set(), feature: (f) => onMap.ids.has(f.id) || (f.type_code === 'batas' && inPit(f)), inst: (i) => onMap.ids.has(i.id) };
+const onMap = { ids: new Set(), feature: (f) => onMap.ids.has(f.id) || (f.type_code === 'batas' && inPit(f)), inst: (i) => onMap.ids.has(i.id) || i.active === false };
 function choose() {
   onMap.ids = new Set(S.tab === 'inst' ? instsNow().map((i) => i.id) : S.tab === 'new' ? picked().map((k) => (k.f || k.i).id) : []); if (S.open) onMap.ids.add(S.open.id);
   const some = S.tab === 'who' ? L.people.filter(inPit) : S.tab === 'new' && !S.type ? L.people.filter((p) => inPit(p) && p.t >= since()) : [];
@@ -103,9 +102,9 @@ const ITEM = {
       <p class="hint">Dicatat ${esc(who(f.maker))}, ${when(f.made)}${f.edited ? `. Diubah ${esc(who(f.by))}, ${when(f.t)}` : ''}</p>${line ? '' : whereHtml(p, f.z, name)}` };
   },
   i(id) {
-    const i = L.insts.find((x) => x.id === id); if (!i) return null; const p = placeOf(i), rows = [...i.rows].reverse();
+    const i = L.all.find((x) => x.id === id); if (!i) return null; const p = placeOf(i), rows = [...i.rows].reverse();
     const cols = i.kind === 'crack' ? [['H', (r) => n(r.h, 1)], ['V', (r) => n(r.v, 1)], ['Total', (r) => n(r.total, 1)], ['Laju', (r) => n(r.rate)]] : i.kind === 'gwl' ? [['Depth', (r) => n(r.depth)], ['Muka air', (r) => n(r.elev)], ['Hujan', (r) => n(r.rain, 1)]] : [['Debit', (r) => n(r.debit)], ['Hujan', (r) => n(r.rain, 1)]];
-    return { at: p, inst: i, html: `${head(badge(i.kind, colorOf(i, i.level), true), i.id, join(KINDS[i.kind], pitOf(i), i.location), tag(i.level, true))}
+    return { at: p, inst: i, html: `${head(badge(i.kind, colorOf(i, i.level), true), i.id, join(KINDS[i.kind], pitOf(i), i.location), i.active === false ? '<span class="tag">Tidak aktif</span>' : tag(i.level, true))}
       ${i.last ? `<div class="lv-range"><b id="lv-day"></b>${[['30', '30 hari'], ['90', '90 hari'], ['0', 'Semua']].map(([v, t]) => `<button type="button" data-act="lv-range" data-v="${v}">${t}</button>`).join('')}</div><dl class="cells" id="lv-cells"></dl><div class="rchart" id="lv-chart"></div>
       <details class="fold" id="lv-hist"><summary>Riwayat bacaan (${rows.length})</summary><div class="tbl"><table class="t"><thead><tr><th scope="col">Tanggal</th>${cols.map(([c]) => `<th scope="col" class="num">${c}</th>`).join('')}<th scope="col">Oleh</th></tr></thead><tbody>${rows.slice(0, 120).map((r) => `<tr><th scope="row">${fmtDay(r.date)}</th>${cols.map(([, f]) => `<td class="num">${f(r)}</td>`).join('')}<td>${esc(L.names[r.by] || '')}</td></tr>`).join('')}</tbody></table></div>${rows.length > 120 ? '<p class="hint">120 terakhir. Semuanya ada di halaman Data.</p>' : ''}</details>` : '<p class="hint">Belum ada bacaan.</p>'}
       ${p ? whereHtml(p, i.z, i.id) : '<p class="hint">Koordinat alat ini belum diisi, jadi belum tampil di peta.</p>'}` };
@@ -124,7 +123,7 @@ function drawChart(i) {
   const read = (r) => { $('lv-day').textContent = new Date(`${r.date}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
     $('lv-cells').innerHTML = (i.kind === 'crack' ? [['Total', `${n(r.total, 1)} cm`], ['Laju/hari', `${n(r.rate)} cm`], ['H', `${n(r.h, 1)} cm`], ['V', `${n(r.v, 1)} cm`]] : i.kind === 'gwl' ? [['Depth', `${n(r.depth)} m`], ['Muka air', n(r.elev)], ['Deviasi', r.dev == null ? '–' : `${r.dev > 0 ? '+' : ''}${n(r.dev)}`], ['Hujan', r.rain == null ? '–' : `${n(r.rain, 1)} mm`]] : [['Debit', `${n(r.debit)} L/detik`], ['Hujan', r.rain == null ? '–' : `${n(r.rain, 1)} mm`]]).map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join(''); };
   if (line.data.length < 2) { el.innerHTML = '<p class="hint">Grafik muncul setelah ada dua bacaan dalam rentang ini.</p>'; return read(i.last); }
-  readingChart(el, line, bars, read);
+  drawReadings(el, i, { line, bars }, read);
 }
 
 // ---------- drawing ----------
@@ -247,7 +246,7 @@ export const liveActions = {
   'lv-tab'(ctx, el) { S.tab = el.dataset.tab; S.more = STEP; save(); return draw(ctx); },
   'lv-more'(ctx) { S.more += STEP; return draw(ctx); },
   'lv-all'(ctx) { S.pit = S.type = ''; S.days = '0'; save(); return draw(ctx); },
-  'lv-range'(ctx, el) { S.range = el.dataset.v; save(); const i = L.insts.find((x) => x.id === S.open?.id); if (i) drawChart(i); },
+  'lv-range'(ctx, el) { S.range = el.dataset.v; save(); const i = L.all.find((x) => x.id === S.open?.id); if (i) drawChart(i); },
   'lv-again': (ctx) => refresh(ctx, true),
   'lv-big'() { document.querySelector('.livewrap').classList.toggle('big'); },
   'lv-go'(ctx, el) { navigateTo({ e: Number(el.dataset.e), n: Number(el.dataset.n), name: el.dataset.name }); ctx.go('#/peta'); },

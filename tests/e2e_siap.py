@@ -34,7 +34,7 @@ async def run(s):
         for k in ('crack', 'gwl', 'drainhole'): s.sql('select set_permission($1, $2, true, true)', s.id['Budi Santoso'], k, who='admin')
         # the admin puts a design, an EOM and a monthly PDF map on the server
         a, ag = await person(w=1200, h=900, touch=False)
-        await ag.goto(s.base + '/web/#/masuk-admin'); await ag.fill('#email', 'admin@uji'); await ag.fill('#pw', 'demo'); await ag.click('[data-act=login]'); await ag.click('.side >> text=EOM, desain, peta')
+        await ag.goto(s.base + '/web/#/masuk-admin'); await ag.fill('#email', 'admin@uji'); await ag.fill('#pw', 'demo'); await ag.click('[data-act=login]'); await ag.click('#nav >> text=EOM, desain, peta')
         await ag.set_input_files('#adm-dxf', os.path.join(FIX, 'mini-design.dxf')); await ag.wait_for_selector('#adm-work [data-colour="6"]'); await ag.fill('#adm-dxf-name', 'Desain Des'); await ag.click('[data-act=adm-dxf-up]'); await ag.wait_for_selector('td >> text=Desain Des')
         await ag.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await ag.wait_for_selector('td >> text=mini-eom', timeout=60000)
         await ag.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-geo.pdf')); await ag.wait_for_selector('td >> text=mini-geo', timeout=60000)

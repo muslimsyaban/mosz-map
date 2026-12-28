@@ -43,7 +43,7 @@ const asked = () => new URLSearchParams(location.hash.split('?')[1] || '');
 export const catatView = (ctx) => formHtml(ctx, asked(), setBar);
 export async function formSheet(ctx, q, after) {
   const html = await formHtml(ctx, new URLSearchParams(q)); if (!F) return toast('Data ini sudah tidak ada di HP ini');
-  F.after = after; sheet(`${sheetHead(esc(F.title), '', '', 'edit-back')}${html}`, false, 'mid');
+  F.after = after; sheet(`${sheetHead(esc(F.title), '', '', 'edit-back')}${html}`, false, liveMap() ? 'mid' : ''); // half the screen where there is a map to look at
   await catatMounted(ctx);
 }
 async function formHtml(ctx, q, bar) { // bar: the page's own title and way back; in the window there is none
@@ -57,7 +57,7 @@ async function formHtml(ctx, q, bar) { // bar: the page's own title and way back
   F = { f, inst, line, types, insts, draft: q.has('garis') ? json(DRAFT) : null };
   if (q.has('garis') && !(F.draft?.length > 1)) { bar?.('Simpan garis', '#/peta'); return '<div class="narrow"><h1>Belum ada garis</h1><p class="lead">Gambar garisnya dulu di peta.</p><a class="btn primary" href="#/garis">Gambar garis</a></div>'; }
   const code = f?.type_code || inst?.kind || [q.get('type'), last[kind]].find((c) => types.some((t) => t.code === c)) || types[0]?.code;
-  const title = f ? `Ubah ${f.name || 'titik'}` : inst ? `Betulkan ${inst.id}` : line ? 'Simpan garis' : 'Catat titik';
+  const title = f ? `Ubah ${f.name || 'titik'}` : inst ? `Ubah ${inst.id}` : line ? 'Simpan garis' : 'Catat titik';
   F.title = title; bar?.(title, q.has('garis') ? `#/garis${q.get('type') ? `?type=${q.get('type')}` : ''}` : '#/peta');
   if (!types.length) return '<div class="narrow"><h1>Belum ada izin mengisi</h1><p class="lead">Minta admin mencentang jenis titik untuk akun Anda.</p></div>';
   const pits = ctx.me.pits || PITS, pit = f?.pit || inst?.pit || (pits.includes(last.pit) ? last.pit : pits[0]), own = !inst || canFix(ctx, inst);
@@ -77,6 +77,7 @@ async function formHtml(ctx, q, bar) { // bar: the page's own title and way back
       <p class="msg" id="gps-msg" role="status"></p></fieldset>`}
     <div id="fields"></div>
     ${f?.local ? '' : `<label class="field"><span id="note-l">Catatan</span><textarea id="note" rows="2" ${lock(inst?.location)}>${esc(f?.note || inst?.location || '')}</textarea></label>`}
+    ${inst && own && !ctx.readq.all().some((x) => x.key === `i|${inst.id}` && !x.row.fix) ? `<label class="field">Status<select id="active">${opt({ 1: 'Aktif', 0: 'Tidak aktif' }, inst.active === false ? 0 : 1)}</select><small>Yang tidak aktif disembunyikan dari peta dan Live, bacaannya tetap ada.</small></label>` : ''}
     ${inst ? '' : `<div id="look">${lookHtml(f, code, line)}</div>`}
     <div class="save"><button type="button" class="btn primary big-btn" data-act="save">Simpan</button>${f?.local || inst ? '' : `<button type="button" class="btn big-btn" id="save-photo" data-act="save-photo" aria-label="Simpan lalu ambil foto">${icon('foto', 22)}Foto</button>`}${f?.local && all.some((t) => t.code === 'track' && t.can_write) ? '<button type="button" class="btn" data-act="to-server">Kirim ke server</button>' : ''}${f || (inst && inst.created_by === ctx.me.member_id) ? '<button type="button" class="btn danger" data-act="remove">Hapus</button>' : ''}</div>
   </div>`;
@@ -223,7 +224,10 @@ export function removeFeature(ctx, f) {
 
 async function saveInstrument(ctx, t, name, [e, n], z) {
   const place = $('note').value.trim();
-  if (F.inst) { F.busy = true; ctx.readq.instrument({ id: F.inst.id, fix: true, e, n, z, location: place }); leave(ctx, savedText(ctx)); return ctx.sync(); }
+  if (F.inst) {
+    const on = $('active') ? $('active').value === '1' : null, turned = on != null && on !== (F.inst.active !== false);
+    F.busy = true; ctx.readq.instrument({ id: F.inst.id, fix: true, e, n, z, location: place, ...(turned ? { active: on } : {}) }); leave(ctx, savedText(ctx)); return ctx.sync();
+  }
   const id = name.toUpperCase().replace(/\s+/g, ' '), say = (text) => { $('name-msg').textContent = text; $('name').focus(); };
   if (!/^[A-Z0-9][A-Z0-9 _./-]{0,39}$/.test(id)) return say(id ? 'ID hanya huruf, angka, spasi, dan tanda _ . / -' : 'Isi ID instrumennya, misalnya sesuai papan nama di lapangan.');
   const same = F.insts.find((i) => i.id.toUpperCase() === id);

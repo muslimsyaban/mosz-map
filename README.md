@@ -27,6 +27,10 @@ Jenis khusus (Rock mass, Material good/bad, GWL piezometer, Debit drainhole, Cra
 
 **Admin → Anggota**, tambah anggota dengan peran Tamu, **Buat kode** dan kosongkan supaya acak, lalu **Salin link**. Yang membuka link itu langsung sampai di Live dan hanya bisa melihat. Siapa pun yang mendapat link bisa melihat, jadi kalau tersebar: **Ganti kode**, link lama langsung mati.
 
+## Alat aktif dan tidak aktif, dan mengubah tanpa mencari di peta
+
+**Admin → Instrumen**: isi tabelnya langsung bisa diubah (status, pit, koordinat, elevasi, lokasi, batas crack meter) dan tersimpan begitu pindah kolom. Di halaman **Data**, tombol pensil membuka formulir titik, garis, atau alat di atas tabel. Alat yang tidak aktif hilang dari peta dan Live, bacaannya tetap ada; tampilkan lagi di **Lapisan → Instrumen**. Supervisor dan pembuat alat bisa mengubah statusnya dari HP setelah `schema.sql` terbaru dijalankan.
+
 ## Instrumen dari Excel
 
 **Admin → Instrumen → Ambil dari Excel**, pilih berkas GWL, drainhole, atau crack meter (boleh sekaligus). Sebelum masuk, halaman menunjukkan alat baru, bacaan baru, dan nilai yang berubah. Boleh diulang kapan saja dengan berkas yang sama setelah diisi lagi. Unduhan Excel dari halaman **Data** berbentuk sama dengan berkas itu.

@@ -73,6 +73,7 @@ export function makeMemoryApi({ store, session }) {
       if (!i || !perm(d, me, i.kind, true) || !pitOk(me, i.pit)) throw err('denied', `Anda tidak boleh mengubah instrumen ${p.id}`);
       const own = ['admin', 'supervisor'].includes(me.role) || i.created_by === me.id;
       for (const k of ['e', 'n', 'z', 'location']) i[k] = own ? p[k] ?? null : i[k] || p[k] || null; // others only fill what is empty
+      if (p.active != null) { if (!own) throw err('denied', `Hanya pembuatnya, supervisor, atau admin yang boleh mengubah status ${p.id}`); i.active = p.active; }
       save(d);
     },
     async deleteInstrument(id) {

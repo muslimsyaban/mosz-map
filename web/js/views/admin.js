@@ -11,10 +11,10 @@ const ROLES = [['supervisor', 'Supervisor'], ['anggota', 'Anggota'], ['tamu', 'T
 const roleLabel = (r) => (r === 'admin' ? 'Admin' : ROLES.find((x) => x[0] === r)?.[1] || r);
 const pitLabel = (p) => (p?.length ? p.join(', ') : 'Semua');
 
+export const ADMIN_PAGES = [['#/admin', 'Anggota'], ['#/admin/jenis', 'Jenis dan izin'], ['#/admin/peta', 'EOM, desain, peta'], ['#/admin/instrumen', 'Instrumen'], ['#/admin/riwayat', 'Riwayat hapus']];
 function shell(active, body) {
-  const nav = [['#/admin', 'Anggota'], ['#/admin/jenis', 'Jenis dan izin'], ['#/admin/peta', 'EOM, desain, peta'], ['#/admin/instrumen', 'Instrumen'], ['#/admin/riwayat', 'Riwayat hapus']];
   return `<div class="admin">
-    <nav class="side" aria-label="Halaman admin">${nav.map(([h, t]) => `<a href="${h}"${h === active ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+    <nav class="side" aria-label="Halaman admin">${ADMIN_PAGES.map(([h, t]) => `<a href="${h}"${h === active ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
     <section class="admin-main">${body}</section></div>`;
 }
 
