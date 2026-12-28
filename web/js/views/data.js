@@ -47,7 +47,7 @@ const page = async (ctx, count, filter, table) => `<div class="wide data">
   <div class="filters">
     <label>Pit<select data-change="filter" data-key="pit" id="f-pit">${opts([['', 'Semua'], ...PITS.map((p) => [p, p])], state.pit)}</select></label>${filter}
     ${dateField('Dari', 'from')}${dateField('Sampai', 'to')}
-    <span class="count">${count}</span></div>${table}</div><div class="over"><div id="sheet" class="sheet" hidden></div></div>`;
+    <span class="count">${count}</span></div>${table}</div><div class="veil"><div id="sheet" class="sheet" hidden></div></div>`;
 
 export async function dataView(ctx) {
   setBar('Data');

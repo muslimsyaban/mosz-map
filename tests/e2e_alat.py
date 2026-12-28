@@ -42,8 +42,8 @@ with Server(8905) as s, sync_playwright() as p:
 
     # ---- Data: the same, for points and for instruments, in a window over the table; what is chosen stays chosen
     a.click('#nav a[href="#/data"]'); a.wait_for_selector('#rows tr'); fits(a, 'data'); shot(a, 'data'); assert not a.is_visible('.data .tabs')
-    a.click('[aria-label="Ubah Rembesan HW blok 6"]'); a.wait_for_selector('#sheet #note'); shot(a, 'data-ubah'); a.fill('#note', 'Puritan sudah sampai'); a.click('#sheet [data-act=save]'); a.wait_for_selector('#rows >> text=Puritan sudah sampai'); assert a.evaluate('location.hash') == '#/data' and not a.is_visible('.over')
-    a.click('[aria-label="Ubah Culvert C3 tersumbat"]'); a.wait_for_selector('#sheet #note'); a.click('[data-act=edit-back]'); a.wait_for_selector('.over', state='hidden')
+    a.click('[aria-label="Ubah Rembesan HW blok 6"]'); a.wait_for_selector('#sheet #note'); shot(a, 'data-ubah'); a.fill('#note', 'Puritan sudah sampai'); a.click('#sheet [data-act=save]'); a.wait_for_selector('#rows >> text=Puritan sudah sampai'); assert a.evaluate('location.hash') == '#/data' and not a.is_visible('.veil')
+    a.click('[aria-label="Ubah Culvert C3 tersumbat"]'); a.wait_for_selector('#sheet #note'); a.click('[data-act=edit-back]'); a.wait_for_selector('.veil', state='hidden')
     a.click('#nav >> text=GWL'); a.wait_for_selector('tr[data-id=NGP_02] >> text=Tidak aktif'); assert a.inner_text('.subnav .on') == 'GWL' and a.locator('tbody tr').last.get_attribute('data-id') == 'NGP_02', 'those not in use come last'
     a.select_option('#f-status', 'aktif'); a.wait_for_selector('.count >> text=2 alat'); a.select_option('#f-status', 'tidak aktif'); a.wait_for_selector('h2 >> text=NGP_02'); a.select_option('#f-status', ''); a.wait_for_selector('.count >> text=3 alat'); shot(a, 'data-gwl')
     a.click('#nav >> text=Crack meter'); a.click('tr[data-id=CM_P6_01] b'); a.wait_for_selector('#inst-chart svg .tr'); assert a.locator('#inst-chart .tr').count() == 2 and 'harian dari' in a.inner_text('#inst-chart .hint'); shot(a, 'crack')
@@ -60,7 +60,7 @@ with Server(8905) as s, sync_playwright() as p:
     g.tap('#sheet [data-act=inst-edit]'); g.wait_for_selector('#active'); g.locator('#active').scroll_into_view_if_needed(); shot(g, 'form'); g.select_option('#active', '1'); g.tap('#sheet [data-act=save]'); g.wait_for_selector('#sheet form.reading'); g.wait_for_timeout(800); assert row('NGP_02')['active'] is True
     g.tap('#sheet [data-act=close]'); g.tap('[data-act=layers]'); g.tap('#sheet [data-tab=inst]'); g.locator('[data-act=inst-open][data-id=CM_P6_01]').last.tap(); g.wait_for_selector('#sh-chart svg .tr'); g.locator('#sh-chart').scroll_into_view_if_needed(); shot(g, 'hp-crack'); fits(g, 'crack')
     g.tap('#sh-chart >> text=Total'); assert not g.locator('#sh-chart polyline').count()
-    g.evaluate("location.hash = '#/data'"); g.wait_for_selector('#rows tr'); fits(g, 'data'); shot(g, 'hp-data'); g.locator('#rows [data-act=edit]').first.tap(); g.wait_for_selector('#sheet #note'); shot(g, 'hp-ubah'); g.tap('[data-act=edit-back]'); g.wait_for_selector('.over', state='hidden')
+    g.evaluate("location.hash = '#/data'"); g.wait_for_selector('#rows tr'); fits(g, 'data'); shot(g, 'hp-data'); g.locator('#rows [data-act=edit]').first.tap(); g.wait_for_selector('#sheet #note'); shot(g, 'hp-ubah'); g.tap('[data-act=edit-back]'); g.wait_for_selector('.veil', state='hidden')
     g.tap('.tabs >> text=GWL'); g.wait_for_selector('tr[data-id=NGP_03]'); g.tap('tr[data-id=NGP_03] b'); g.tap('.onehead [data-act=inst-edit]'); g.wait_for_selector('#active'); g.select_option('#active', '0'); g.tap('#sheet [data-act=save]'); g.wait_for_selector('.onehead >> text=Tidak aktif'); shot(g, 'hp-gwl'); g.wait_for_timeout(800); assert row('NGP_03')['active'] is False
     g.context.close()
 
