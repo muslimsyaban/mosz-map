@@ -13,7 +13,7 @@ SOUTH = [(577060, 129140), (577100, 129140), (577100, 129180), (577060, 129180)]
 # height of the EOM and extent of the design as a phone would get them from the server
 READ = """(async () => { const { unpackEom, unpackDesign } = await import('./js/surfacefile.js'), { unpackTile, sampleZ } = await import('./js/eom.js');
   const api = window.__memoryApi, rows = await api.surfaces(), out = { eom: null, design: null, n: rows.length };
-  for (const r of rows) { const b = await api.downloadSurface(r);
+  for (const r of rows) { if (r.kind === 'eom' && out.eom) continue; const b = await api.downloadSurface(r);
     if (r.kind === 'eom') { const f = unpackEom(b), t = new Map(); for (const [k, v] of f.tiles) t.set(k, await unpackTile(v)); const z = (e, n) => sampleZ((x, y) => t.get(`${x}/${y}`) || null, e, n);
       out.eom = { in: z(577010, 129100), out: z(577010, 129160), bbox: f.meta.bbox, bytes: b.byteLength }; }
     else out.design = (await unpackDesign(b)).design.bbox; }
@@ -38,7 +38,7 @@ async def run():
             await pg.set_input_files('#adm-dxf', os.path.join(FIX, 'mini-design.dxf')); await pg.wait_for_selector('#adm-work [data-colour="6"]')
             await pg.fill('#adm-dxf-name', name); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector(f'td >> text={name}')
         await design('Desain A')
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('td >> text=mini-eom', timeout=60000)
+        await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('td >> text=mini-eom', timeout=60000)
         whole = await pg.evaluate(READ); assert whole['eom']['in'] is not None and whole['eom']['out'] is not None, whole
 
         # one limit per pit, each from its own row: closed by itself, with its size, used as soon as it is finished
@@ -57,20 +57,20 @@ async def run():
 
         # what is uploaded later is cut by itself; unticked, it stays whole
         await design('Desain B'); assert (await pg.evaluate(READ))['design'][3] <= 129120.2
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=1 yang lama dihapus', timeout=60000)
+        await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=1 yang lama dihapus', timeout=60000)
         assert (await pg.evaluate(READ))['eom']['out'] is None
         # the south gets its own: both are used; what went up before it is short of the south, and the page says which files
         await draw('Selatan', SOUTH); assert [r[1] for r in await limits()] == [True, True], await limits(); assert await pg.locator('text=Selatan belum punya batas').count() == 0
-        note = await pg.inner_text('#short'); assert 'Desain B' in note and 'mini-eom' in note and 'sebelum batas Selatan ada' in note, note
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_function("!document.querySelector('#short').textContent.includes('mini-eom')", timeout=60000)
-        two = await pg.evaluate(READ); assert two['eom']['in'] is not None and two['eom']['bbox'][2] > 577090 and two['eom']['bbox'][3] > 129170 and two['eom']['out'] is None, two
+        note = await pg.inner_text('#short'); assert 'Desain B' in note and 'mini-eom' not in note and 'sebelum batas Selatan ada' in note, note
+        await pg.set_input_files('#adm-eom-selatan', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=EOM Selatan diunggah', timeout=60000)  # cut by its own limit only, and the other pit stays
+        two = await pg.evaluate("window.__memoryApi.surfaces().then((l) => l.filter((r) => r.kind === 'eom').map((r) => [r.meta.pit, r.meta.bbox]))"); assert [t[0] for t in two] == ['Selatan', 'Utara'] and two[0][1][2] > 577090 and two[0][1][0] > 577040 and two[1][1][2] <= 577040, two
         for _ in range(2): await pg.click('#limits input >> nth=0'); await pg.wait_for_timeout(500)  # touched again after the upload: the file has that pit, so nothing to say about it
         assert 'mini-eom' not in (await pg.inner_text('#short') if await pg.locator('#short').count() else ''), await pg.inner_text('#short')
         # drawn again: the new one takes over, the old one stays in the list
         await draw('Selatan', SOUTH[:3]); rows = [r for r in await limits() if r[0].startswith('Selatan')]; assert len(rows) == 2 and sorted(r[1] for r in rows) == [False, True], rows
         for _ in range(2): await pg.click('#limits input:checked'); await pg.wait_for_timeout(500)
         assert await pg.locator('#limits input:checked').count() == 0, await limits()
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_function("!document.querySelector('#adm-work')?.innerHTML && document.querySelector('#toast')?.textContent.includes('EOM diunggah')", timeout=60000)
+        await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_function("!document.querySelector('#adm-work')?.innerHTML && document.querySelector('#toast')?.textContent.includes('EOM Utara diunggah')", timeout=60000)
         assert (await pg.evaluate(READ))['eom']['out'] is not None
         await b.close()
     assert not errors, errors

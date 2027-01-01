@@ -121,8 +121,7 @@ export function makeMemoryApi({ store, session }) {
     },
     async activateSurface(id) {
       admin(db()); const r = surf.rows.find((x) => x.id === id); if (!r) throw err('denied', 'Tidak ditemukan');
-      if (r.kind !== 'eom') r.active = true; // these stay side by side
-      else for (const x of surf.rows) if (x.kind === r.kind) x.active = x.id === id;
+      r.active = true; // they stay side by side, the admin page takes the old ones away
     },
     async removeSurface(row) { admin(db()); surf.rows = surf.rows.filter((x) => x.id !== row.id); surf.files.delete(row.id); },
     async downloadSurface(row) {

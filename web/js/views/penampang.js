@@ -45,10 +45,9 @@ export async function penampangMounted() {
   const [all, surfaces] = await Promise.all([listDesigns(), listSurfaces()]); // newest first
   const months = all.filter((d) => !d.final), finals = all.filter((d) => d.final);
   const samples = samplePath(line, 1), eom = [], prev = [], final = samples.map((p) => designZAt(finals, p.e, p.n));
-  for (const p of samples) {
-    eom.push(surfaces[0] ? await surfaceZ([surfaces[0]], p.e, p.n) : null);
-    prev.push(surfaces[1] ? await surfaceZ([surfaces[1]], p.e, p.n) : null);
-  }
+  const met = []; for (const s of surfaces) for (const p of samples) if (await surfaceZ([s], p.e, p.n) != null) { met.push(s); break; } // only the EOMs under this line: the newest one may be of the other pit
+  const now = met.filter((s, i) => !i || (s.pit && met[0].pit && s.pit !== met[0].pit && met.findIndex((x) => x.pit === s.pit) === i)), older = met.find((s) => !now.includes(s));
+  for (const p of samples) { eom.push(await surfaceZ(now, p.e, p.n)); prev.push(older ? await surfaceZ([older], p.e, p.n) : null); }
   const len = samples[samples.length - 1].d, fine = samplePath(line, Math.max(0.25, len / 4000)); // designs have sharp crests: measured finer than the 2 m EOM
   const prof = (l) => (l.length ? fine.map((p) => ({ d: p.d, bend: p.bend, z: designZAt(l, p.e, p.n) })) : []);
   // each monthly design that this line crosses, newest first: one is compared at a time
@@ -57,7 +56,7 @@ export async function penampangMounted() {
   const walls = { eom: slopeWalls(samples.map((p, i) => ({ d: p.d, bend: p.bend, z: eom[i] })), 0.75), design: byMonth[0]?.walls || [], final: slopeWalls(prof(finals), 0.15) };
   if (!$('sec-chart')) return; // left meanwhile
   const has = (z) => z.some((v) => v != null);
-  cur = { walls, samples, eom, design, final, prev, prevName: surfaces[1]?.name, against: has(final) && !has(design) ? 'final' : 'design', win: null, read: null };
+  cur = { walls, samples, eom, design, final, prev, prevName: older?.name, against: has(final) && !has(design) ? 'final' : 'design', win: null, read: null };
   $('sec-vs').hidden = byMonth.length + (has(final) ? 1 : 0) < 2;
   $('sec-against').innerHTML = byMonth.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('') + (has(final) ? '<option value="final">Desain final / tahunan</option>' : '');
   $('sec-against').addEventListener('change', (e) => {
@@ -67,7 +66,7 @@ export async function penampangMounted() {
   });
   const names = (l) => (l.length ? esc(l.map((d) => d.name).join(', ')) : 'tidak ada');
   $('sec-head').innerHTML = `${Math.round(samples[samples.length - 1].d)} m, ${line.length > 2 ? `${line.length} titik, ` : ''}dari E ${a[0].toFixed(0)} N ${a[1].toFixed(0)} ke E ${b[0].toFixed(0)} N ${b[1].toFixed(0)}. `
-    + `EOM: ${surfaces[0] ? esc(surfaces[0].name) : 'tidak ada'}; desain: ${names(months)}${finals.length ? `; final: ${names(finals)}` : ''}.`;
+    + `EOM: ${now.length ? esc(now.map((s) => s.name).join(', ')) : 'tidak ada'}; desain: ${names(months)}${finals.length ? `; final: ${names(finals)}` : ''}.`;
   const lines = Object.keys(LINES).filter((k) => has({ eom, design, final }[k])), pref = geoPref();
   cur.geoLine = lines.includes(pref.line) ? pref.line : lines[0];
   $('geo-line').innerHTML = lines.map((k) => `<option value="${k}" ${k === cur.geoLine ? 'selected' : ''}>${LINES[k]}</option>`).join('');

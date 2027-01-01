@@ -95,7 +95,7 @@ export function makeSupabaseApi(url, key) {
     saveReadings: (rows) => call('save_readings', { p_rows: rows }),
     deleteReading: (id, date) => call('delete_reading', { p_instrument: id, p_date: date }),
     saveRainfall: (rows) => call('save_rainfall', { p_rows: rows }),
-    // EOM and design files: row first (inactive), then the file, then it replaces the older one of its kind
+    // EOM and design files: row first (inactive), then the file, then everyone sees it
     surfaces: (withInactive = false) => all(() => { const q = sb.from('surface').select('*').order('created_at', { ascending: false }); return withInactive ? q : q.eq('active', true); }),
     async addSurface(kind, name, meta, blob) {
       const row = await call('add_surface', { p_kind: kind, p_name: name, p_meta: meta });

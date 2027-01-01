@@ -36,7 +36,7 @@ async def run(s):
         a, ag = await person(w=1200, h=900, touch=False)
         await ag.goto(s.base + '/web/#/masuk-admin'); await ag.fill('#email', 'admin@uji'); await ag.fill('#pw', 'demo'); await ag.click('[data-act=login]'); await ag.click('#nav >> text=EOM, desain, peta')
         await ag.set_input_files('#adm-dxf', os.path.join(FIX, 'mini-design.dxf')); await ag.wait_for_selector('#adm-work [data-colour="6"]'); await ag.fill('#adm-dxf-name', 'Desain Des'); await ag.click('[data-act=adm-dxf-up]'); await ag.wait_for_selector('td >> text=Desain Des')
-        await ag.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await ag.wait_for_selector('td >> text=mini-eom', timeout=60000)
+        await ag.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await ag.wait_for_selector('td >> text=mini-eom', timeout=60000)
         await ag.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-geo.pdf')); await ag.wait_for_selector('td >> text=mini-geo', timeout=60000)
         # a laptop that never asked for it keeps nothing: it gets the newest version from the server, as before
         await ag.goto(s.base + '/web/#/live'); await until(ag, MAP); assert await ag.evaluate("navigator.serviceWorker.getRegistrations().then((l) => l.length)") == 0

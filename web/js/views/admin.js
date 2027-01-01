@@ -176,13 +176,14 @@ export async function petaAdminView(ctx) {
   const areas = knownRows(ctx).filter(isOutline), used = areas.filter((f) => f.attrs?.batas_pit), on = used.length, bare = barePits(used);
   // cut to one pit before the limit of the other was drawn: that half is gone from the file
   const lacks = (r, f) => { const a = r.meta?.bbox, b = boxOf(f.geom.coordinates); return String(f.updated_at || '9') > r.created_at && !(a && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]); };
-  const short = rows.filter((r) => r.active && r.kind !== 'pdf' && used.some((f) => lacks(r, f)) && used.some((f) => String(f.updated_at) < r.created_at)), late = [...new Set(used.filter((f) => short.some((r) => lacks(r, f))).map((f) => f.pit))].join(' dan ');
+  const cuts = (r) => used.filter((f) => !r.meta?.pit || !f.pit || f.pit === r.meta.pit); // an EOM of one pit is cut by the limits of that pit only
+  const short = rows.filter((r) => r.active && r.kind !== 'pdf' && cuts(r).some((f) => lacks(r, f)) && cuts(r).some((f) => String(f.updated_at) < r.created_at)), late = [...new Set(used.filter((f) => short.some((r) => cuts(r).includes(f) && lacks(r, f))).map((f) => f.pit))].join(' dan ');
   return shell('#/admin/peta', `<h1>EOM, desain, peta</h1>
     <p class="lead">Unggah sekali di sini, HP tim mengunduhnya saat peta dibuka dan memakainya tanpa sinyal. Peta PDF diunduh sendiri oleh anggota dari Lapisan.</p>
-    <p class="note">Server menyimpan 3 desain bulanan, 3 peta PDF, dan 1 EOM terbaru. Yang lebih lama terhapus otomatis saat mengunggah yang baru, jadi simpan file aslinya. Desain final tetap ada sampai dihapus.</p>
+    <p class="note">Server menyimpan 3 desain bulanan, 3 peta PDF, dan 1 EOM terbaru untuk tiap pit. Yang lebih lama terhapus otomatis saat mengunggah yang baru, jadi simpan file aslinya. Desain final tetap ada sampai dihapus.</p>
     <h2>Batas pit</h2>
     <p class="lead">EOM dan desain dipotong di batas tiap pit supaya ringan di HP. ${on ? 'Peta PDF tidak ikut dipotong.' : 'Selama belum ada batas, semuanya dipakai utuh.'}</p>
-    ${on && bare ? `<p class="note">${bare} belum punya batas, jadi EOM dan desain di sana ikut terbuang. Gambar dulu batasnya sebelum mengunggah.</p>` : ''}
+    ${on && bare ? `<p class="note">${bare} belum punya batas, jadi desain di sana ikut terbuang dan EOM-nya dipakai utuh. Gambar dulu batasnya sebelum mengunggah.</p>` : ''}
     ${short.length ? `<p class="note" id="short">${esc(short.map((r) => r.name).join(', '))} dipotong sebelum batas ${late} ada, jadi bagian itu hilang di sana. Unggah lagi berkas aslinya.</p>` : ''}
     <div class="tbl"><table class="t" id="limits"><thead><tr><th scope="col">Pit</th><th scope="col" class="c">Dipakai</th><th scope="col"><span class="vh">Tindakan</span></th></tr></thead><tbody>
       ${PITS.map((pit) => { const l = areas.filter((f) => f.pit === pit), go = `<td class="act"><a class="btn small" href="#/garis?type=batas&limit=${pit}">${l.length ? 'Gambar ulang' : 'Gambar'}</a></td>`; return l.map((f, k) => limitRow(f, pit, k ? '<td></td>' : go)).join('') || `<tr><th scope="row">${pit}<small>Belum ada batas</small></th><td></td>${go}</tr>`; }).join('')}
@@ -191,13 +192,13 @@ export async function petaAdminView(ctx) {
     <h2>Unggah</h2>
     <div class="btns">
       <label class="btn">Unggah desain (DXF)<input type="file" id="adm-dxf" data-change="adm-dxf" hidden></label>
-      <label class="btn">Unggah EOM (XYZ dari MineScape)<input type="file" id="adm-eom" data-change="adm-eom" hidden></label>
+      ${PITS.map((p) => `<label class="btn">Unggah EOM ${p} (XYZ/DXF)<input type="file" id="adm-eom-${p.toLowerCase()}" data-change="adm-eom" data-pit="${p}" hidden></label>`).join('')}
       <label class="btn">Unggah peta PDF (GeoPDF)<input type="file" id="adm-pdf" data-change="adm-pdf" accept="application/pdf,.pdf" hidden></label>
     </div>
     <div id="adm-work"></div>
     <p class="msg" id="adm-msg" role="status"></p>
     <div class="tbl"><table class="t"><thead><tr><th scope="col">Jenis</th><th scope="col">Nama</th><th scope="col">Diunggah</th><th scope="col">Ukuran</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${{ eom: 'EOM', design: 'Desain bulanan', final: 'Desain final', pdf: 'Peta PDF' }[r.kind]}</td><td>${esc(r.name)}</td><td>${fmtTime(r.created_at)}</td><td>${r.meta?.bytes ? mbs(r.meta.bytes) : ''}</td>
+    ${rows.map((r) => `<tr><td>${{ eom: `EOM ${esc(r.meta?.pit || '')}`, design: 'Desain bulanan', final: 'Desain final', pdf: 'Peta PDF' }[r.kind]}</td><td>${esc(r.name)}</td><td>${fmtTime(r.created_at)}</td><td>${r.meta?.bytes ? mbs(r.meta.bytes) : ''}</td>
       <td>${r.active ? '<span class="tag ok">Aktif</span>' : `<button class="btn small" data-act="surf-on" data-id="${r.id}">Aktifkan</button>`}</td>
       <td><button class="btn small danger" data-act="surf-del" data-id="${r.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Belum ada EOM atau desain</td></tr>'}
     </tbody></table></div>
@@ -208,9 +209,11 @@ export async function petaAdminView(ctx) {
     <p class="msg" id="bm-msg" role="status"></p>`);
 }
 // newest kept on the server per kind; older ones go when a new one is up (final designs are never pruned)
-const KEEP = { pdf: 3, design: 3, eom: 1 };
+const KEEP = { pdf: 3, design: 3 };
+// one EOM per pit; one from before the pits were apart stays until both have their own. Rows: newest first
+const oldEoms = (rows) => rows.filter((r, i) => (r.meta?.pit ? rows.findIndex((x) => x.meta?.pit === r.meta.pit) !== i : PITS.every((p) => rows.some((x) => x.meta?.pit === p)) || rows.findIndex((x) => !x.meta?.pit) !== i));
 async function prune(ctx, kind) {
-  const old = KEEP[kind] ? (await ctx.api.surfaces(true)).filter((r) => r.kind === kind).slice(KEEP[kind]) : []; // newest first
+  const rows = (await ctx.api.surfaces(true)).filter((r) => r.kind === kind), old = kind === 'eom' ? oldEoms(rows) : rows.slice(KEEP[kind] ?? rows.length);
   for (const r of old) await ctx.api.removeSurface(r);
   return old.length ? `; ${old.length} yang lama dihapus` : '';
 }
@@ -248,16 +251,18 @@ export const petaAdminChanges = {
       <button class="btn primary" data-act="adm-dxf-up">Unggah desain ke semua HP</button></div>`;
   },
   async 'adm-eom'(ctx, el) {
-    const file = el.files[0]; el.value = ''; if (!file) return;
+    const file = el.files[0], { pit } = el.dataset; el.value = ''; if (!file) return;
     $('adm-work').innerHTML = '<div class="progress"><span></span></div>';
     try {
       const [{ buildEom }, { packEom }] = await Promise.all([import('../eomimport.js'), import('../surfacefile.js')]);
       say(`Memproses EOM (${mbs(file.size)})...`);
-      const { meta, tiles } = await buildEom(file, { rings: limitRings(knownRows(ctx)), onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; say(`Memproses EOM: ${Math.round(f * 100)}%`); } });
-      const blob = packEom(meta, tiles);
+      const { meta, tiles } = await buildEom(file, { rings: limitRings(knownRows(ctx), pit), onProgress: (f) => { const b = document.querySelector('#adm-work .progress span'); if (b) b.style.width = `${Math.round(f * 100)}%`; say(`Memproses EOM: ${Math.round(f * 100)}%`); } });
+      meta.pit = pit; const blob = packEom(meta, tiles), before = (await ctx.api.surfaces()).filter((r) => r.kind === 'eom' && r.meta?.pit !== pit);
       say(`Mengunggah ${mbs(blob.size)}...`);
       await upload(ctx, 'eom', file.name.replace(/\.[^.]+$/, ''), { ...meta, tiles: tiles.length, bytes: blob.size }, blob);
-      const said = `EOM diunggah${await prune(ctx, 'eom')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
+      const now = await ctx.api.surfaces(), lost = before.find((r) => !now.some((x) => x.id === r.id));
+      if (lost) { await ctx.api.activateSurface(lost.id); await ctx.api.removeSurface(now.find((r) => r.kind === 'eom' && r.meta?.pit === pit)); throw new Error(`Server belum diperbarui, jadi EOM ${pit} akan menggusur ${lost.name}. Jalankan file SQL terbaru, lalu unggah lagi. Tidak ada yang berubah.`); } // the older rule keeps one EOM in all
+      const said = `EOM ${pit} diunggah${await prune(ctx, 'eom')}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { if ($('adm-work')) $('adm-work').innerHTML = ''; say(e.message || 'Gagal mengunggah EOM'); }
   },
 };
@@ -267,12 +272,12 @@ export const petaAdminActions = {
   async recut(ctx) {
     const bare = barePits(knownRows(ctx).filter((f) => isOutline(f) && f.attrs?.batas_pit));
     if (!(await ask('Potong EOM dan desain yang sudah diunggah?', { text: `${bare ? `${bare} belum punya batas, jadi datanya di sana ikut hilang. ` : ''}Bagian di luar batas pit hilang dari server. Kalau nanti batasnya diperbesar, unggah lagi file aslinya.`, ok: 'Potong' }))) return;
-    const rings = limitRings(knownRows(ctx)), skipped = []; let before = 0, after = 0;
+    const skipped = []; let before = 0, after = 0;
     try {
       const [{ unpackTile, packTile }, sf] = await Promise.all([import('../eom.js'), import('../surfacefile.js')]);
       const rows = (await ctx.api.surfaces(true)).filter((r) => r.kind !== 'pdf' && r.active).reverse(); // oldest first: the order of the months stays
       for (const r of rows) {
-        say(`Memotong ${r.name}...`);
+        say(`Memotong ${r.name}...`); const rings = limitRings(knownRows(ctx), r.meta?.pit); if (!rings.length) continue; // its pit has no limit: it stays whole
         const bytes = await ctx.api.downloadSurface(r); let blob, meta;
         if (r.kind === 'eom') {
           const f = sf.unpackEom(bytes), tiles = new Map(); for (const [k, b] of f.tiles) tiles.set(k, await unpackTile(b));

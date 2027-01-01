@@ -2,7 +2,8 @@
 import { CELL, TILE, NODATA } from './eom.js';
 
 export const isOutline = (f) => f.type_code === 'batas' && !f.deleted && f.geom?.coordinates?.length >= 3;
-export const limitRings = (rows) => rows.filter((f) => isOutline(f) && f.attrs?.batas_pit).map((f) => f.geom.coordinates);
+// with a pit: its own limits, and those that belong to no pit
+export const limitRings = (rows, pit) => rows.filter((f) => isOutline(f) && f.attrs?.batas_pit && (!pit || !f.pit || f.pit === pit)).map((f) => f.geom.coordinates);
 // what this phone knows, what it has not sent yet included
 export const knownRows = (ctx) => { const wait = ctx.outbox.pending(), ids = new Set(wait.map((f) => f.id)); return [...ctx.featureCache.saved().filter((f) => !ids.has(f.id)), ...wait]; };
 export const OUTSIDE = 'Data ini seluruhnya di luar batas pit. Cek batas pit di Admin, atau matikan centangnya.';

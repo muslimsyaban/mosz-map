@@ -32,7 +32,7 @@ async def run():
         await pg.click('[data-act=adm-dxf-up]')
         await pg.wait_for_selector('td >> text=Desain Des')
         # EOM: built in the browser, then uploaded
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz'))
+        await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz'))
         await pg.wait_for_selector('td >> text=mini-eom', timeout=60000)
         assert await pg.locator('.tag.ok', has_text='Aktif').count() == 2
         # months stay side by side; the server keeps the newest 3 designs and 1 EOM
@@ -42,8 +42,22 @@ async def run():
             assert await pg.eval_on_selector('[data-colour="6"]', 'el => el.value') == 'batas', 'colour choice remembered'
             await pg.fill('#adm-dxf-name', name); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector(f'td >> text={name}')
         await pg.wait_for_function("!document.querySelector('.admin-main').textContent.includes('Desain Des')")
-        await pg.set_input_files('#adm-eom', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=EOM diunggah; 1 yang lama dihapus', timeout=60000)
+        await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=EOM Utara diunggah; 1 yang lama dihapus', timeout=60000)
         assert await pg.locator('td:text-is("mini-eom")').count() == 1 and await pg.locator('.tag.ok', has_text='Aktif').count() == 4
+
+        # the south from a DXF: the north stays, each pit keeps one
+        await pg.set_input_files('#adm-eom-selatan', os.path.join(FIX, 'mini-eom-south.dxf')); await pg.wait_for_selector('#toast >> text=EOM Selatan diunggah', timeout=60000)
+        eoms = lambda: pg.evaluate("window.__memoryApi.surfaces().then((l) => l.filter((r) => r.kind === 'eom').map((r) => r.meta.pit + ' ' + r.name))")
+        assert await eoms() == ['Selatan mini-eom-south', 'Utara mini-eom'], await eoms()
+        # a server that still keeps one EOM in all (SQL not run yet): nothing is lost, and it says so
+        await pg.evaluate("(() => { const a = window.__memoryApi; a.__on = a.activateSurface; a.activateSurface = async (id) => { const all = await a.surfaces(true), r = all.find((x) => x.id === id); await a.__on(id); if (r.kind === 'eom') for (const x of all) if (x.kind === 'eom' && x.id !== id) x.active = false; }; })()")
+        await pg.evaluate("window.__memoryApi.surfaces(true).then((l) => window.__memoryApi.removeSurface(l.find((r) => r.meta.pit === 'Selatan')))")
+        await pg.set_input_files('#adm-eom-selatan', os.path.join(FIX, 'mini-eom-south.dxf')); await pg.wait_for_selector('#adm-msg >> text=Jalankan file SQL terbaru', timeout=60000); assert await eoms() == ['Utara mini-eom'], await eoms()
+        await pg.evaluate("(() => { const a = window.__memoryApi; a.activateSurface = a.__on; })()")
+        # one from before the pits were apart stays until both have their own
+        await pg.evaluate("(async () => { const a = window.__memoryApi, r = (await a.surfaces()).find((x) => x.kind === 'eom'); delete r.meta.pit; })()")
+        await pg.set_input_files('#adm-eom-selatan', os.path.join(FIX, 'mini-eom-south.dxf')); await pg.wait_for_function("!document.querySelector('#adm-work').innerHTML && !document.querySelector('#adm-msg').textContent", timeout=60000); assert await eoms() == ['Selatan mini-eom-south', 'undefined mini-eom'], await eoms()
+        await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=EOM Utara diunggah; 1 yang lama dihapus', timeout=60000); assert await eoms() == ['Utara mini-eom', 'Selatan mini-eom-south'], await eoms()
 
         # monthly PDF maps: a plain PDF is refused; the server keeps the 3 newest
         await pg.set_input_files('#adm-pdf', os.path.join(FIX, 'mini-plain.pdf'))
@@ -73,9 +87,12 @@ async def run():
         await pg.wait_for_selector('#toast >> text=dari admin sudah diperbarui', timeout=20000)
         await pg.evaluate("new Promise(r => { const p = window.__fromUtm(577000, 129110); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
         await pg.wait_for_function("['#cc-dz dd', '#cc-z', '#cc-diff dd'].map((k) => document.querySelector(k).textContent).join(' ') === '115,0 Z 117,0 +2,0'")
+        # the other pit, from the DXF: its own heights
+        await pg.evaluate("new Promise(r => { const p = window.__fromUtm(577000, 119110); window.__map.once('moveend', r); window.__map.jumpTo({ center: [p.lon, p.lat], zoom: 17 }); })")
+        await pg.wait_for_function("document.querySelector('#cc-z').textContent === 'Z 110,0'")
         await pg.click('[data-act=layers]')
         await pg.wait_for_selector('#sheet >> text=Desain dari admin')
-        await pg.wait_for_selector('#sheet >> text=EOM dari admin')
+        await pg.wait_for_selector('#sheet >> text=EOM Selatan dari admin')
         assert await pg.locator('#sheet [data-act=design-del]').count() == 0, 'admin items are not deleted on the phone'
         names = await pg.inner_text('#sheet')
         assert all(n in names for n in ('Desain Jan', 'Desain Feb', 'Desain Mar')) and 'Desain Des' not in names, names
@@ -93,7 +110,10 @@ async def run():
         # section: one month at a time, chosen by name
         await pg.evaluate("location.hash = '#/penampang?p=577000,129050_577000,129200'"); await pg.wait_for_selector('#sec-vs:not([hidden])', timeout=30000)
         assert await pg.locator('#sec-against option').all_inner_texts() == ['Desain Mar', 'Desain Feb', 'Desain Jan']
+        head = await pg.inner_text('#sec-head'); assert 'EOM: mini-eom;' in head, head
         await pg.select_option('#sec-against', label='Desain Jan'); assert 'Luas belum tergali' in await pg.inner_text('#sec-sum')
+        # the newest upload is the north; a line in the south still gets the EOM of the south
+        await pg.evaluate("location.hash = '#/penampang?p=577000,119050_577000,119200'"); await pg.wait_for_selector('#sec-head >> text=EOM: mini-eom-south;', timeout=30000)
         await pg.evaluate("location.hash = '#/peta'"); await pg.wait_for_function("window.__map && window.__map.loaded()")
 
         # admin retires everything: the phone drops its copies on the next pull

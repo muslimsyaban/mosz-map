@@ -192,12 +192,12 @@ export async function layersSheet(ctx, msg = '', tab = 'peta', openMap = '') { /
     <ul class="layers" id="adm-pdfs"><li class="loading">Mengecek peta dari admin...</li></ul>
     ${group('Desain', designs.map((d) => row(tick('design', d.id, designOn(st, d, designs)), d.name, `${d.final ? 'Desain final' : 'Desain'}${d.server ? ' dari admin' : ''}, ${d.design.lines.length} garis`,
       `<div class="btns">${btn('design-zoom', 'design', d.id, 'Lihat')}${d.server ? '' : btn('design-del', 'design', d.id, 'Hapus', 'danger')}</div>`)))}
-    ${group('EOM', surfaces.map((x) => row(tick('surface', x.id, surfaceOn(st, x.id)), x.name, `EOM${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}`,
+    ${group('EOM', surfaces.map((x) => row(tick('surface', x.id, surfaceOn(st, x.id)), x.name, `EOM${x.pit ? ` ${x.pit}` : ''}${x.server ? ' dari admin' : ''}, ${mb(x.bytes)}`,
       `<label class="lname"><input type="checkbox" data-relief="${x.id}" ${reliefOn(st, x.id) ? 'checked' : ''}><span>Relief</span></label><div class="btns">${btn('surface-zoom', 'surface', x.id, 'Lihat')}${x.server ? '' : btn('surface-del', 'surface', x.id, 'Hapus', 'danger')}</div>`)))}
     ${group('Yang tampil di peta', [['team', 'Titik dan garis tim', st.team], ...(designs.length ? [['vertex', 'Vertex desain', st.vertex]] : [])].map(([k, l, on]) => `<li><label class="lname"><input type="checkbox" data-toggle="${k}" ${on ? 'checked' : ''}><span><b>${l}</b></span></label></li>`))}
     <h3>Tambah ke perangkat ini</h3>
     <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden><input type="file" id="ortho-file" multiple hidden><input type="file" id="dxf-file" hidden><input type="file" id="eom-file" hidden>
-    <div class="btns two"><button type="button" class="btn" data-act="pdf-pick">Peta PDF</button><button type="button" class="btn" data-act="ortho-pick">Ortho ECW/TIFF</button><button type="button" class="btn" data-act="dxf-pick">Desain DXF</button><button type="button" class="btn" data-act="eom-pick">EOM XYZ</button></div>
+    <div class="btns two"><button type="button" class="btn" data-act="pdf-pick">Peta PDF</button><button type="button" class="btn" data-act="ortho-pick">Ortho ECW/TIFF</button><button type="button" class="btn" data-act="dxf-pick">Desain DXF</button><button type="button" class="btn" data-act="eom-pick">EOM XYZ/DXF</button></div>
     <div id="import-progress" class="progress" hidden><span></span></div>
     <button type="button" class="btn" id="import-cancel" data-act="import-cancel" hidden>Batalkan impor</button>
     <p class="msg" id="layer-msg" role="status">${esc(msg)}</p>

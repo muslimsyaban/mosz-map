@@ -98,7 +98,7 @@ async def run():
 
         # EOM: a file that is not XYZ is refused; the mini EOM gives Z 117 here, 2 m above the design
         await open_layers(pg)
-        await pg.set_input_files('#eom-file', MINI)
+        await pg.set_input_files('#eom-file', os.path.join(ROOT, 'tests', 'fixtures', 'mini-geo.pdf'))
         await pg.wait_for_selector('#layer-msg >> text=Tidak ada titik E N Z', timeout=20000)
         await pg.set_input_files('#eom-file', os.path.join(ROOT, 'tests', 'fixtures', 'mini-eom.xyz'))
         await pg.wait_for_selector('#layer-msg >> text=mini-eom siap dipakai', timeout=60000)

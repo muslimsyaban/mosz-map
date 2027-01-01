@@ -530,7 +530,7 @@ drop policy if exists surface_delete on surface;
 create policy surface_delete on surface for delete to authenticated using (is_admin() and workspace_id = (current_member()).workspace_id);
 grant select, delete on surface to authenticated;
 
--- new row stays inactive until its file is uploaded; activate_surface then retires the older one of that kind
+-- new row stays inactive until its file is uploaded; activate_surface then shows it to everyone; the admin page takes the older ones away (3 months of maps and designs, 1 EOM per pit)
 create or replace function add_surface(p_kind text, p_name text, p_meta jsonb) returns surface
 language plpgsql security definer set search_path = public as $$
 declare r surface;
@@ -547,8 +547,7 @@ begin
   if not is_admin() then raise exception 'Hanya admin'; end if;
   select * into r from surface where id = p_id and workspace_id = (current_member()).workspace_id;
   if r.id is null then raise exception 'Tidak ditemukan'; end if;
-  if r.kind <> 'eom' then update surface set active = true where id = p_id; -- several stay available (3 months of maps and designs, pruned by the admin page; final designs per pit)
-  else update surface set active = (id = p_id) where workspace_id = r.workspace_id and kind = r.kind; end if;
+  update surface set active = true where id = p_id;
 end $$;
 grant execute on function add_surface(text, text, jsonb), activate_surface(uuid) to authenticated;
 

@@ -15,7 +15,7 @@ async function setup() {
 }
 const put = (db, name) => db.query("insert into storage.objects(bucket_id, name) values ('surfaces', $1)", [name]);
 
-test('admin adds an EOM: hidden until its file is up, then it replaces the older one of the same kind', async () => {
+test('admin adds an EOM: hidden until its file is up, then it stands beside the one of the other pit', async () => {
   const { db, ws } = await setup();
   await actAs(db, uid(1));
   const a = await one(db, "select * from add_surface('eom', 'EOM Okt', '{\"tiles\": 3}')");
@@ -28,7 +28,7 @@ test('admin adds an EOM: hidden until its file is up, then it replaces the older
   const d = await one(db, "select * from add_surface('design', 'Desain Des', '{}')");
   await db.query('select activate_surface($1)', [d.id]);
   const active = await rows(db, 'select name from surface where active order by name');
-  assert.deepEqual(active.map((r) => r.name), ['Desain Des', 'EOM Nov']);
+  assert.deepEqual(active.map((r) => r.name), ['Desain Des', 'EOM Nov', 'EOM Okt']);
 });
 
 test('a field member reads the rows and files of the workspace, but cannot add, change or remove any', async () => {
