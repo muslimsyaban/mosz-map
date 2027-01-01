@@ -166,7 +166,7 @@ export const riwayatActions = {
 const mbs = (n) => `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
 const DXF_ROLES = 'gp_dxf_roles';
 const say = (text) => { const m = $('adm-msg'); if (m) m.textContent = text; }; // looked up each time: another upload may have drawn the page again meanwhile
-let pendingDxf = null;
+let pendingDxf = null; // [{ name, parsed }]
 // the pits without a limit of their own: what lies there is cut away as soon as another pit has one
 const barePits = (used) => PITS.filter((p) => !used.some((f) => f.pit === p)).join(' dan ');
 const limitRow = (f, pit, act) => `<tr><th scope="row">${esc(pit)}<small>${esc(f.name || 'Belum bernama')}, ${(polygonArea(f.geom.coordinates) / 10000).toFixed(1).replace('.', ',')} ha</small></th><td class="c"><input type="checkbox" data-change="limit" data-id="${esc(f.id)}" ${f.attrs?.batas_pit ? 'checked' : ''} aria-label="Pakai ${esc(f.name || 'batas baru')} sebagai batas pit"></td>${act}</tr>`;
@@ -191,7 +191,8 @@ export async function petaAdminView(ctx) {
     ${on && rows.some((r) => r.kind !== 'pdf') ? '<div class="btns"><button class="btn" data-act="recut">Potong yang sudah diunggah</button></div>' : ''}
     <h2>Unggah</h2>
     <div class="btns">
-      <label class="btn">Unggah desain (DXF)<input type="file" id="adm-dxf" data-change="adm-dxf" hidden></label>
+      <label class="btn">Unggah desain (DXF, bisa beberapa)<input type="file" id="adm-dxf" data-change="adm-dxf" multiple hidden></label>
+      <label class="btn">Unggah folder desain<input type="file" id="adm-dxf-dir" data-change="adm-dxf" webkitdirectory hidden></label>
       ${PITS.map((p) => `<label class="btn">Unggah EOM ${p} (XYZ/DXF)<input type="file" id="adm-eom-${p.toLowerCase()}" data-change="adm-eom" data-pit="${p}" hidden></label>`).join('')}
       <label class="btn">Unggah peta PDF (GeoPDF)<input type="file" id="adm-pdf" data-change="adm-pdf" accept="application/pdf,.pdf" hidden></label>
     </div>
@@ -234,19 +235,29 @@ export const petaAdminChanges = {
     } catch (e) { say(e.message || 'Gagal mengunggah peta'); }
   },
   async 'adm-dxf'(ctx, el) {
-    const file = el.files[0]; el.value = ''; if (!file) return;
+    const all = [...el.files], dir = el.id === 'adm-dxf-dir'; el.value = ''; if (!all.length) return;
+    // a folder brings everything that is in it; by name, so that the last month goes up last and counts as the newest
+    const files = (dir || all.length > 1 ? all.filter((f) => /\.dxf$/i.test(f.name)) : all).sort((a, b) => a.name.localeCompare(b.name, 'id', { numeric: true })), dgn = all.filter((f) => /\.dgn$/i.test(f.name)).length;
+    $('adm-work').innerHTML = ''; pendingDxf = null;
+    const unread = dgn ? ` ${dgn} file DGN tidak ikut, ekspor dulu sebagai DXF.` : '';
+    if (!files.length || /\.dgn$/i.test(files[0].name)) return say(`Tidak ada file DXF yang dipilih.${unread}`);
     const [{ parseDxf, swatch }, { ROLES, defaultRoles }] = await Promise.all([import('../dxf.js'), import('../design.js')]);
-    let parsed;
-    try { parsed = parseDxf(await file.text()); } catch (e) { $('adm-msg').textContent = e.message; return; }
+    const read = [], failed = [], colors = {};
+    for (const f of files) {
+      if (files.length > 1) { say(`Membaca ${f.name}...`); await new Promise((r) => setTimeout(r)); }
+      try { const parsed = parseDxf(await f.text()); read.push({ name: f.name.replace(/\.dxf$/i, ''), parsed }); for (const [c, k] of Object.entries(parsed.colors)) colors[c] = (colors[c] || 0) + k; } catch (e) { failed.push(files.length > 1 ? `${f.name}: ${e.message}` : e.message); }
+    }
+    say(`${failed.join(' ')}${unread}`.trim()); if (!read.length) return;
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
-    const roles = defaultRoles(parsed.colors, saved);
-    pendingDxf = parsed;
-    const colours = Object.keys(parsed.colors).sort((a, b) => parsed.colors[b] - parsed.colors[a]);
-    $('adm-msg').textContent = '';
-    $('adm-work').innerHTML = `<div class="panel"><h2>Arti tiap warna</h2>
-      <label class="field">Nama desain<input id="adm-dxf-name" value="${esc(file.name.replace(/\.dxf$/i, ''))}"></label>
+    const roles = defaultRoles(colors, saved), many = read.length > 1;
+    pendingDxf = read;
+    const colours = Object.keys(colors).sort((a, b) => colors[b] - colors[a]);
+    $('adm-work').innerHTML = `<div class="panel"><h2>${many ? `${read.length} file desain` : 'Arti tiap warna'}</h2>
+      ${many ? `<p class="lead" id="adm-dxf-files">${read.map((r) => esc(r.name)).join(', ')}</p>
+      <label class="field">Simpan sebagai<select id="adm-dxf-as"><option value="each">Desain sendiri-sendiri, nama ikut file</option><option value="one">Satu desain, semua file digabung</option></select></label>` : ''}
+      <label class="field">${many ? 'Nama kalau digabung' : 'Nama desain'}<input id="adm-dxf-name" value="${esc((dir && many && all[0].webkitRelativePath?.split('/')[0]) || read[0].name)}"></label>
       <label class="field">Jenis desain<select id="adm-dxf-kind"><option value="design">Bulanan</option><option value="final">Final / tahunan (batas akhir)</option></select></label>
-      <table class="t"><tbody>${colours.map((c) => `<tr><td><span class="dot" style="background:${swatch(isNaN(c) ? c : Number(c))};width:16px;height:16px"></span> Warna ${esc(c)}</td><td>${parsed.colors[c]} garis/titik</td>
+      <table class="t"><tbody>${colours.map((c) => `<tr><td><span class="dot" style="background:${swatch(isNaN(c) ? c : Number(c))};width:16px;height:16px"></span> Warna ${esc(c)}</td><td>${colors[c]} garis/titik</td>
         <td><select data-colour="${esc(c)}" aria-label="Arti warna ${esc(c)}">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${roles[c] === k ? 'selected' : ''}>${r.label}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
       <button class="btn primary" data-act="adm-dxf-up">Unggah desain ke semua HP</button></div>`;
   },
@@ -298,16 +309,22 @@ export const petaAdminActions = {
     if (!pendingDxf) return;
     const [{ buildDesign }, { packDesign }] = await Promise.all([import('../design.js'), import('../surfacefile.js')]);
     const roles = {}; document.querySelectorAll('#adm-work [data-colour]').forEach((s) => { roles[s.dataset.colour] = s.value; });
-    const name = $('adm-dxf-name').value.trim() || 'Desain';
-    const whole = buildDesign(pendingDxf, roles, name), design = clipDesign(whole, limitRings(knownRows(ctx)));
-    if (!design.lines.length) { $('adm-msg').textContent = whole.lines.length ? OUTSIDE : 'Semua warna diabaikan. Pilih minimal satu warna.'; return; }
+    const name = $('adm-dxf-name').value.trim() || 'Desain', kind = $('adm-dxf-kind').value, one = $('adm-dxf-as')?.value === 'one', rings = limitRings(knownRows(ctx)), skipped = [], ready = [];
+    const items = one ? [{ name, parsed: { lines: pendingDxf.flatMap((x) => x.parsed.lines), points: pendingDxf.flatMap((x) => x.parsed.points) } }] : pendingDxf.length === 1 ? [{ ...pendingDxf[0], name }] : pendingDxf;
+    if (kind === 'design' && items.length > KEEP.design) return say(`Server hanya menyimpan ${KEEP.design} desain bulanan, sedangkan ini ${items.length}. Pilih "Satu desain, semua file digabung", atau jenis Final.`);
+    let some = false;
+    for (const x of items) { const whole = buildDesign(x.parsed, roles, x.name), design = clipDesign(whole, rings); some ||= whole.lines.length > 0; if (design.lines.length) ready.push({ x, design }); else skipped.push(x.name); }
+    if (!ready.length) return say(some ? OUTSIDE : 'Semua warna diabaikan. Pilih minimal satu warna.');
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(DXF_ROLES)) || {}; } catch { /* first time */ }
     localStorage.setItem(DXF_ROLES, JSON.stringify({ ...saved, ...roles }));
     try {
-      const blob = await packDesign({ roles, design });
-      $('adm-msg').textContent = `Mengunggah ${mbs(blob.size)}...`;
-      const kind = $('adm-dxf-kind').value; await upload(ctx, kind, name, { lines: design.lines.length, bbox: design.bbox, bytes: blob.size }, blob);
-      pendingDxf = null; const said = `Desain diunggah${await prune(ctx, kind)}`; await ctx.render(); toast(said); // said last: a file picked while the page is redrawn would be lost
+      for (const [i, { x, design }] of ready.entries()) {
+        const blob = await packDesign({ roles, design });
+        say(`Mengunggah ${x.name}, ${mbs(blob.size)}${ready.length > 1 ? ` (${i + 1} dari ${ready.length})` : ''}...`);
+        await upload(ctx, kind, x.name, { lines: design.lines.length, bbox: design.bbox, bytes: blob.size }, blob);
+        if (!one) pendingDxf = pendingDxf.filter((p) => p !== x); // the signal is gone halfway: pressed again, it goes on with the rest
+      }
+      pendingDxf = null; const said = `${ready.length > 1 ? `${ready.length} desain` : 'Desain'} diunggah${await prune(ctx, kind)}`; await ctx.render(); if (skipped.length) say(`Tidak ada garis yang dipakai, jadi dilewati: ${skipped.join(', ')}.`); toast(said); // said last: a file picked while the page is redrawn would be lost
     } catch (e) { $('adm-msg').textContent = e.message || 'Gagal mengunggah desain'; }
   },
   async 'bm-save'(ctx) {

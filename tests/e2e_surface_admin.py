@@ -45,6 +45,32 @@ async def run():
         await pg.set_input_files('#adm-eom-utara', os.path.join(FIX, 'mini-eom.xyz')); await pg.wait_for_selector('#toast >> text=EOM Utara diunggah; 1 yang lama dihapus', timeout=60000)
         assert await pg.locator('td:text-is("mini-eom")').count() == 1 and await pg.locator('.tag.ok', has_text='Aktif').count() == 4
 
+        # many at once: a folder with other things in it, then several files; one broken file does not hold up the rest
+        import shutil, tempfile
+        d = os.path.join(tempfile.mkdtemp(), 'Desain Des'); os.makedirs(os.path.join(d, 'sub')); DX = os.path.join(FIX, 'mini-design.dxf')
+        for n in ('b10.dxf', 'b9.DXF', 'sub/b8.dxf'): shutil.copy(DX, os.path.join(d, n))
+        open(os.path.join(d, 'catatan.txt'), 'w').write('x'); open(os.path.join(d, 'x.dgn'), 'w').write('x'); open(os.path.join(d, 'rusak.dxf'), 'w').write('bukan dxf')
+        designs = lambda k: pg.evaluate("(k) => window.__memoryApi.surfaces().then((l) => l.filter((r) => r.kind === k).map((r) => r.name + ' ' + r.meta.lines))", k)
+        lines = int((await designs('design'))[0].split()[-1])
+        await pg.set_input_files('#adm-dxf-dir', d); await pg.wait_for_selector('#adm-work >> text=3 file desain')
+        msg = await pg.inner_text('#adm-msg'); assert 'rusak.dxf: ' in msg and '1 file DGN tidak ikut' in msg, msg
+        assert await pg.inner_text('#adm-dxf-files') == 'b8, b9, b10' and await pg.input_value('#adm-dxf-name') == 'Desain Des'
+        await pg.screenshot(path='/tmp/dxf-folder.png', full_page=True)
+        await pg.select_option('#adm-dxf-as', 'one'); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector('#toast >> text=Desain diunggah; 1 yang lama')
+        assert (await designs('design'))[0] == f'Desain Des {3 * lines}', await designs('design')
+        four = [os.path.join(d, n) for n in ('b10.dxf', 'b9.DXF', 'sub/b8.dxf')] + [DX]
+        await pg.set_input_files('#adm-dxf', four); await pg.wait_for_selector('#adm-work >> text=4 file desain'); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector('#adm-msg >> text=hanya menyimpan 3 desain bulanan'); assert len(await designs('design')) == 3
+        await pg.select_option('#adm-dxf-kind', 'final'); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector('#toast >> text=4 desain diunggah'); assert sorted(await designs('final')) == [f'{n} {lines}' for n in ('b10', 'b8', 'b9', 'mini-design')], await designs('final')
+        # the connection breaks after the first: pressed again, only the rest goes up
+        await pg.set_input_files('#adm-dxf', four[:3]); await pg.wait_for_selector('#adm-work >> text=3 file desain')
+        await pg.evaluate("(() => { const a = window.__memoryApi, f = a.addSurface; let n = 0; a.addSurface = async (...x) => { if (++n === 2) throw new Error('sinyal putus'); return f(...x); }; })()")
+        await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector('#adm-msg >> text=sinyal putus'); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector('#toast >> text=2 desain diunggah')
+        assert sorted(x.split()[0] for x in await designs('design')) == ['b10', 'b8', 'b9'], await designs('design')
+        # back to how it was for the steps below
+        await pg.evaluate("window.__memoryApi.surfaces(true).then(async (l) => { for (const r of l) if (r.kind === 'design' || r.kind === 'final') await window.__memoryApi.removeSurface(r); })")
+        for name in ('Desain Jan', 'Desain Feb', 'Desain Mar'):
+            await pg.set_input_files('#adm-dxf', DX); await pg.wait_for_selector('#adm-work [data-colour="6"]'); await pg.fill('#adm-dxf-name', name); await pg.click('[data-act=adm-dxf-up]'); await pg.wait_for_selector(f'td >> text={name}')
+
         # the south from a DXF: the north stays, each pit keeps one
         await pg.set_input_files('#adm-eom-selatan', os.path.join(FIX, 'mini-eom-south.dxf')); await pg.wait_for_selector('#toast >> text=EOM Selatan diunggah', timeout=60000)
         eoms = lambda: pg.evaluate("window.__memoryApi.surfaces().then((l) => l.filter((r) => r.kind === 'eom').map((r) => r.meta.pit + ' ' + r.name))")
